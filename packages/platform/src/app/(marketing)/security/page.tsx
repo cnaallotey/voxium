@@ -22,6 +22,7 @@ const STORED: Array<[string, string]> = [
   ["Analysis results", "Module names, globs, rule ids, counts, and violations with their file and line. Never the contents of a file."],
   ["Rules and their history", "Setup drafts, proposals with their words, approvals with their reasons, the decision log and organization rule sets."],
   ["Audit log", "Who did what and when, for Owners to read and export."],
+  ["Advisory review, if you turn it on", "Off by default, per repository. A pull request's diff goes to Anthropic for the review, and the findings go to the pull request. Voxium keeps neither, only which commit was reviewed."],
 ];
 
 const INTEGRITY: Array<[IconName, string, string, boolean?]> = [

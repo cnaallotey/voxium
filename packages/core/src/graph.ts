@@ -1,12 +1,13 @@
 import { expandImports, newBudget } from "./expand.js";
 import { MAX_OPAQUE, scanFile, type ImportScan, type ManyImports } from "./imports.js";
+import { pythonLinkText, resolvePython } from "./python.js";
 import { ADDED_EXT, dirname, fileAt, isConfigPath, loadsFolder, namesFolder, nodeLoads, normalize, packageNameOf, RESOLVE_EXT, Resolver } from "./resolve.js";
 import type { ImportEdge, OpaqueUse, ProjectGraph, UnparsedFile } from "./types.js";
 
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -53,6 +54,11 @@ export function expandSymlinks(files: FileMap, links: Record<string, string>): F
     if (Object.hasOwn(files, from)) return;
     if (isConfigPath(from) && isConfigPath(to)) out[from] = files[to];
     if (!isSourcePath(from) || !isSourcePath(to)) return;
+    if (from.endsWith(".py") || to.endsWith(".py")) {
+      // Python reads no export: a link in Python imports what it leads to, and one between Python and other code cannot be read.
+      out[from] = from.endsWith(".py") && to.endsWith(".py") ? pythonLinkText(to) : from.endsWith(".py") ? "(\n" : "throw (\n";
+      return;
+    }
     const up = "../".repeat(from.split("/").length - 1) || "./";
     out[from] = `export * from ${JSON.stringify(up + to)};\n`;
   };
@@ -247,6 +253,18 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     if (scan.unparsed !== undefined) {
       // What was found up to there may not be what the code says, so it counts for nothing, like a file that is missing.
       unparsed.push({ file, reason: scan.unparsed });
+      continue;
+    }
+    if (scan.python) {
+      // Python: names resolve under the roots, or from the file's package, and a name found nowhere is a package.
+      for (const imp of scan.python) {
+        const spec = `${".".repeat(imp.level)}${imp.module}`;
+        const r = resolvePython(fileSet, file, imp, aliasRoots);
+        for (const to of r.files) edges.push({ from: file, to, specifier: spec || ".", line: imp.line });
+        if (r.pkg) edges.push({ from: file, pkg: r.pkg, specifier: spec, line: imp.line });
+        if (r.unresolved) unresolved++;
+      }
+      opaque.push(...scan.opaque.slice(0, MAX_OPAQUE).map((o) => ({ file, ...o })));
       continue;
     }
     const targets = new Set<string>();

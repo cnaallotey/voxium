@@ -8,6 +8,7 @@ import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestS
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
 import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge, TableWrap } from "@/components/ui";
 import { listTokens } from "@/lib/api-tokens";
+import { ADVISORY_MODEL } from "@/lib/advisory";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   connected: { label: "Not set up", cls: "" },
@@ -171,6 +172,28 @@ export default async function RepoPage({ params, searchParams }: Props) {
             <button type="submit" className="secondary">Regenerate files</button>
           </form>
         </div>
+      )}
+
+      {manager && (
+        <section className="card" id="advisory">
+          <div className="row">
+            <h3>Advisory review</h3>
+            <span className={`badge ${repo.advisory_enabled === 1 ? "ok" : ""}`}>{repo.advisory_enabled === 1 ? "on" : "off"}</span>
+          </div>
+          <p className="muted small">
+            Rules of type <code>advisory</code>, written in words, are checked by {ADVISORY_MODEL} on each pull request into {repo.default_branch}. It
+            reports as the <code>voxium/advisory</code> status and a comment, never blocks, and never changes <code>voxium/rules</code>. Turning it on
+            sends each pull request's diff (at most 60,000 characters) to Anthropic, the model's provider. Voxium stores none of it, and at most 50
+            pull request commits are reviewed a day.
+          </p>
+          {!env.ANTHROPIC_API_KEY && <p className="muted small">This Voxium has no model key yet, so no review runs whatever is set here.</p>}
+          <form method="post" action={`/api/repos/${repo.id}/advisory`}>
+            <input type="hidden" name="action" value={repo.advisory_enabled === 1 ? "off" : "on"} />
+            <button type="submit" className={repo.advisory_enabled === 1 ? "secondary" : undefined}>
+              {repo.advisory_enabled === 1 ? "Turn the advisory review off" : "Turn the advisory review on"}
+            </button>
+          </form>
+        </section>
       )}
 
       {manager && (

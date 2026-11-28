@@ -6,7 +6,9 @@ export interface ValidationResult {
   errors: string[];
 }
 
-const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api"];
+const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api", "advisory"];
+/** Advisory rules are reviewed by a model, which may be wrong, so they can never block. */
+const MAX_ADVISORY_TEXT = 1000;
 export const NAMING_STYLES = ["kebab", "camel", "pascal", "snake"];
 /** Means every module where a rule takes one, so no module may have it as its name. */
 export const EVERY_MODULE = "*";
@@ -69,6 +71,12 @@ export function validateArchitecture(input: unknown): ValidationResult {
       if (!RULE_TYPES.includes(String(rule.type))) errors.push(`rule ${id} has unknown type "${String(rule.type)}".`);
       if (rule.severity !== "block" && rule.severity !== "warn") errors.push(`rule ${id} severity must be block or warn.`);
       if (rule.org !== undefined) errors.push(...orgMarkErrors(id, rule));
+      if (rule.type === "advisory") {
+        if (rule.severity !== "warn") errors.push(`rule ${id} is advisory, so its severity is warn: a model's review never blocks.`);
+        if (typeof rule.description !== "string" || !rule.description.trim() || rule.description.length > MAX_ADVISORY_TEXT) {
+          errors.push(`rule ${id} needs a description of at most ${MAX_ADVISORY_TEXT} characters, which is what the review checks.`);
+        }
+      }
       if (!rule.rationale || typeof rule.rationale !== "string") errors.push(`rule ${id} needs a rationale.`);
       if (rule.type === "deny_dependency") {
         for (const k of ["from", "to"]) {

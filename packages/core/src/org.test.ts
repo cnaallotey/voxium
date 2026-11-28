@@ -204,3 +204,20 @@ describe("a change to organization rules and overrides", () => {
     expect(blockState(upsertBlock("# Mine\n", block), block).status).toBe("current");
   });
 });
+
+describe("advisory rules", () => {
+  const advisory = { id: "ADV01", type: "advisory" as const, severity: "warn" as const, description: "Controllers stay thin: no queries in them.", rationale: "So that logic can be tested." };
+
+  it("are valid only as warnings with a description, and voxium check finds nothing for them", () => {
+    expect(validateArchitecture({ ...repo, rules: [...repo.rules, advisory] }).ok).toBe(true);
+    expect(validateArchitecture({ ...repo, rules: [...repo.rules, { ...advisory, severity: "block" }] }).errors.join(" ")).toMatch(/severity is warn/);
+    expect(validateArchitecture({ ...repo, rules: [...repo.rules, { ...advisory, description: "" }] }).errors.join(" ")).toMatch(/needs a description/);
+    const result = checkArchitecture({ ...repo, rules: [advisory] }, graph, { today });
+    expect(result.violations).toEqual([]);
+    expect(renderAgentRules({ ...repo, rules: [advisory] })).toContain("* ADV01 [warn] (advisory: reviewed on pull requests, not checked by voxium check): Controllers stay thin");
+  });
+
+  it("cannot be organization rules", () => {
+    expect(orgRuleErrors([{ ...advisory, id: "ORG-ADV" }]).join(" ")).toMatch(/advisory rules cannot be organization rules/);
+  });
+});

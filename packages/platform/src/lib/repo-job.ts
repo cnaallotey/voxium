@@ -1,3 +1,4 @@
+import { runAdvisory } from "./advisory-job";
 import {
   AGENT_FILES,
   blocksToCompare,
@@ -14,7 +15,7 @@ import {
   type ProtectedContents,
 } from "@voxium/core";
 import { getEnv, type Env } from "./env";
-import { checkPullRequest, locateNewCycles, settleWarnings, wantFile, type PrCheckOutcome, type StoredOutcome } from "./analysis";
+import { checkPullRequest, locateNewCycles, parseArch, settleWarnings, wantFile, type PrCheckOutcome, type StoredOutcome } from "./analysis";
 import { canManage, githubRepoLevel, githubStanding, resolveRole } from "./access";
 import { currentApprovals } from "./approval";
 import { changedLines, commentOnPull } from "./comments";
@@ -272,9 +273,12 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
   let ruleChanges: string[];
   let importLater: (() => Promise<unknown>) | null = null;
   let readMergeBase: (() => Promise<{ files: FileMap; paths: string[] } | null>) | null = null;
+  // The rules of the base branch, which the advisory review reads, as every check does.
+  let baseArch: ReturnType<typeof parseArch> = null;
   try {
     const rules = await readRules(token, ev);
     if (!rules) return; // repo not set up yet: say nothing
+    baseArch = parseArch(rules.base[ARCH_FILE_PATH]);
 
     if (!(await publish("pending", "Voxium is checking the architecture."))) return;
     const tree = await listTree(token, ev.fullName, ev.headSha);
@@ -352,6 +356,15 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     pullFiles,
     isLatest: () => isLatestCheck(env.DB, ev.repoId, ev.headSha, context, run),
   });
+
+  // After the verdict and its comments, so that it never changes them: the advisory review, where a repo turned it on.
+  if (known) {
+    try {
+      await runAdvisory(env, token, ev, known.repo, baseArch, pullFiles);
+    } catch (err) {
+      console.error("voxium advisory review failed", ev.fullName, ev.number, err);
+    }
+  }
 
   // Last, so that it never changes the verdict.
   try {

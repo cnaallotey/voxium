@@ -90,7 +90,7 @@ export function renderAgentRules(arch: Architecture, cliPackage?: string): strin
     // An override of an organization rule, until it expires: then the rule is enforced again.
     const o = r.org ? arch.overrides?.find((x) => x.rule === r.id) : undefined;
     const how = o ? `, ${o.action === "disable" ? "off" : "only a warning"} in this repository until ${text(o.expires)}` : "";
-    const from = r.org ? " (organization rule)" : "";
+    const from = r.org ? " (organization rule)" : r.type === "advisory" ? " (advisory: reviewed on pull requests, not checked by voxium check)" : "";
     lines.push(`* ${text(r.id)} [${r.severity}${how}]${from}: ${text(r.description)} Why: ${text(r.rationale)}`);
   }
   lines.push("");

@@ -25,7 +25,7 @@ const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
  * markers are left out, an optional parameter is skipped like any parameter, and the rest is judged.
  */
 const ROUTE_PARAM = /^\[\[?(?:\.\.\.)?[^[\]/]+\]\]?(?:\.|$)/;
-const FRAMEWORK = new Set(["index", "_app", "_document", "_error", "_middleware", "+page", "+layout", "+server", "+error"]);
+const FRAMEWORK = new Set(["index", "__init__", "__main__", "_app", "_document", "_error", "_middleware", "+page", "+layout", "+server", "+error"]);
 const REMIX_PARAM = /^\$[A-Za-z0-9_]*$/;
 /** Remix flat routes are files in a routes folder. */
 const REMIX_ROUTES = /(?:^|\/)routes\//;

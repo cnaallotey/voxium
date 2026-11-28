@@ -37,7 +37,8 @@ export function relativeSpecifier(fromFile: string, toFile: string): string {
  */
 export function suggestFix(v: Pick<Violation, "id" | "ruleId" | "file" | "line">, arch: Architecture, graph: ProjectGraph, files: FileMap): Suggestion | null {
   const rule = arch.rules.find((r) => r.id === v.ruleId);
-  if (!rule || rule.type !== "public_api" || !v.line) return null;
+  // Python imports are not quoted names with paths, so they are never rewritten.
+  if (!rule || rule.type !== "public_api" || !v.line || v.file.endsWith(".py")) return null;
   // <rule>:<from>-><to>, a direct import. One through a file outside the modules has "=>" and is not rewritten.
   const key = v.id.slice(v.ruleId.length + 1);
   if (key.includes("=>")) return null;

@@ -97,6 +97,20 @@ GitHub decides, and the platform never grants more than GitHub would.
 * The Voxium MCP server notes each tool call in `.git/voxium/agent-sessions.jsonl` (in the git folder, so it is never committed): a random id for the session, the tool and the time, never what it was asked or answered. `VOXIUM_NO_AGENT_LOG=1` turns that off, and nothing more is noted once the log is 5 MB. `voxium report` sends it.
 * The drift page shows how many agent sessions of the last 30 days checked the rules, and a pull request's page how many sessions were reported on its branch and how many of them checked. A session checked the rules when it called `get_rules_for_path`, `check_import` or `check_change`. Voxium cannot see when an agent writes a file, so this counts looking at the rules during the session, not necessarily before each write.
 
+## Advisory rules
+
+A rule of type `advisory` is written only in words, and is reviewed by a model on pull requests instead of checked by `voxium check`:
+
+```json
+{ "id": "ADV01", "type": "advisory", "severity": "warn", "description": "UI code never talks to the network directly.", "rationale": "Calls go through services." }
+```
+
+* Its severity must be `warn` and its description is 1 to 1,000 characters. It cannot be an organization rule. The CLI, the MCP server and `voxium/rules` never act on it; the agent rules list it, marked as reviewed on pull requests.
+* The review is off until an Owner or Team Leader with write access, confirmed with GitHub at that moment, turns it on on the repository page, and it needs `ANTHROPIC_API_KEY` set on the platform (`wrangler secret put ANTHROPIC_API_KEY`). Turning it on or off is audited.
+* It runs only on pull requests into the default branch, with the advisory rules of the base branch (at most 20), once for each commit and at most 50 commits a repository a day. The diff sent is at most 60,000 characters; files that do not fit are counted in the comment. The model is `claude-sonnet-5-5`, with structured output and Anthropic's server-side fallback on a refusal.
+* It reports as the `voxium/advisory` status, `success` or `error`, never `failure`, and as one comment that is edited on each commit. Findings are kept only when they name a rule that was asked about and a file of the diff, and are escaped. The diff is fenced with a random marker and the model is told it is untrusted.
+* Voxium stores neither the diff nor what the model said, only which commit was reviewed, for the once-a-commit and daily limits. The call times out after 20 seconds, because the review runs after the webhook is answered and a Worker has about 30 seconds there; a review that times out says so and runs again on the next push.
+
 ## Comments on pull requests
 
 When a check does not pass, Voxium explains it on the pull request: one summary comment, edited in place, that also lists new warnings as not blocking, and a comment on each new violating import that is part of the diff (up to 20 at a time), with the rule, the reason and a suggested fix. When a violation is gone its comment says so. For a `public_api` violation of a relative import (`./x`, without an ending) whose rule names an entry that is a file of the tree, the comment also has a GitHub suggested change that points the import at the entry, applied with one click; it says to check that the entry exports what the file uses. That suggestion holds the line of code, so it is only written into the comment, never stored. A pull request that passes from the start gets no comment, unless an exception or an override runs out within 7 days: then the summary says so, since from that day every pull request fails until it is renewed or removed. Exceptions and overrides that run out within 14 days are listed in every summary, and on the dashboard under **Running out soon**, for the repositories you can open. Comments people delete stay deleted, except that the summary returns when a check fails again. Comments never approve or block, and trouble with them never changes the `voxium/rules` status.
@@ -133,7 +147,7 @@ Nobody has to edit JSON by hand to change the rules.
 
 ## Rule types
 
-`layers`, `no_cycles`, `deny_dependency`, `deny_external`, `max_file_lines`, `no_opaque_imports`, and the conventions `naming`, `placement` and `public_api`. Exceptions need an owner, reason and expiry date. Every `layers` rule is enforced, not only the first.
+`layers`, `no_cycles`, `deny_dependency`, `deny_external`, `max_file_lines`, `no_opaque_imports`, the conventions `naming`, `placement` and `public_api`, and `advisory` (see Advisory rules). Exceptions need an owner, reason and expiry date. Every `layers` rule is enforced, not only the first.
 
 ```json
 { "id": "NAME01", "type": "naming", "module": "*", "files": "src/**", "style": "kebab", "ignoreSuffixes": ["_test"], "severity": "warn", "description": "...", "rationale": "..." }
