@@ -26,7 +26,22 @@ function pickSourceRoot(files: string[]): string {
     const parts = f.split("/");
     if (parts[0] === "src" && parts.length >= 3) subs.add(parts[1]);
   }
-  return subs.size >= 2 ? "src" : "";
+  if (subs.size >= 2) return "src";
+  // A Python project keeps its code in one package, at the root or under src/: its sub folders are the modules.
+  const fileSet = new Set(files);
+  const packages = new Map<string, Set<string>>();
+  for (const f of files) {
+    const parts = f.split("/");
+    for (const r of [0, 1]) {
+      if (r === 1 && parts[0] !== "src") continue;
+      if (parts.length < r + 3) continue;
+      const pkg = parts.slice(0, r + 1).join("/");
+      if (!fileSet.has(`${pkg}/__init__.py`)) continue;
+      packages.set(pkg, (packages.get(pkg) ?? new Set()).add(parts[r + 1]));
+    }
+  }
+  const fit = [...packages].filter(([, kids]) => kids.size >= 2).map(([p]) => p);
+  return fit.length === 1 ? fit[0] : "";
 }
 
 function rank(name: string): number {

@@ -26,6 +26,8 @@ export interface RepoRow {
   is_private: number;
   status: string;
   setup_pr_url: string | null;
+  /** 1 when a Team Leader turned on the advisory review of pull requests. Missing before migration 0011. */
+  advisory_enabled?: number;
 }
 export interface AnalysisRow {
   id: number;

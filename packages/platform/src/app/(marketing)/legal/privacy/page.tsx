@@ -55,7 +55,10 @@ export default function Privacy() {
 
       <h2 id="not">3. What we do not collect</h2>
       <ul>
-        <li>The contents of your source files. A check reads the repository archive into memory and drops it when the check is done.</li>
+        <li>
+          The contents of your source files. A check reads the repository archive into memory and drops it when the check is done. Where a repository
+          turns on the advisory review, the pull request's diff is sent to Anthropic for the review and is not kept by Voxium either.
+        </li>
         <li>Your GitHub password. You sign in on GitHub.</li>
         <li>Your GitHub sign in token. It is used once, when you sign in, to read your organizations and repositories, and is not kept.</li>
         <li>Analytics or advertising data. There are no tracking cookies and no third party scripts.</li>
@@ -76,6 +79,10 @@ export default function Privacy() {
       <ul>
         <li>GitHub, which Voxium reads from and writes pull requests, statuses and comments to, as you ask.</li>
         <li>Cloudflare, which hosts the service and its database.</li>
+        <li>
+          Anthropic, only for repositories where an Owner or Team Leader turned on the advisory review: it receives each pull request's diff, at most
+          60,000 characters, and the repository's advisory rules, to review them with its Claude models. <Fill value="[Anthropic's data retention terms for API use]" />
+        </li>
       </ul>
       <p>
         Within an organization, what you do in Voxium is visible to the people who can see it there: for example, your proposals to those who can open

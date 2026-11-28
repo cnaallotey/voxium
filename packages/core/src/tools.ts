@@ -7,6 +7,7 @@ import { locateCycle } from "./cycles.js";
 import { namingProblem, styleName } from "./conventions.js";
 import { compileGlobs, matchesGlob } from "./glob.js";
 import { buildGraphFromFiles, isSourcePath, type FileMap } from "./graph.js";
+import { resolvePython } from "./python.js";
 import { EVERY_MODULE, exceptionErrors, validateArchitecture } from "./schema.js";
 import type { Architecture, Exception, Violation } from "./types.js";
 
@@ -92,8 +93,22 @@ export function getRulesForPath(ctx: ToolContext, filePath: string) {
   };
 }
 
+/**
+ * For a Python file, a dotted module name (`app.data.repo`, `..models`) as the file of the tree it loads, so that it is
+ * judged as an import of that file and not of a package. Anything else is left as it is.
+ */
+function pythonTarget(ctx: ToolContext, fromPath: string, target: string): string {
+  const m = /^(\.*)([\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_]*(?:\.[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_]*)*)?$/u.exec(target);
+  if (!fromPath.endsWith(".py") || !m || (!m[1] && !m[2])) return target;
+  const sources = Object.keys(ctx.files).filter(isSourcePath);
+  const roots = sources.some((f) => f.startsWith("src/")) ? ["src", ""] : [""];
+  const found = resolvePython(new Set(sources), fromPath, { level: m[1].length, module: m[2] ?? "", names: [], line: 0 }, roots);
+  return found.files[0] ?? (m[1] ? target : (m[2] ?? target).split(".")[0]);
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
-export function checkImport(ctx: ToolContext, fromPath: string, target: string) {
+export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
+  const target = pythonTarget(ctx, fromPath, asked);
   const isPackage = !target.includes("/") || target.startsWith("@");
   const toPath = isPackage ? undefined : target;
   const files = isPackage ? [fromPath] : [fromPath, target];

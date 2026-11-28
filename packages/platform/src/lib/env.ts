@@ -13,6 +13,8 @@ export interface Env {
   SESSION_SECRET: string;
   /** Published CLI that setup pull requests may run, such as "voxium@1.2.3". Empty means none. */
   VOXIUM_CLI_PACKAGE?: string;
+  /** Key for the advisory review of pull requests. Without it, no review runs, whatever a repository has turned on. */
+  ANTHROPIC_API_KEY?: string;
 }
 
 /** Only call inside a request handler. Bindings do not exist at build time. */

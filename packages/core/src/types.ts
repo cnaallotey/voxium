@@ -57,6 +57,12 @@ export type Rule = (
   | { id: string; type: "public_api"; module: string; entries: string[]; description: string; rationale: string; severity: Severity }
   /** Loading a module that cannot be told from the code. */
   | { id: string; type: "no_opaque_imports"; description: string; rationale: string; severity: Severity }
+  /**
+   * A rule in words that no static check can express, such as "controllers stay thin". The platform can have a model
+   * review a pull request's diff against it, reported as the voxium/advisory status. It never blocks: its severity is
+   * always warn, and voxium check does not evaluate it.
+   */
+  | { id: string; type: "advisory"; description: string; rationale: string; severity: Severity }
   | {
       id: string;
       type: "max_file_lines";

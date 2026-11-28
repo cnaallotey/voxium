@@ -1,0 +1,63 @@
+import type { Architecture } from "@voxium/core";
+import { ADVISORY_CONTEXT, advisoryRules, anthropicModel, claimReview, renderAdvisory, review, type CallModel, type Review } from "./advisory";
+import type { Env } from "./env";
+import { createIssueComment, setCommitStatus, updateIssueComment, type GhPullFile } from "./github";
+import { claimComment, listComments, setComment, type RepoRow } from "./store";
+
+const ADVISORY_COMMENT = "advisory";
+
+export interface AdvisoryEvent {
+  repoId: number;
+  fullName: string;
+  number: number;
+  headSha: string;
+  baseRef: string;
+  defaultBranch: string;
+}
+
+/**
+ * The advisory review of a pull request, after its check: only into the default branch, for a repository that turned it
+ * on, with the advisory rules of the base branch, once a commit and within the daily cap. It writes the voxium/advisory
+ * status and one comment, and never the voxium/rules status. What the model says goes to the pull request only.
+ */
+export async function runAdvisory(
+  env: Env,
+  token: string,
+  ev: AdvisoryEvent,
+  repo: RepoRow,
+  base: Architecture | null,
+  pullFiles: () => Promise<GhPullFile[]>,
+  call: CallModel | null = env.ANTHROPIC_API_KEY ? anthropicModel(env.ANTHROPIC_API_KEY) : null,
+): Promise<Review | null> {
+  if (!call || repo.advisory_enabled !== 1 || ev.baseRef !== ev.defaultBranch || !base) return null;
+  const rules = advisoryRules(base);
+  if (!rules.length) return null;
+  if (!(await claimReview(env.DB, repo.id, ev.headSha))) return null;
+  // No "pending" first: a review the Worker cuts short would leave it pending for good. Nothing is shown until it is done.
+  const status = (state: "success" | "error", text: string) => setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, state, text).catch(() => {});
+  let result: Review;
+  try {
+    result = await review(rules, await pullFiles(), call);
+  } catch (err) {
+    console.error("voxium advisory review failed", ev.fullName, ev.number, (err as Error).message);
+    result = { ok: false, reason: "The review could not be completed. It runs again on the next push." };
+  }
+  await postComment(env, token, ev, renderAdvisory(result, ev.headSha, rules));
+  // Never "failure": an advisory review informs, it does not block, even where someone requires every status.
+  if (!result.ok) await status("error", result.reason);
+  else await status("success", result.findings.length ? `${result.findings.length} advisory concern(s), not blocking. See the comment.` : "No advisory concerns.");
+  return result;
+}
+
+/** One advisory comment a pull request, edited in place on each review. */
+async function postComment(env: Env, token: string, ev: AdvisoryEvent, body: string): Promise<void> {
+  const key = { githubRepoId: ev.repoId, number: ev.number };
+  try {
+    const row = (await listComments(env.DB, key)).find((c) => c.kind === ADVISORY_COMMENT);
+    if (row?.comment_id && row.state !== "deleted" && (await updateIssueComment(token, ev.fullName, row.comment_id, body))) return;
+    const id = await createIssueComment(token, ev.fullName, ev.number, body);
+    if (!(await claimComment(env.DB, key, ADVISORY_COMMENT, id))) await setComment(env.DB, key, ADVISORY_COMMENT, id, "open");
+  } catch (err) {
+    console.error("voxium could not post the advisory review", ev.fullName, ev.number, (err as Error).message);
+  }
+}

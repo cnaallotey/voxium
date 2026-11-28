@@ -1,4 +1,5 @@
 import type { Architecture, ArchitectureEdits, InferProposal } from "@voxium/core";
+import { LayerBoard } from "./layer-board";
 
 interface Props {
   arch: Architecture;
@@ -55,6 +56,7 @@ export function ArchitectureEditor({ arch, edits = {}, proposals = [], violation
 
       <h3>Layer order</h3>
       <p className="muted">1 is the top. A layer may only import from layers below it.</p>
+      <LayerBoard layers={arch.layers} order={order} paths={Object.fromEntries(arch.layers.map((l) => [l, arch.modules[l]?.paths ?? []]))} />
       <div className="editor-grid">
         {arch.layers.map((l, i) => (
           <fieldset className="card" key={l}>
