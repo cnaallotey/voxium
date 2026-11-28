@@ -35,6 +35,9 @@ const MORE: Array<[IconName, string, string]> = [
   ["file", "Limits", "A maximum file size, and imports that cannot be told from the code, found and reported."],
   ["lock", "Exceptions", "Scoped to a rule and some files, with an owner, a reason and an expiry date. An expired exception fails the check."],
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
+  ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
+  ["chart", "A visual layer editor", "Drag layers into order, or move them from the keyboard, and see which modules sit where before anything is written."],
+  ["terminal", "Python too", "Packages, relative imports, src/ layouts and projects in a sub folder, by the same rules as TypeScript, JavaScript and Vue."],
 ];
 
 export default async function HowItWorks() {
