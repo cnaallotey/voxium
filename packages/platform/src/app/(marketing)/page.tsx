@@ -100,7 +100,7 @@ const EXAMPLES = [
 const FAQS: Record<string, Array<[string, string]>> = {
   General: [
     ["What is Voxium?", "A platform where a team defines its architecture once, gives it to every developer and coding agent, checks every pull request against it, and changes it only through an approved proposal."],
-    ["Which languages?", "TypeScript and JavaScript, including Vue single file components. Imports are read with a real parser, so a comment or a string cannot hide one."],
+    ["Which languages?", "TypeScript, JavaScript, Vue single file components and Python. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
     ["Do I have to write the rules?", "No. Voxium reads your import graph and proposes modules, a layer order and rules, each with how sure it is. You review the draft before anything is written."],
     ["What if Voxium is down?", "The rules live in voxium/architecture.json in your repository, so the CLI and CI keep enforcing them without the platform."],
   ],
@@ -113,6 +113,7 @@ const FAQS: Record<string, Array<[string, string]>> = {
     ["Does Voxium keep my source code?", "No. Each check reads the repository archive in memory and keeps only the result: module names, rule ids, counts and the violations it found."],
     ["Does it write to my default branch?", "No. Everything Voxium writes, from the setup to a regenerated CLAUDE.md, arrives as a pull request for you to review and merge."],
     ["Who can change the rules?", "Owners and Team Leaders, as GitHub reports them at the moment it matters. Every merged change lands in a decision log."],
+    ["Is my code sent to an AI model?", "Only if you turn on the advisory review for a repository. Then each pull request's diff goes to Anthropic, Claude reviews it against the rules you wrote in words, and the findings go to the pull request as a comment. It never blocks a merge, and Voxium keeps neither the diff nor the findings."],
   ],
 };
 
@@ -311,6 +312,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 <li>Checks, statuses and comments on every pull request</li>
                 <li>Proposals approved in Voxium, and a decision log</li>
                 <li>Drift history and the diagram</li>
+                <li>Advisory AI review of pull requests, if you turn it on</li>
               </ul>
               <a className="mk-btn mk-btn-light" href="/pricing">Talk to us</a>
             </article>

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "For agents · Voxium" };
 
 const TOOLS: Array<{ kind: "cube" | "orb" | "ring" | "prism"; name: string; text: string }> = [
-  { kind: "cube", name: "get_architecture", text: "The whole architecture: modules, layers, rules with their rationale, and exceptions." },
+  { kind: "cube", name: "get_architecture", text: "The whole architecture: modules, layers, rules with their rationale, and exceptions. Every tool works on TypeScript, JavaScript, Vue and Python files." },
   { kind: "orb", name: "get_rules_for_path", text: "What applies to the file an agent is about to edit: its module, what it may import, the naming style, where a file like it belongs, and the entry points of the modules it may use." },
   { kind: "ring", name: "check_import", text: "Whether one import is allowed and, if not, which rule it breaks and what to import instead." },
   { kind: "cube", name: "check_change", text: "The planned contents of the files an agent means to write, checked before it writes them, including cycles the change would add." },
@@ -23,6 +23,7 @@ const COMMANDS: Array<[string, string]> = [
   ["voxium generate", "Regenerate the agent rules, the CI workflow, a GitLab job, a pre-commit hook and dependency-cruiser rules."],
   ["voxium mcp", "Run the MCP server over stdio for Claude Code, Cursor or any MCP client."],
   ["voxium propose", "Save a proposal in voxium/proposals for the platform to pick up from a pull request."],
+  ["voxium report", "Send Voxium which tools agents called through the MCP server, never files or code, so a pull request shows whether its agents checked the rules."],
 ];
 
 export default async function Agents() {

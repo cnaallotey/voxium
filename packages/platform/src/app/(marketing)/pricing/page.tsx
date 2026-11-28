@@ -16,6 +16,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     for: "For solo developers, and to try Voxium.",
     items: [
       "The CLI and the MCP server, for any repository, offline",
+      "TypeScript, JavaScript, Vue and Python",
       "init, check, generate and propose",
       "Agent rules for Claude Code, Cursor and AGENTS.md",
       "The platform for public repositories, or one private one",
@@ -29,10 +30,11 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     contact: true,
     items: [
       "The GitHub App on many repositories",
-      "Inference with a review editor and templates",
+      "Inference with a visual review editor and templates",
       "Pull request checks, status and comments",
       "Proposals approved in Voxium, and a decision log",
       "Drift history, the diagram and regenerated agent files",
+      "Advisory AI review of pull requests, if you turn it on",
     ],
   },
   {
@@ -54,6 +56,7 @@ const FAQ: Array<[string, string]> = [
   ["Do I need the platform to enforce the rules?", "No. The rules live in your repository, and the CLI checks them in CI or before a commit without Voxium's servers."],
   ["What does the platform add?", "Setup from the browser, checks and comments on every pull request, approvals that agents cannot give, history, the diagram and rules for the whole organization."],
   ["Is my code stored on any plan?", "No. On every plan Voxium keeps analysis results only, never the contents of a file."],
+  ["What does the advisory review send?", "Nothing unless you turn it on for a repository. Then each pull request's diff goes to Anthropic for the review. The findings go to the pull request, and Voxium keeps neither."],
   ["When will Team and Organization prices be announced?", "Plans and prices are not final yet. Write to us and we will tell you where things stand."],
 ];
 
