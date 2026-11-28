@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { openRepo } from "@/lib/open-repo";
 import { polyline, snapshotData } from "@/lib/snapshot-view";
 import { blockedPerWeek, listSnapshots, newestSnapshots } from "@/lib/store";
+import { agentSummary } from "@/lib/api-tokens";
 import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, TableWrap } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
   const today = new Date().toISOString().slice(0, 10);
 
   const counts = newest.complete;
+  const agents = await agentSummary(env.DB, repo.id, { days: 30 });
 
   return (
     <>
@@ -164,6 +166,24 @@ export default async function DriftPage({ params, searchParams }: Props) {
           )}
         </>
       )}
+
+      <h2>Agents</h2>
+      {agents.sessions === 0 ? (
+        <Empty>
+          No agent sessions were reported in the last 30 days. Run <code>voxium report</code> with a token of this repository, from a pre-commit hook or
+          CI, to see how often coding agents look at the rules.
+        </Empty>
+      ) : (
+        <div className="stats">
+          <Stat label="Agent sessions, last 30 days" value={agents.sessions} />
+          <Stat label="That checked the rules" value={`${Math.round((agents.checked / agents.sessions) * 100)}%`} tone={agents.checked === agents.sessions ? "ok" : undefined} />
+          <Stat label="That did not" value={agents.sessions - agents.checked} tone={agents.sessions - agents.checked > 0 ? "bad" : undefined} />
+        </div>
+      )}
+      <p className="muted small">
+        A session checked the rules when the agent called <code>get_rules_for_path</code>, <code>check_import</code> or <code>check_change</code>. Voxium
+        cannot see when an agent writes a file, so this counts looking at the rules during the session.
+      </p>
 
       <h2>Pull requests blocked, by week</h2>
       {weeks.length === 0 ? (

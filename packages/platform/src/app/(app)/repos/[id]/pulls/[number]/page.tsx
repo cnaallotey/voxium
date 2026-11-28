@@ -7,6 +7,7 @@ import { proposalApprovalProblem } from "@/lib/proposals";
 import { findApprover, findRuleChanges, readRules } from "@/lib/repo-job";
 import { MAX_REASON, selfApprovalProblem } from "@/lib/self-approval";
 import { getProposalByPr, getSelfApproval, getPrCheck } from "@/lib/store";
+import { agentSummary } from "@/lib/api-tokens";
 import type { StoredOutcome } from "@/lib/analysis-types";
 
 import { ErrorNotice, Notice, PageHeader, StateBadge } from "@/components/ui";
@@ -49,6 +50,7 @@ export default async function PullPage({ params, searchParams }: Props) {
         : null;
   // Directly, however many checks of other pull requests came after it.
   const check = await getPrCheck(env.DB, repo.id, pull.number, pull.head.sha);
+  const agents = pull.head.ref ? await agentSummary(env.DB, repo.id, { branch: pull.head.ref }) : { sessions: 0, checked: 0 };
   const outcome = check ? (JSON.parse(check.summary_json) as StoredOutcome) : null;
 
   return (
@@ -74,6 +76,13 @@ export default async function PullPage({ params, searchParams }: Props) {
         </Notice>
       )}
 
+      {agents.sessions > 0 && (
+        <p className="muted">
+          {agents.sessions} coding agent session{agents.sessions === 1 ? "" : "s"} reported on <code>{pull.head.ref}</code>,{" "}
+          {agents.checked === agents.sessions ? "all" : agents.checked} of them checked the rules through the Voxium MCP server.
+        </p>
+      )}
+
       <h2>Check</h2>
       {!outcome && <p className="muted">Voxium has not checked this commit yet.</p>}
 
@@ -84,6 +93,11 @@ export default async function PullPage({ params, searchParams }: Props) {
             <div className="violation" key={i}>
               <code>{v.ruleId}</code> {v.file}{v.line ? `:${v.line}` : ""}
               <div className="muted">{v.message}</div>
+              {pull.state === "open" && (
+                <a className="small" href={`/repos/${repo.id}/proposals?${new URLSearchParams({ rule: v.ruleId, file: v.file })}#exception`}>
+                  Propose an exception for this
+                </a>
+              )}
             </div>
           ))}
         </div>

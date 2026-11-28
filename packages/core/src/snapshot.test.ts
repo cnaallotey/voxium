@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assignModules, buildGraphFromFiles, buildSnapshot, checkArchitecture, MAX_SNAPSHOT_BYTES, moduleDependencies, type Architecture } from "./index.js";
+import { MAX_EDGE_SAMPLES } from "./snapshot.js";
 
 const rule = { severity: "block" as const, description: "d", rationale: "r" };
 const arch: Architecture = {
@@ -41,6 +42,23 @@ describe("a snapshot", () => {
     expect(snap.edges[0]).toMatchObject({ from: "data", to: "ui", violating: 3 });
   });
 
+  it("keeps the imports behind each edge, those the rules forbid first", () => {
+    const up = snap.edges.find((e) => e.from === "data" && e.to === "ui")!;
+    expect(up.samples).toEqual([
+      { from: "src/data/legacy.ts", to: "src/ui/page.ts", line: 1, violating: true },
+      { from: "src/data/up.ts", to: "src/ui/page.ts", line: 1, violating: true },
+      { from: "src/data/up2.ts", to: "src/ui/page.ts", line: 1, violating: true },
+    ]);
+    const down = snap.edges.find((e) => e.from === "ui" && e.to === "<b>svc</b>")!;
+    expect(down.samples).toEqual([{ from: "src/ui/page.ts", to: "src/services/s.ts", line: 1, violating: false }]);
+    // Never more than a few for one edge, however many imports it has.
+    const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`src/data/f${i}.ts`, `import "../ui/page";`]));
+    const g = buildGraphFromFiles({ ...files, ...many });
+    const s = buildSnapshot(arch, g, checkArchitecture(arch, g));
+    const e = s.edges.find((x) => x.from === "data" && x.to === "ui")!;
+    expect([e.imports, e.samples!.length]).toEqual([53, MAX_EDGE_SAMPLES]);
+  });
+
   it("counts violations by rule and module, and lists exceptions by expiry", () => {
     expect(snap.modules).toEqual([
       { name: "ui", files: 1, layer: 0, debt: 0 },
@@ -76,6 +94,8 @@ describe("a snapshot", () => {
     expect(s.totals.edges).toBe(120 * 119);
     expect(s.edges.length).toBeGreaterThan(100);
     expect(s.edges.every((e) => e.violating > 0)).toBe(true);
+    // The imports behind the edges go before the edges themselves.
+    expect(s.edges.every((e) => e.samples === undefined)).toBe(true);
     // Very long names are no way past the limit: then only the totals are kept.
     const long = Array.from({ length: 150 }, (_, i) => `m${i}_${"x".repeat(20_000)}`);
     const wide: Architecture = { version: 1, modules: Object.fromEntries(long.map((n, i) => [n, { paths: [`src/m${i}/**`] }])), layers: [], rules: [], exceptions: [] };

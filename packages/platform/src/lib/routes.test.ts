@@ -62,6 +62,7 @@ vi.mock("@/lib/github", () => ({
   },
 }));
 vi.mock("@/lib/tar", () => ({ readTarGz: async () => ({ ...state.code }) }));
+vi.mock("@/lib/api-tokens", () => ({ listTokens: async () => [] }));
 vi.mock("@/lib/store", () => ({
   getRepo: async () => ({ id: 5, org_id: 9, full_name: "acme/secret", default_branch: "main" }),
   getOrg: async () => ({ id: 9, installation_id: 3 }),

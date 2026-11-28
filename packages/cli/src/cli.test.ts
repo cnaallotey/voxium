@@ -525,3 +525,92 @@ describe("a source file that is a symlink out of the project", () => {
     }
   }, 30_000);
 });
+
+describe("agent sessions", () => {
+  const logFile = () => path.join(root, ".git/voxium/agent-sessions.jsonl");
+  const repo = () => {
+    setup({ "src/data/db.ts": "" });
+    gitIn(root, "init", "-q", "-b", "feature/x");
+    gitIn(root, "add", "-A");
+    gitIn(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
+  };
+
+  it("are noted by the MCP server, a line for each tool call, without what it was asked", async () => {
+    repo();
+    const { createServer } = await import("./mcp.js");
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const server = createServer(root, {});
+    await server.connect(a);
+    const client = new Client({ name: "t", version: "1" });
+    await client.connect(b);
+    await client.callTool({ name: "get_rules_for_path", arguments: { path: "src/data/db.ts" } });
+    await client.callTool({ name: "check_import", arguments: { from: "src/data/db.ts", target: "src/ui/page.ts" } });
+    await client.close();
+    const lines = fs.readFileSync(logFile(), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.tool)).toEqual(["get_rules_for_path", "check_import"]);
+    expect(new Set(lines.map((l) => l.session)).size).toBe(1);
+    expect(Object.keys(lines[0]).sort()).toEqual(["at", "session", "tool"]);
+    expect(fs.readFileSync(logFile(), "utf8")).not.toContain("src/data");
+    // Not at all when asked not to, and the tools still answer.
+    const quiet = createServer(root, { VOXIUM_NO_AGENT_LOG: "1" });
+    const [c, d] = InMemoryTransport.createLinkedPair();
+    await quiet.connect(c);
+    const client2 = new Client({ name: "t", version: "1" });
+    await client2.connect(d);
+    const res = await client2.callTool({ name: "get_architecture", arguments: {} });
+    expect(JSON.stringify(res)).toContain("ui");
+    await client2.close();
+    expect(fs.readFileSync(logFile(), "utf8").trim().split("\n")).toHaveLength(2);
+  }, 30_000);
+
+  it("are sent by voxium report with the token, branch and commit, and leave the log once Voxium has them", async () => {
+    repo();
+    fs.mkdirSync(path.dirname(logFile()), { recursive: true });
+    const line = (session: string, tool: string, at: string) => JSON.stringify({ session, tool, at });
+    fs.writeFileSync(logFile(), [line("aaaaaaaa-1", "check_change", "2026-11-28T10:00:00.000Z"), line("aaaaaaaa-1", "check_change", "2026-11-28T10:05:00.000Z"), line("bbbbbbbb-2", "get_architecture", "2026-11-28T11:00:00.000Z"), "not json"].join("\n"));
+    const sent: Array<{ url: string; auth: string | null; body: any }> = [];
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      sent.push({ url: String(url), auth: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ accepted: 2 }), { status: 200 });
+    });
+    process.env.VOXIUM_TOKEN = "vxr_test";
+    try {
+      const res = await voxium("report", "--url", "https://vx.example");
+      expect(res).toMatchObject({ code: 0, out: expect.stringContaining("Reported 2 agent session(s).") });
+    } finally {
+      delete process.env.VOXIUM_TOKEN;
+      vi.unstubAllGlobals();
+    }
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ url: "https://vx.example/api/v1/agent-report", auth: "Bearer vxr_test" });
+    expect(sent[0].body).toEqual({
+      branch: "feature/x",
+      commit: gitIn(root, "rev-parse", "HEAD").trim(),
+      sessions: [
+        { id: "aaaaaaaa-1", started: "2026-11-28T10:00:00.000Z", calls: { check_change: 2 } },
+        { id: "bbbbbbbb-2", started: "2026-11-28T11:00:00.000Z", calls: { get_architecture: 1 } },
+      ],
+    });
+    expect(fs.existsSync(logFile())).toBe(false);
+  });
+
+  it("keep the log when Voxium refuses them, and need https and a token", async () => {
+    repo();
+    fs.mkdirSync(path.dirname(logFile()), { recursive: true });
+    fs.writeFileSync(logFile(), `${JSON.stringify({ session: "aaaaaaaa-1", tool: "check_import", at: "2026-11-28T10:00:00.000Z" })}\n`);
+    const before = fs.readFileSync(logFile(), "utf8");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "A valid Voxium token is needed" }), { status: 401 }));
+    process.env.VOXIUM_TOKEN = "vxr_test";
+    try {
+      expect(await voxium("report", "--url", "https://vx.example")).toMatchObject({ code: 2, err: expect.stringContaining("refused the report (401): A valid Voxium token is needed") });
+      expect(fs.readFileSync(logFile(), "utf8")).toBe(before);
+      expect(await voxium("report", "--url", "http://vx.example")).toMatchObject({ code: 2, err: expect.stringContaining("must use https") });
+    } finally {
+      delete process.env.VOXIUM_TOKEN;
+      vi.unstubAllGlobals();
+    }
+    expect(await voxium("report", "--url", "https://vx.example")).toMatchObject({ code: 2, err: expect.stringContaining("Set VOXIUM_TOKEN") });
+  });
+});

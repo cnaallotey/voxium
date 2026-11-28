@@ -136,6 +136,21 @@ describe("summary comment", () => {
     expect(inlineBodies().some((b) => b.includes("NAME01"))).toBe(false);
   });
 
+  it("reminds a clean pull request of an exception or override that runs out within days, and nothing else does", async () => {
+    const soon = { rule: "LAYER01", file: "src/legacy/**", owner: "ann", reason: "r", expires: "2026-12-01" };
+    const override = { rule: "ORG-NO-PG", action: "disable" as const, owner: "lead", reason: "r", expires: "2026-12-02" };
+    // Expiring within two weeks, but not within days: listed if there is a comment, but no reason for one.
+    await run(outcome([], { expiring: [soon] }));
+    expect(calls.filter((c) => !c.startsWith("GET"))).toEqual([]);
+    await run(outcome([], { expiring: [soon], expiringOverrides: [override], remind: true }));
+    const body = bodies()[0];
+    expect(body).toContain("### ✅ Voxium: no new violations");
+    expect(body).toContain("1 exception expiring soon · 1 override expiring soon");
+    expect(body).toContain("* LAYER01 for `src/legacy/**` on 2026-12-01 (ann)");
+    expect(body).toContain("* ORG-NO-PG is off here until 2026-12-02 (lead). After that the organization rule is enforced again.");
+    expect(body).toContain("every pull request fails until it is renewed or removed");
+  });
+
   it("says when warnings could not be worked out, and still gives a clean pull request no comment", async () => {
     await run(outcome([], { warnings: [], warningCount: 0, warningsUnknown: true }));
     expect(calls.filter((c) => !c.startsWith("GET"))).toEqual([]);

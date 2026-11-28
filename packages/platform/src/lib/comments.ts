@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { suggestionBlock, type Suggestion } from "./suggest";
 import type { ChangedLines, PrCheckOutcome } from "./analysis";
 import { getEnv, type Env } from "./env";
 import {
@@ -54,8 +55,9 @@ function explain(v: NewViolation): string[] {
   return [plain(v.message), "", `**Why:** ${plain(v.rationale)}`, "", `**Fix:** ${plain(v.fix)}`];
 }
 
-export function renderInline(v: NewViolation): string {
-  return [`**${plain(v.ruleId)}**`, "", ...explain(v), "", marker(inlineKind(v))].join("\n");
+export function renderInline(v: NewViolation, fix?: Suggestion): string {
+  const suggested = fix && fix.line === v.line ? ["", `Or import it through the module's entry, ${code(fix.entry)}, if it exports what this file uses:`, "", suggestionBlock(fix.text)] : [];
+  return [`**${plain(v.ruleId)}**`, "", ...explain(v), ...suggested, "", marker(inlineKind(v))].join("\n");
 }
 
 export function renderResolved(kind: string, headSha: string): string {
@@ -89,6 +91,7 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
     `${outcome.baselineCount} accepted as existing debt`,
     ...(warningCount ? [`${warningCount} warning${warningCount === 1 ? "" : "s"}, not blocking`] : []),
     ...(outcome.expiring.length ? [`${outcome.expiring.length} exception${outcome.expiring.length === 1 ? "" : "s"} expiring soon`] : []),
+    ...((outcome.expiringOverrides ?? []).length ? [`${outcome.expiringOverrides!.length} override${outcome.expiringOverrides!.length === 1 ? "" : "s"} expiring soon`] : []),
   ];
   const out = [`### ${icon} Voxium: ${title}`, "", `Commit ${code(headSha.slice(0, 7))} · ${counts.join(" · ")}`, ""];
   // Says what is wrong when no violation does, such as rules that changed meanwhile or files that cannot be read.
@@ -137,6 +140,17 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
   if (outcome.expiring.length) {
     out.push("#### Exceptions expiring soon", "", ...outcome.expiring.slice(0, 20).map((e) => `* ${plain(e.rule)} for ${code(e.file)} on ${plain(e.expires)} (${plain(e.owner)})`), "");
   }
+  if ((outcome.expiringOverrides ?? []).length) {
+    out.push(
+      "#### Overrides expiring soon",
+      "",
+      ...outcome.expiringOverrides!.slice(0, 20).map((o) => `* ${plain(o.rule)} is ${o.action === "disable" ? "off" : "a warning"} here until ${plain(o.expires)} (${plain(o.owner)}). After that the organization rule is enforced again.`),
+      "",
+    );
+  }
+  if (outcome.remind) {
+    out.push("Once one of these runs out, every pull request fails until it is renewed or removed: propose a new expiry date, or fix what it covers.", "");
+  }
   return out.join("\n").trimEnd().slice(0, MAX_BODY + 5000);
 }
 
@@ -150,8 +164,9 @@ async function syncSummary(env: Env, token: string, ev: PrEvent, outcome: PrChec
   const key = { githubRepoId: ev.repoId, number: ev.number };
   const row = (await listComments(env.DB, key)).find((c) => c.kind === SUMMARY);
   if (row?.comment_id && (await updateIssueComment(token, ev.fullName, row.comment_id, body))) return;
-  // A clean pull request gets no comment, and one that people deleted only comes back when there is something to say.
-  if (outcome.state === "success") return;
+  // A clean pull request gets no comment, and one that people deleted only comes back when there is something to say:
+  // a failure, or an exception or override that runs out within days and will then fail every pull request.
+  if (outcome.state === "success" && !outcome.remind) return;
   if (row) await releaseComment(env.DB, key, SUMMARY);
   const id = await createIssueComment(token, ev.fullName, ev.number, body);
   if (await claimComment(env.DB, key, SUMMARY, id)) return;
@@ -171,7 +186,7 @@ async function syncInline(env: Env, token: string, ev: PrEvent, outcome: PrCheck
     const v = now.get(kind);
     // A cycle stays the same violation when other imports keep it going, so what its comment says is kept up to date.
     if (v && (row.state === "resolved" || outcome.cycles.has(v.id))) {
-      const there = await updateReviewComment(token, ev.fullName, row.comment_id, renderInline(v));
+      const there = await updateReviewComment(token, ev.fullName, row.comment_id, renderInline(v, outcome.suggestions?.get(v.id)));
       await setComment(env.DB, key, kind, row.comment_id, there ? "open" : "deleted");
     } else if (!v && row.state === "open" && outcome.complete) {
       const there = await updateReviewComment(token, ev.fullName, row.comment_id, renderResolved(kind, ev.headSha));
@@ -200,7 +215,7 @@ async function syncInline(env: Env, token: string, ev: PrEvent, outcome: PrCheck
     const reviewId = await createReview(token, ev.fullName, ev.number, {
       commit_id: ev.headSha,
       body: `Voxium found ${wanted.length} import${wanted.length === 1 ? "" : "s"} here that break${wanted.length === 1 ? "s" : ""} the architecture rules.`,
-      comments: wanted.map((v) => ({ path: v.file, line: v.line!, side: "RIGHT" as const, body: renderInline(v) })),
+      comments: wanted.map((v) => ({ path: v.file, line: v.line!, side: "RIGHT" as const, body: renderInline(v, outcome.suggestions?.get(v.id)) })),
     });
     const posted = await listReviewComments(token, ev.fullName, ev.number, reviewId);
     for (const v of wanted) {

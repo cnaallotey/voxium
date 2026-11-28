@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { canManage } from "@/lib/access";
-import { listMemberships, listOrgsForUser, listReposForUser } from "@/lib/store";
-import { Empty, ErrorNotice, Notice, PageHeader, Stat } from "@/components/ui";
+import { listMemberships, listOrgsForUser, listReposForUser, newestSnapshots } from "@/lib/store";
+import { snapshotData } from "@/lib/snapshot-view";
+import { Empty, ErrorNotice, Notice, PageHeader, Stat, TableWrap } from "@/components/ui";
 import { Icon } from "@/components/marketing";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,24 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const all = withRepos.flatMap((w) => w.repos);
   const activeCount = all.filter((r) => r.status === "active").length;
   const openCount = all.filter((r) => r.status === "setup_pr_open").length;
+  // Exceptions and overrides that ran out or run out within two weeks, in the repositories this person can open.
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+  const runningOut = (
+    await Promise.all(
+      all
+        .filter((r) => r.status === "active")
+        .map(async (repo) => {
+          const data = snapshotData((await newestSnapshots(env.DB, repo.id)).any);
+          return [
+            ...(data?.exceptions ?? []).map((e) => ({ repo, kind: "Exception", rule: e.rule, what: e.file, owner: e.owner, expires: e.expires })),
+            ...(data?.overrides ?? []).map((o) => ({ repo, kind: "Override", rule: o.rule, what: o.action === "disable" ? "off" : "warning", owner: o.owner, expires: o.expires })),
+          ].filter((x) => x.expires <= soon);
+        }),
+    )
+  )
+    .flat()
+    .sort((a, b) => (a.expires < b.expires ? -1 : a.expires > b.expires ? 1 : 0));
 
   return (
     <>
@@ -57,6 +76,33 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           an organization owner may still have to approve its permissions (Members, read). Then use Refresh access.
         </Notice>
       ))}
+
+      {runningOut.length > 0 && (
+        <section id="running-out">
+          <h2>Running out soon</h2>
+          <p className="muted small">
+            Once an exception or override runs out, every pull request of its repository fails until it is renewed or removed. Propose a new expiry
+            date, or fix what it covers.
+          </p>
+          <TableWrap>
+            <table>
+              <thead><tr><th>Runs out</th><th>Repository</th><th>What</th><th>Rule</th><th>Covers</th><th>Owner</th></tr></thead>
+              <tbody>
+                {runningOut.map((x, i) => (
+                  <tr key={i}>
+                    <td>{x.expires < today ? <span className="badge bad">expired {x.expires}</span> : <span className="badge warn">{x.expires}</span>}</td>
+                    <td><a href={`/repos/${x.repo.id}/proposals`}>{x.repo.full_name}</a></td>
+                    <td>{x.kind}</td>
+                    <td><code>{x.rule}</code></td>
+                    <td>{x.what}</td>
+                    <td className="muted">{x.owner}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        </section>
+      )}
 
       {withRepos.length === 0 && unreadable.length === 0 && (
         <Empty>

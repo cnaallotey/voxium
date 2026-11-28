@@ -8,8 +8,11 @@ import type { Architecture, CheckResult, ProjectGraph } from "./types.js";
  */
 export interface Snapshot {
   modules: Array<{ name: string; files: number; /** Place in the layers, from the top, or null when not in them. */ layer: number | null; debt: number }>;
-  /** Imports from one module into another. Violating is how many of them the rules forbid. */
-  edges: Array<{ from: string; to: string; imports: number; violating: number }>;
+  /**
+   * Imports from one module into another. Violating is how many of them the rules forbid. samples are some of the imports
+   * themselves, file to file, those the rules forbid first, so that a diagram can show what an edge is made of.
+   */
+  edges: Array<{ from: string; to: string; imports: number; violating: number; samples?: EdgeSample[] }>;
   rules: Array<{ id: string; type: string; severity: string; new: number; baseline: number; excepted: number; warn: number }>;
   exceptions: Array<{ rule: string; file: string; owner: string; expires: string; expired: boolean }>;
   totals: { files: number; modules: number; new: number; baseline: number; excepted: number; warn: number; edges: number };
@@ -20,6 +23,18 @@ export interface Snapshot {
   /** Some edges or exceptions were left out to stay within MAX_SNAPSHOT_BYTES. */
   truncated: boolean;
 }
+
+/** One import behind an edge: the importing file and line, the imported file, and the file outside the modules it passes through. */
+export interface EdgeSample {
+  from: string;
+  to: string;
+  line?: number;
+  via?: string;
+  violating: boolean;
+}
+
+/** The most imports kept for each edge. */
+export const MAX_EDGE_SAMPLES = 20;
 
 /** The most a snapshot may take as JSON. */
 export const MAX_SNAPSHOT_BYTES = 200 * 1024;
@@ -45,14 +60,21 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
   const fileCount = new Map<string, number>(names.map((n) => [n, 0]));
   for (const m of modOf.values()) fileCount.set(m, (fileCount.get(m) ?? 0) + 1);
 
-  const pairs = new Map<string, { from: string; to: string; imports: number; violating: number }>();
+  const pairs = new Map<string, { from: string; to: string; imports: number; violating: number; samples: EdgeSample[] }>();
   for (const d of moduleDependencies(graph, modOf)) {
-    if (!d.toMod || d.toMod === d.fromMod) continue;
+    if (!d.toMod || d.toMod === d.fromMod || !d.to) continue;
     const key = JSON.stringify([d.fromMod, d.toMod]);
-    const edge = pairs.get(key) ?? { from: d.fromMod, to: d.toMod, imports: 0, violating: 0 };
+    const edge = pairs.get(key) ?? { from: d.fromMod, to: d.toMod, imports: 0, violating: 0, samples: [] };
+    const violating = forbiddenEdge(arch, d.fromMod, d.toMod);
     edge.imports++;
-    if (forbiddenEdge(arch, d.fromMod, d.toMod)) edge.violating++;
+    if (violating) edge.violating++;
+    edge.samples.push({ from: d.from, to: d.to, ...(d.line ? { line: d.line } : {}), ...(d.via ? { via: d.via } : {}), violating });
     pairs.set(key, edge);
+  }
+  // The same files every time, those the rules forbid first.
+  for (const edge of pairs.values()) {
+    edge.samples.sort((a, b) => Number(b.violating) - Number(a.violating) || (a.from < b.from ? -1 : a.from > b.from ? 1 : (a.line ?? 0) - (b.line ?? 0)));
+    edge.samples = edge.samples.slice(0, MAX_EDGE_SAMPLES);
   }
 
   const rules = new Map(arch.rules.map((r) => [r.id, { id: r.id, type: r.type, severity: r.severity, new: 0, baseline: 0, excepted: 0, warn: 0 }]));
@@ -88,10 +110,17 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
     truncated: exceptions.length > MAX_EXCEPTIONS,
   };
   if (bytes(snapshot) <= MAX_SNAPSHOT_BYTES) return snapshot;
-  // Cut the edges by halves until it fits, then the exceptions, then everything but the totals.
+  // Fewer imports for each edge first, then none, then cut the edges by halves until it fits, then the exceptions, then
+  // everything but the totals.
   snapshot.truncated = true;
-  let keep = snapshot.edges.length;
-  while (keep > 0 && bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.edges = edges.slice(0, (keep = Math.floor(keep / 2)));
+  for (const keep of [5, 0]) {
+    if (bytes(snapshot) <= MAX_SNAPSHOT_BYTES) return snapshot;
+    snapshot.edges = snapshot.edges.map(({ samples, ...e }) => (keep ? { ...e, samples: (samples ?? []).slice(0, keep) } : e));
+  }
+  if (bytes(snapshot) <= MAX_SNAPSHOT_BYTES) return snapshot;
+  const bare = snapshot.edges;
+  let keep = bare.length;
+  while (keep > 0 && bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.edges = bare.slice(0, (keep = Math.floor(keep / 2)));
   while (snapshot.exceptions.length && bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.exceptions = snapshot.exceptions.slice(0, Math.floor(snapshot.exceptions.length / 2));
   if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.rules = snapshot.rules.slice(0, 100);
   if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.modules = snapshot.modules.slice(0, 100);

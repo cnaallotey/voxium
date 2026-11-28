@@ -43,6 +43,10 @@ const { POST: orgUpdatePost } = await import("../app/api/repos/[id]/org-update/r
 const { default: OrgRulesPage } = await import("../app/(app)/orgs/[id]/rules/page");
 const { runSnapshot } = await import("./snapshot-job");
 const { default: DriftPage } = await import("../app/(app)/repos/[id]/drift/page");
+const { default: DashboardPage } = await import("../app/(app)/dashboard/page");
+const { POST: tokensPost } = await import("../app/api/repos/[id]/tokens/route");
+const { default: RepoPage } = await import("../app/(app)/repos/[id]/page");
+const { POST: agentReport } = await import("../app/api/v1/agent-report/route");
 const { default: DiagramPage } = await import("../app/(app)/repos/[id]/diagram/page");
 const { default: OverviewPage } = await import("../app/(app)/orgs/[id]/overview/page");
 const { default: AuditPage } = await import("../app/(app)/orgs/[id]/audit/page");
@@ -675,6 +679,63 @@ describe("the Voxium block of a proposal's pull request", () => {
   });
 });
 
+describe("a suggested fix on a pull request", () => {
+  it("is posted with the comment on the import, and never stored", async () => {
+    const api = { id: "API01", type: "public_api", module: "data", entries: ["src/data/d.ts"], severity: "block", description: "d", rationale: "r" };
+    w.branches.main = commit("m1", { [ARCH]: JSON.stringify({ ...arch, rules: [...arch.rules, api] }), "src/data/secret_internal.ts": "export const x = 1;" });
+    const sent: string[] = [];
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (String(url).includes("/reviews") && init?.method === "POST") sent.push(String(init.body));
+      return fake(url, init);
+    });
+    const line = `import { x } from "../data/secret_internal"; // MARKER_LINE_OF_CODE`;
+    const pull = openPull(4, "dev", { "src/services/s.ts": `import "../data/d";\n${line}` });
+    // The fake lists no changed files unless told, so say which lines the pull request adds.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      String(url).match(/\/pulls\/4\/files/)
+        ? Promise.resolve(new Response(JSON.stringify([{ filename: "src/services/s.ts", status: "added", patch: `@@ -0,0 +1,2 @@\n+import "../data/d";\n+${line}` }]), { headers: { "content-type": "application/json" } }))
+        : realFetch(url, init),
+    );
+    await check(pull);
+    expect(last(pull.head.sha)).toMatchObject({ state: "failure" });
+    const review = JSON.parse(sent.at(-1)!);
+    const body = review.comments.find((c: { path: string }) => c.path === "src/services/s.ts").body as string;
+    expect(body).toContain("```suggestion\nimport { x } from \"../data/d\"; // MARKER_LINE_OF_CODE\n```");
+    expect(body).toContain("Or import it through the module's entry, `src/data/d.ts`");
+    // The check is stored without it: no line of code reaches the database.
+    const stored = raw.prepare("SELECT summary_json FROM analyses WHERE kind = 'pr_check'").all() as any[];
+    expect(stored.length).toBeGreaterThan(0);
+    expect(stored.every((r) => !r.summary_json.includes("MARKER_LINE_OF_CODE"))).toBe(true);
+  });
+});
+
+describe("proposing an exception from a failing pull request", () => {
+  it("links each new violation to the exception form, filled in with its rule and file", async () => {
+    const pull = openPull(4, "dev", { "src/data/up.ts": `import "../ui/Page";` });
+    await check(pull);
+    as("dev");
+    const page = await html(PullPage({ params: Promise.resolve({ id: String(repoId), number: "4" }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain(`href="/repos/${repoId}/proposals?rule=L1&amp;file=src%2Fdata%2Fup.ts#exception"`);
+    const form = await html(ProposalsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({ rule: "L1", file: "src/data/up.ts" }) }));
+    expect(form).toMatch(/<details class="section" open="" id="exception">/);
+    expect(form).toContain('value="src/data/up.ts"');
+    expect(form).toMatch(/<option value="L1" selected="">/);
+    const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    expect(form).toContain(`value="${in30}"`);
+  });
+
+  it("fills in nothing for a rule the rules do not have, and keeps what is in the address as text", async () => {
+    as("dev");
+    const page = (search: object) => html(ProposalsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve(search) }));
+    expect(await page({ rule: "NOPE", file: "x" })).not.toMatch(/id="exception"[^>]*open|open="" id="exception"/);
+    const evil = await page({ rule: "L1", file: '"><script>alert(1)</script>' });
+    expect(evil).not.toContain("<script>alert(1)");
+    expect(evil).toContain("&quot;&gt;&lt;script&gt;");
+  });
+});
+
 describe("regenerating the generated files", () => {
   const regenerate = () => post(regeneratePost, { id: String(repoId) }, {});
 
@@ -965,6 +1026,29 @@ describe("drift history", () => {
     expect(drift).toContain("new violations from 1 to 2, over 2 analyses");
   });
 
+  it("lists on the dashboard what runs out soon, only for repositories the person can open", async () => {
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const exceptions = [
+      { rule: "L1", file: "src/legacy/**", owner: "dev", reason: "Until the move", expires: inDays(3) },
+      { rule: "L1", file: "src/later/**", owner: "dev", reason: "Much later", expires: inDays(90) },
+    ];
+    merge({ [ARCH]: JSON.stringify({ ...arch, exceptions }) });
+    await snap();
+    raw.prepare("UPDATE repos SET status = 'active'").run();
+    const orgId = (raw.prepare("SELECT id FROM orgs").all() as any[])[0].id;
+    const dashboard = () => html(DashboardPage({ searchParams: Promise.resolve({}) }));
+    await store.replaceRepoAccess(db, users.dev.id, orgId, [{ id: 77, permissions: { push: true } }]);
+    as("dev");
+    const page = await dashboard();
+    expect(page).toContain("Running out soon");
+    expect(page).toContain("src/legacy/**");
+    expect(page).not.toContain("src/later/**");
+    // Without access to the repository, nothing of it is listed.
+    await store.replaceRepoAccess(db, users.dev.id, orgId, []);
+    raw.prepare("DELETE FROM repo_access WHERE user_id = ?").run(users.dev.id);
+    expect(await dashboard()).not.toContain("Running out soon");
+  });
+
   it("does not let a run that finishes late pass for newer data", async () => {
     const fake = globalThis.fetch;
     let release!: () => void;
@@ -1044,6 +1128,26 @@ describe("drift history", () => {
     const focused = await page(DiagramPage, { module: "data" });
     expect(focused).toContain("Showing the imports of <code>data</code>");
     expect(focused).not.toMatch(/<code>services<\/code><\/a><\/td><td><a [^>]*><code>ui</);
+  });
+
+  it("lists the imports behind an edge of the diagram, from the snapshot, for an edge it has", async () => {
+    const tricky = { ...arch, modules: { ...arch.modules, "<b>x</b>": { paths: ["src/x/**"] } } };
+    merge({ [ARCH]: JSON.stringify(tricky), "src/data/up.ts": `\nimport "../ui/Page";`, "src/x/a.ts": `import "../ui/Page";` });
+    await snap();
+    as("dev");
+    const all = await page(DiagramPage);
+    // Both the arrow in the picture and the table lead to the list.
+    const href = `/repos/${repoId}/diagram?from=data&amp;to=ui#imports`;
+    expect(all.split(href).length - 1).toBe(2);
+    expect(all).toContain(`/repos/${repoId}/diagram?from=%3Cb%3Ex%3C%2Fb%3E&amp;to=ui#imports`);
+    const listed = await page(DiagramPage, { from: "data", to: "ui" });
+    expect(listed).toMatch(/<section id="imports"><h2>Imports from <code>data<\/code> into <code>ui<\/code><\/h2>/);
+    expect(listed).toContain("<code>src/data/up.ts:2</code>");
+    expect(listed).toContain('<span class="badge bad">forbidden</span>');
+    expect(listed).toContain("All 1.");
+    // Only an edge the snapshot has is listed.
+    expect(await page(DiagramPage, { from: "data", to: "nowhere" })).not.toContain('id="imports"');
+    expect(await page(DiagramPage, { from: "<b>x</b>", to: "ui" })).toContain("Imports from <code>&lt;b&gt;x&lt;/b&gt;</code>");
   });
 
   it("shows nothing of a repo to someone who cannot open it, in any page, count or export", async () => {
@@ -1239,5 +1343,107 @@ describe("organization rule sets", () => {
     as("lead");
     const page = await html(PullPage({ params: Promise.resolve({ id: String(repoId), number: "4" }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Overrides organization rule ORG-NO-LODASH: turns it off until 2999-01-01 (owner dev: for now)");
+  });
+});
+
+describe("tokens and agent reports", () => {
+  /** Create a token as a manager would, and read it from the page that shows it once. */
+  async function makeToken(name = "GitHub Actions"): Promise<string> {
+    const req = new Request("https://vx.test/api", { method: "POST", headers: { origin: "https://vx.test", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ action: "create", name, days: "90" }).toString() });
+    const res = await (tokensPost as unknown as Handler)(req as never, { params: Promise.resolve({ id: String(repoId) }) } as never);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const token = /vxr_[A-Za-z0-9_-]{43}/.exec(await res.text())?.[0];
+    expect(token).toBeTruthy();
+    return token!;
+  }
+  const send = (token: string | null, body: unknown, raw?: string) =>
+    (agentReport as unknown as (r: Request) => Promise<Response>)(
+      new Request("https://vx.test/api/v1/agent-report", { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: raw ?? JSON.stringify(body) }),
+    );
+  const session = (id: string, calls: Record<string, number>) => ({ id, started: "2026-11-28T10:00:00Z", calls });
+  const rows = () => raw.prepare("SELECT session_key, branch, checked, calls_json FROM agent_sessions ORDER BY id").all() as any[];
+
+  it("are made by a manager, shown once, and stored only as a hash", async () => {
+    as("dev");
+    expect((await post(tokensPost, { id: String(repoId) }, { action: "create", name: "ci", days: "90" })).searchParams.get("error")).toMatch(/Only an Owner or Team Leader/);
+    expect((await post(tokensPost, { id: String(repoId) }, { action: "create", name: "ci", days: "90" }, "https://evil.test")).pathname).toBe("/dashboard");
+    as("lead");
+    const token = await makeToken();
+    const stored = raw.prepare("SELECT * FROM api_tokens").all() as any[];
+    expect(stored).toHaveLength(1);
+    expect(JSON.stringify(stored)).not.toContain(token);
+    expect(stored[0].prefix).toBe(token.slice(0, 10));
+    expect(audits()).toContain("token_created");
+    // The repo page shows its name and first characters, never the token.
+    const page = await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain(`${token.slice(0, 10)}…`);
+    expect(page).not.toContain(token);
+  });
+
+  it("let voxium report send sessions, counted on the drift page and on the pull request of their branch", async () => {
+    as("lead");
+    const token = await makeToken();
+    const res = await send(token, { branch: "feature-4", commit: "a".repeat(40), sessions: [session("sess-aaaa1", { check_change: 2, get_architecture: 1 }), session("sess-bbbb2", { get_architecture: 3 })] });
+    expect([res.status, await res.json()]).toEqual([200, { accepted: 2 }]);
+    expect(rows().map((r) => [r.session_key, r.branch, r.checked])).toEqual([["sess-aaaa1", "feature-4", 1], ["sess-bbbb2", "feature-4", 0]]);
+    as("dev");
+    const drift = await html(DriftPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(drift).toContain("Agent sessions, last 30 days");
+    expect(drift).toContain("50%");
+    const pull = openPull(4, "dev", { "src/ui/Other.ts": "export {};" });
+    const page = await html(PullPage({ params: Promise.resolve({ id: String(repoId), number: String(pull.number) }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("2 coding agent sessions reported on <code>feature-4</code>, 1 of them checked the rules");
+  });
+
+  it("refuse what is not a valid, live token of a repository, and what is not a report", async () => {
+    as("lead");
+    const token = await makeToken();
+    const ok = { sessions: [session("sess-aaaa1", { check_import: 1 })] };
+    expect((await send(null, ok)).status).toBe(401);
+    expect((await send(`vxr_${"A".repeat(43)}`, ok)).status).toBe(401);
+    expect((await send(token.replace(/.$/, (c) => (c === "A" ? "B" : "A")), ok)).status).toBe(401);
+    expect((await send(token, { sessions: [session("sess-aaaa1", { read_secrets: 1 })] })).status).toBe(400);
+    expect((await send(token, { sessions: [] })).status).toBe(400);
+    expect((await send(token, null, "{not json")).status).toBe(400);
+    expect((await send(token, ok, " ".repeat(70 * 1024))).status).toBe(413);
+    // Revoked, then it stops working at once.
+    const id = (raw.prepare("SELECT id FROM api_tokens").all() as any[])[0].id;
+    expect((await post(tokensPost, { id: String(repoId) }, { action: "revoke", token: String(id) })).searchParams.get("error")).toBeNull();
+    expect((await send(token, ok)).status).toBe(401);
+    // Run out.
+    const other = await makeToken("other");
+    raw.prepare("UPDATE api_tokens SET expires_at = '2020-01-01 00:00:00' WHERE revoked_at IS NULL").run();
+    expect((await send(other, ok)).status).toBe(401);
+    expect(rows()).toEqual([]);
+  });
+
+  it("cannot overwrite another token's sessions, and cannot send without end", async () => {
+    as("lead");
+    const a = await makeToken("ci-a");
+    const b = await makeToken("ci-b");
+    await send(a, { branch: "x", sessions: [session("sess-aaaa1", { check_change: 1 })] });
+    await send(b, { branch: "y", sessions: [session("sess-aaaa1", { get_architecture: 9 })] });
+    expect(rows().map((r) => [r.branch, r.checked])).toEqual([["x", 1]]);
+    const many = (n: number, from: number) => ({ sessions: Array.from({ length: n }, (_, i) => session(`sess-${String(from + i).padStart(6, "0")}`, { check_change: 1 })) });
+    for (let i = 0; i < 9; i++) expect((await send(a, many(100, i * 100 + 10))).status).toBe(200);
+    expect((await send(a, many(100, 5000))).status).toBe(429);
+  });
+
+  it("can never approve a change to the rules", async () => {
+    as("lead");
+    const token = await makeToken();
+    const pull = openPull(4, "dev", { [ARCH]: JSON.stringify({ ...arch, rules: [] }) });
+    await check(pull);
+    as(null);
+    const req = new Request("https://vx.test/api", {
+      method: "POST",
+      headers: { origin: "https://vx.test", "content-type": "application/x-www-form-urlencoded", authorization: `Bearer ${token}` },
+      body: new URLSearchParams({ action: "approve", sha: pull.head.sha, base: "main", reason: "Approved with a token" }).toString(),
+    });
+    const res = await (approvalPost as unknown as Handler)(req as never, { params: Promise.resolve({ id: String(repoId), number: "4" }) } as never);
+    await settle();
+    expect(new URL(res.headers.get("location")!).searchParams.get("error") ?? new URL(res.headers.get("location")!).pathname).not.toBeNull();
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM self_approvals").all()).toEqual([{ n: 0 }]);
+    expect(last(pull.head.sha)).toMatchObject({ state: "failure" });
   });
 });

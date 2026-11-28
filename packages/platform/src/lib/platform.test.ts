@@ -411,6 +411,22 @@ describe("analysis", () => {
     const arch = JSON.stringify({ ...JSON.parse(rules[ARCH]), exceptions: ["2025-12-31", "2026-01-01", "2026-01-15", "2026-01-16"].map(ex) });
     const res = check(goodFiles, { ...rules, [ARCH]: arch }, { today: new Date("2026-01-01T12:00:00Z") });
     expect(res.expiring.map((e) => e.expires)).toEqual(["2026-01-01", "2026-01-15"]);
+    // Within two weeks is listed; within a week is worth a comment even on a pull request that passes.
+    expect(res.remind).toBe(true);
+    const later = JSON.stringify({ ...JSON.parse(rules[ARCH]), exceptions: [ex("2026-01-09")] });
+    expect(check(goodFiles, { ...rules, [ARCH]: later }, { today: new Date("2026-01-01T12:00:00Z") })).toMatchObject({ remind: false, expiring: [{ expires: "2026-01-09" }] });
+  });
+
+  it("announces overrides that run out within two weeks, and reminds within a week", () => {
+    const rules = rulesFor(goodFiles);
+    const parsed = JSON.parse(rules[ARCH]);
+    const org = { id: "ORG-SIZE", type: "max_file_lines", max: 10_000, severity: "block", description: "d", rationale: "r", org: { version: 1 } };
+    const ov = (expires: string) => ({ rule: "ORG-SIZE", action: "warn", owner: "lead", reason: "r", expires });
+    const with_ = (expires: string) => ({ ...rules, [ARCH]: JSON.stringify({ ...parsed, rules: [...parsed.rules, org], overrides: [ov(expires)] }) });
+    const today = new Date("2026-01-01T12:00:00Z");
+    expect(check(goodFiles, with_("2026-01-05"), { today })).toMatchObject({ state: "success", remind: true, expiringOverrides: [{ expires: "2026-01-05" }] });
+    expect(check(goodFiles, with_("2026-01-12"), { today })).toMatchObject({ remind: false, expiringOverrides: [{ expires: "2026-01-12" }] });
+    expect(check(goodFiles, with_("2026-03-01"), { today })).toMatchObject({ remind: false, expiringOverrides: [] });
   });
 
   it("wantFile keeps source and agent files only", () => {

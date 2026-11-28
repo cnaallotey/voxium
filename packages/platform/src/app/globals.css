@@ -315,3 +315,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .mock-body { grid-template-columns: 1fr; }
   .mock-col + .mock-col { border-left: 0; border-top: 1px solid var(--line); }
 }
+/* Read by screen readers, not shown. */
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

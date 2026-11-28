@@ -28,8 +28,10 @@ import {
   type ScanCache,
   type Snapshot,
   type Exception,
+  type Override,
   type Violation,
 } from "@voxium/core";
+import { suggestFix, type Suggestion } from "./suggest";
 
 /** Agent files that setup extends or writes, and whose Voxium block a check compares. */
 export const EXTRA_FILES = new Set<string>([...AGENT_FILES, ".mcp.json"]);
@@ -205,14 +207,26 @@ export interface PrCheckOutcome {
    * then none is listed. It never changes the state or the description. Not stored.
    */
   pendingWarnings?: PendingWarnings;
+  /**
+   * One-click fixes of new violations, by violation id, for the comments on their lines. They hold lines of the pull
+   * request's code, so they are never stored.
+   */
+  suggestions?: Map<string, Suggestion>;
   /** Exceptions that run out within two weeks. */
   expiring: Exception[];
+  /** Overrides of organization rules that run out within two weeks. Optional, as checks stored before had none. */
+  expiringOverrides?: Override[];
+  /**
+   * An exception or override runs out within REMIND_DAYS, so even a pull request that passes gets the summary comment:
+   * once it has run out, every check fails until it is renewed or removed.
+   */
+  remind?: boolean;
   /** False when the code was not checked completely, so a violation that is not listed may still be there. */
   complete: boolean;
 }
 
 /** What is kept of a check. */
-export type StoredOutcome = Omit<PrCheckOutcome, "cycles" | "needsBase" | "pendingWarnings">;
+export type StoredOutcome = Omit<PrCheckOutcome, "cycles" | "needsBase" | "pendingWarnings" | "suggestions">;
 
 /** The warnings of a check that may be new, and the rules they were found with. */
 export interface PendingWarnings {
@@ -227,6 +241,8 @@ const MAX_WARNINGS = 50;
 
 /** How long before it runs out an exception is announced. */
 const EXPIRING_DAYS = 14;
+/** How long before it runs out an exception or override is worth a comment on a pull request that passes. */
+export const REMIND_DAYS = 7;
 
 export interface PrCheckInput {
   headFiles: FileMap;
@@ -345,6 +361,7 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
   const now = input.today ?? new Date();
   const today = now.toISOString().slice(0, 10);
   const soon = new Date(now.getTime() + EXPIRING_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const remindBy = new Date(now.getTime() + REMIND_DAYS * 86_400_000).toISOString().slice(0, 10);
   const reasons = new Map(graph.unparsed.map((u) => [u.file, u.reason]));
   const unchecked = uncheckedPaths(graph, [...unread, ...reasons.keys()], arch.ignore);
 
@@ -374,6 +391,10 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
     state: problems || unapproved ? "failure" : gap ? "error" : "success",
     description: `${note}${[problems, gap].filter(Boolean).join(" ") || "No new violations."}`,
     newViolations: bad.map(listed),
+    suggestions: new Map(bad.flatMap((v) => {
+      const fix = suggestFix(v, arch, graph, input.headFiles);
+      return fix ? [[v.id, fix] as const] : [];
+    })),
     warnings: warnings.slice(0, MAX_WARNINGS).map(listed),
     warningCount: warnings.length,
     baselineCount: result.violations.filter((v) => v.baseline).length,
@@ -383,6 +404,8 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
     unchecked: unchecked.slice(0, 20),
     uncheckedCount: unchecked.length,
     expiring: arch.exceptions.filter((e) => e.expires >= today && e.expires <= soon),
+    expiringOverrides: (arch.overrides ?? []).filter((o) => o.expires >= today && o.expires <= soon),
+    remind: [...arch.exceptions, ...(arch.overrides ?? [])].some((e) => e.expires >= today && e.expires <= remindBy),
     complete: !gap,
   };
 }

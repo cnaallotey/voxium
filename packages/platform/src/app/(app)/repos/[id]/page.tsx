@@ -6,7 +6,8 @@ import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestSnapshots } from "@/lib/store";
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
-import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge } from "@/components/ui";
+import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge, TableWrap } from "@/components/ui";
+import { listTokens } from "@/lib/api-tokens";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   connected: { label: "Not set up", cls: "" },
@@ -36,6 +37,9 @@ export default async function RepoPage({ params, searchParams }: Props) {
   const checks = analyses.filter((a) => a.kind === "pr_check");
   const manager = canManage(role) && level !== "read";
   const decisions = await listDecisions(env.DB, repo.github_repo_id);
+  // Only managers see the tokens, and never more than their names and first characters.
+  const tokens = manager ? await listTokens(env.DB, repo.id) : [];
+  const nowSql = new Date().toISOString().replace("T", " ").slice(0, 19);
   const orgSet = await latestOrgRuleSet(env.DB, open.org.id);
   const latest = snapshotData((await newestSnapshots(env.DB, repo.id)).any);
   const today = new Date().toISOString().slice(0, 10);
@@ -167,6 +171,56 @@ export default async function RepoPage({ params, searchParams }: Props) {
             <button type="submit" className="secondary">Regenerate files</button>
           </form>
         </div>
+      )}
+
+      {manager && (
+        <section className="card" id="tokens">
+          <h3>Tokens for agents and CI</h3>
+          <p className="muted small">
+            A token lets <code>voxium report</code> send what coding agents did through the Voxium MCP server: which tools a session called, never
+            files or code. It cannot read code, change rules or approve anything, and it runs out.
+          </p>
+          {tokens.length > 0 && (
+            <TableWrap>
+              <table>
+                <thead><tr><th>Name</th><th>Token</th><th>Made by</th><th>Last used</th><th>Runs out</th><th></th></tr></thead>
+                <tbody>
+                  {tokens.map((t) => {
+                    const dead = t.revoked_at !== null || t.expires_at <= nowSql;
+                    return (
+                      <tr key={t.id}>
+                        <td>{t.name}</td>
+                        <td><code>{t.prefix}…</code></td>
+                        <td className="muted">{t.login ?? "someone who left"}</td>
+                        <td className="muted">{t.last_used_at ?? "never"}</td>
+                        <td>{t.revoked_at ? <span className="badge">revoked</span> : dead ? <span className="badge bad">expired</span> : t.expires_at.slice(0, 10)}</td>
+                        <td>
+                          {!dead && (
+                            <form method="post" action={`/api/repos/${repo.id}/tokens`}>
+                              <input type="hidden" name="action" value="revoke" />
+                              <input type="hidden" name="token" value={t.id} />
+                              <button type="submit" className="danger">Revoke</button>
+                            </form>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+          <form method="post" action={`/api/repos/${repo.id}/tokens`} className="form-actions">
+            <input type="hidden" name="action" value="create" />
+            <input type="text" name="name" required minLength={2} maxLength={60} placeholder="Name, such as GitHub Actions" aria-label="Token name" />
+            <select name="days" defaultValue="90" aria-label="Runs out after">
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+              <option value="365">1 year</option>
+            </select>
+            <button type="submit">Create token</button>
+          </form>
+        </section>
       )}
 
       <div className="row">

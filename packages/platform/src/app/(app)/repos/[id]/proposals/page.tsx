@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  /** rule and file fill in the exception form, as the page of a failing pull request links to it. */
+  searchParams: Promise<{ error?: string; rule?: string; file?: string }>;
 }
 
 /** What every proposal says: what should change and why. */
@@ -43,12 +44,21 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
   if (!open) notFound();
   const { env, repo, token, role, level } = open;
   const manager = canManage(role) && level !== "read";
-  const { error } = await searchParams;
+  const { error, rule: askedRule, file: askedFile } = await searchParams;
   const proposals = await listProposals(env.DB, repo.id);
   const archText = await getFileAtRef(token, repo.full_name, ARCH_FILE_PATH, await getBranchSha(token, repo.full_name, repo.default_branch));
   const current = parseArch(archText);
   const action = `/api/repos/${repo.id}/proposals`;
   const against = await rulesHash(archText);
+  // Filled in from a failing pull request: only a rule the rules have, and the file as it was named, in a month by default.
+  const prefill =
+    current && typeof askedRule === "string" && current.rules.some((r) => r.id === askedRule)
+      ? {
+          rule: askedRule,
+          file: typeof askedFile === "string" ? askedFile.slice(0, 300) : "",
+          expires: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+        }
+      : null;
 
   const open_ = proposals.filter((p) => p.status === "pending" || p.status === "pr_open").length;
   return (
@@ -104,13 +114,13 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
             </form>
           </Section>
 
-          <Section title="Propose an exception" hint="one rule, some files, until a date">
+          <Section title="Propose an exception" hint="one rule, some files, until a date" open={prefill !== null} id="exception">
             <form method="post" action={action}>
               <input type="hidden" name="kind" value="exception" />
               <Words reason="Why it is needed (kept as the reason of the exception)" />
               <label>
                 Rule
-                <select name="rule" required>
+                <select name="rule" required defaultValue={prefill?.rule}>
                   {current.rules.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.id}: {r.description}
@@ -120,11 +130,11 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
               </label>
               <label>
                 Files it covers (a glob, such as src/legacy/**)
-                <input type="text" name="file" required maxLength={300} />
+                <input type="text" name="file" required maxLength={300} defaultValue={prefill?.file} />
               </label>
               <label>
                 Runs out on
-                <input type="date" name="expires" required />
+                <input type="date" name="expires" required defaultValue={prefill?.expires} />
               </label>
               <div className="form-actions">
                 <button type="submit">Propose</button>

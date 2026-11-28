@@ -362,7 +362,8 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
 }
 
 async function storeCheck(env: Env, ev: PrEvent, outcome: PrCheckOutcome, repo: RepoRow): Promise<void> {
-  const { cycles: _, needsBase: __, pendingWarnings: ___, ...rest } = outcome;
+  // Suggestions hold lines of code, which are never stored.
+  const { cycles: _, needsBase: __, pendingWarnings: ___, suggestions: ____, ...rest } = outcome;
   const summary: StoredOutcome = rest;
   await saveAnalysis(env.DB, {
     repo_id: repo.id,

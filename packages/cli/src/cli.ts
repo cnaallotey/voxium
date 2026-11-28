@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { report as sendReport, reportUrl } from "./agent-log.js";
 import fs from "node:fs";
 import path from "node:path";
 import { runMcp } from "./mcp.js";
@@ -66,6 +67,8 @@ Commands:
   mcp        Run the MCP server over stdio so coding agents can check rules and changes.
   propose    Save a proposal to change the rules in voxium/proposals, for a Team Leader to decide.
              Commit it in a pull request and the platform picks it up.
+  report     Send Voxium which tools coding agents called through the MCP server (never files or
+             code), with the token of the repository in VOXIUM_TOKEN.
 
 Options:
   --root <dir>        Project root (default: current directory)
@@ -89,6 +92,8 @@ Options:
                       propose: what should change and why (all three are required)
   --architecture <f>  propose: a file with the whole architecture as it should be
   --accept-debt       propose: accept as debt the violations the change would make new
+  --url <address>     report: where your Voxium is (or set VOXIUM_URL). The token is only ever
+                      read from VOXIUM_TOKEN, so that it is not in your shell history
   -h, --help          Show this help
 `;
 
@@ -110,6 +115,7 @@ interface Args {
   staged: boolean;
   changed?: string;
   withTests: boolean;
+  url?: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -143,6 +149,11 @@ function parseArgs(argv: string[]): Args {
       if (!isTemplateName(name)) throw new Error(`--template needs one of: ${TEMPLATE_NAMES.join(", ")}.`);
       args.template = name;
     } else if (a === "--accept-debt") args.acceptDebt = true;
+    else if (a === "--url") {
+      const value = argv[++i];
+      if (!value) throw new Error("--url needs an address.");
+      args.url = value;
+    }
     else if (a === "--staged") args.staged = true;
     else if (a === "--with-tests") args.withTests = true;
     else if (a === "--update-baseline") args.updateBaseline = true;
@@ -540,6 +551,13 @@ async function run(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.cmd === "mcp" && !args.help) {
     await runMcp(args.root); // stays alive, serving over stdio
+    return;
+  }
+  if (args.cmd === "report" && !args.help) {
+    const token = process.env.VOXIUM_TOKEN;
+    if (!token) throw new Error("Set VOXIUM_TOKEN to a token of this repository, from its page in Voxium.");
+    await sendReport(args.root, reportUrl(args.url ?? process.env.VOXIUM_URL), token, (line: string) => console.log(line));
+    process.exitCode = 0;
     return;
   }
   process.exitCode = main();
