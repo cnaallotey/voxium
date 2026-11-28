@@ -84,8 +84,8 @@ vi.mock("@/lib/store", () => ({
 const { POST: approvalPost } = await import("../app/api/repos/[id]/pulls/[number]/approval/route");
 const { POST: rolesPost } = await import("../app/api/orgs/[id]/roles/route");
 const { POST: decisionsPost } = await import("../app/api/repos/[id]/decisions/route");
-const { default: PullPage } = await import("../app/repos/[id]/pulls/[number]/page");
-const { default: PeoplePage } = await import("../app/orgs/[id]/page");
+const { default: PullPage } = await import("../app/(app)/repos/[id]/pulls/[number]/page");
+const { default: PeoplePage } = await import("../app/(app)/orgs/[id]/page");
 
 type Handler = (req: never, ctx: never) => Promise<Response>;
 async function post(handler: unknown, params: object, form: Record<string, string>, origin: string | null = "https://vx.test"): Promise<URL> {

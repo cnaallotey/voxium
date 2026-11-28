@@ -6,7 +6,7 @@ import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestSnapshots } from "@/lib/store";
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
-import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, StateBadge } from "@/components/ui";
+import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge } from "@/components/ui";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   connected: { label: "Not set up", cls: "" },
@@ -43,6 +43,7 @@ export default async function RepoPage({ params, searchParams }: Props) {
   const status = STATUS[repo.status] ?? STATUS.connected;
   const active = repo.status === "active";
   const behind = !!orgSet && !!latest && (latest.orgVersion ?? 0) < orgSet.version;
+  const failing = checks.filter((c) => (JSON.parse(c.summary_json) as StoredOutcome).state !== "success").length;
 
   return (
     <>
@@ -101,6 +102,15 @@ export default async function RepoPage({ params, searchParams }: Props) {
         </div>
       )}
 
+      <div className="stats">
+        <Stat label="Pull requests checked" value={checks.length} />
+        <Stat label="Checks not passing" value={failing} tone={failing ? "bad" : undefined} />
+        <Stat label="Rule changes merged" value={decisions.length} />
+        {summary ? <Stat label="Inference confidence" value={`${(summary.confidence * 100).toFixed(0)}%`} /> : <Stat label="Status" value={status.label} />}
+      </div>
+
+      <div className="repo-grid">
+      <div>
       {summary && (
         <>
           <h2>Inferred architecture</h2>
@@ -125,7 +135,7 @@ export default async function RepoPage({ params, searchParams }: Props) {
       {checks.map((c) => {
         const o = JSON.parse(c.summary_json) as StoredOutcome;
         return (
-          <div className="card" key={c.id}>
+          <div className="card check-card" key={c.id}>
             <div className="row">
               <span>
                 <a className="item-title" href={`/repos/${repo.id}/pulls/${c.pr_number}`}>PR #{c.pr_number}</a> <StateBadge state={o.state} />
@@ -143,6 +153,8 @@ export default async function RepoPage({ params, searchParams }: Props) {
         );
       })}
 
+      </div>
+      <div>
       {active && manager && (
         <div className="card row" id="regenerate">
           <div>
@@ -166,8 +178,10 @@ export default async function RepoPage({ params, searchParams }: Props) {
         )}
       </div>
       {decisions.length === 0 && <Empty>No changes to the rules have been merged yet.</Empty>}
+      <ol className="timeline">
       {decisions.map((d) => (
-        <div className="card" key={d.pr_number}>
+        <li key={d.pr_number} className={d.kind === "unapproved" ? "bad" : "ok"}>
+        <div className="card">
           <div className="row">
             <span>
               <a className="item-title" href={`https://github.com/${repo.full_name}/pull/${d.pr_number}`}>#{d.pr_number}</a> {d.title}{" "}
@@ -193,7 +207,11 @@ export default async function RepoPage({ params, searchParams }: Props) {
             )}
           </div>
         </div>
+        </li>
       ))}
+      </ol>
+      </div>
+      </div>
     </>
   );
 }

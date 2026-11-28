@@ -91,9 +91,9 @@ vi.mock("@/lib/store", () => ({
 
 const { POST } = await import("../app/api/repos/[id]/setup/route");
 const { POST: DRAFT } = await import("../app/api/repos/[id]/setup/draft/route");
-const { default: SetupPage } = await import("../app/repos/[id]/setup/page");
-const { default: RepoPage } = await import("../app/repos/[id]/page");
-const { default: Dashboard } = await import("../app/dashboard/page");
+const { default: SetupPage } = await import("../app/(app)/repos/[id]/setup/page");
+const { default: RepoPage } = await import("../app/(app)/repos/[id]/page");
+const { default: Dashboard } = await import("../app/(app)/dashboard/page");
 const { draftHash } = await import("./setup");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const params = { params: Promise.resolve({ id: "5" }) };

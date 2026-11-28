@@ -4,14 +4,47 @@
     {
       "name": "platform",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "cf:preview", "-w", "@voxium/platform", "--", "--port", "3000"],
+      "runtimeArgs": [
+        "run",
+        "cf:preview",
+        "-w",
+        "@voxium/platform",
+        "--",
+        "--port",
+        "3000"
+      ],
       "port": 3000
     },
     {
       "name": "platform-no-build",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["exec", "-w", "@voxium/platform", "--", "opennextjs-cloudflare", "preview", "--port", "3000"],
+      "runtimeArgs": [
+        "exec",
+        "-w",
+        "@voxium/platform",
+        "--",
+        "opennextjs-cloudflare",
+        "preview",
+        "--port",
+        "3000"
+      ],
       "port": 3000
+    },
+    {
+      "name": "platform-dev",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VOXIUM_NEXT_DIST=.next-dev",
+        "npm",
+        "run",
+        "dev",
+        "-w",
+        "@voxium/platform",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
     }
   ]
 }
