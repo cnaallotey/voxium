@@ -55,6 +55,14 @@ const { default: DriftPage } = await import("../app/(app)/repos/[id]/drift/page"
 const { default: DashboardPage } = await import("../app/(app)/dashboard/page");
 const { POST: tokensPost } = await import("../app/api/repos/[id]/tokens/route");
 const { default: RepoPage } = await import("../app/(app)/repos/[id]/page");
+const { default: RepoSettingsPage } = await import("../app/(app)/repos/[id]/settings/page");
+const { default: OrgSettingsPage } = await import("../app/(app)/orgs/[id]/settings/page");
+const { default: AccountSettingsPage } = await import("../app/(app)/settings/page");
+const { default: DocsPage } = await import("../app/(marketing)/docs/page");
+const { default: GuidePage } = await import("../app/(marketing)/docs/[slug]/page");
+const { GUIDES } = await import("../components/docs");
+const { POST: ruleDraftPost } = await import("../app/api/repos/[id]/rule-draft/route");
+const { encodeDraft } = await import("./rule-draft");
 const { POST: agentReport } = await import("../app/api/v1/agent-report/route");
 const { default: DiagramPage } = await import("../app/(app)/repos/[id]/diagram/page");
 const { default: OverviewPage } = await import("../app/(app)/orgs/[id]/overview/page");
@@ -1399,8 +1407,8 @@ describe("tokens and agent reports", () => {
     expect(JSON.stringify(stored)).not.toContain(token);
     expect(stored[0].prefix).toBe(token.slice(0, 10));
     expect(audits()).toContain("token_created");
-    // The repo page shows its name and first characters, never the token.
-    const page = await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    // The settings page shows its name and first characters, never the token.
+    const page = await html(RepoSettingsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
     expect(page).toContain(`${token.slice(0, 10)}…`);
     expect(page).not.toContain(token);
   });
@@ -1633,11 +1641,169 @@ describe("advisory rules, reviewed by a model on pull requests", () => {
 
   it("shows managers what is sent and to whom, and shows a member nothing to change", async () => {
     as("boss");
-    const page = await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
+    const page = await html(RepoSettingsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
     expect(page).toContain('id="advisory"');
     expect(page).toContain("Anthropic");
     expect(page).toContain("Turn the advisory review off");
+    // The overview says whether it is on, and sends managers to the settings.
+    expect(await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never))).toContain(`/repos/${repoId}/settings`);
     as("dev");
-    expect(await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never))).not.toContain('id="advisory"');
+    const member = await html(RepoSettingsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
+    expect(member).toContain("Advisory review");
+    expect(member).not.toContain("Turn the advisory review");
+    expect(member).not.toContain('id="tokens"');
+    expect(member).not.toContain("Regenerate files");
+  });
+});
+
+describe("settings pages", () => {
+  const repoSettings = () => html(RepoSettingsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
+  const orgId = async () => (await store.getOrgByInstallation(db, 3))!.id;
+  const orgSettings = async () => html(OrgSettingsPage({ params: Promise.resolve({ id: String(await orgId()) }) } as never));
+
+  it("give a repository's managers its advisory review, tokens and generated files, and send each form back to them", async () => {
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(repoId);
+    as("lead");
+    const page = await repoSettings();
+    for (const id of ['id="details"', 'id="protection"', 'id="advisory"', 'id="tokens"', 'id="regenerate"']) expect(page).toContain(id);
+    expect(page).toContain("https://github.com/o/r/settings/branches");
+    const back = await post(advisoryPost, { id: String(repoId) }, { action: "on" });
+    expect(`${back.pathname}${back.hash}`).toBe(`/repos/${repoId}/settings#advisory`);
+    const revoked = await post(tokensPost, { id: String(repoId) }, { action: "revoke", token: "9999" });
+    expect(`${revoked.pathname}${revoked.hash}`).toBe(`/repos/${repoId}/settings#tokens`);
+    // The overview no longer holds the forms.
+    const overview = await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
+    expect(overview).not.toContain('id="tokens"');
+    expect(overview).not.toContain("Regenerate files");
+    expect(overview).toContain(`href="/repos/${repoId}/settings"`);
+  });
+
+  it("show an organization's settings to its members, with the pages for Owners only to Owners", async () => {
+    as("dev");
+    const member = await orgSettings();
+    expect(member).toContain("Member");
+    expect(member).toContain("https://github.com/organizations/o/settings/installations/3");
+    expect(member).not.toContain(`/orgs/${await orgId()}/audit`);
+    expect(member).not.toContain(`href="/orgs/${await orgId()}"`);
+    as("boss");
+    const owner = await orgSettings();
+    expect(owner).toContain("Owner");
+    expect(owner).toContain(`/orgs/${await orgId()}/audit`);
+    expect(owner).toContain(`href="/orgs/${await orgId()}"`);
+    as("eve");
+    await expect(orgSettings()).rejects.toThrow("NOT_FOUND");
+    as(null);
+    await expect(orgSettings()).rejects.toThrow(/REDIRECT/);
+  });
+
+  it("show your account, your organizations and roles, and the ways out", async () => {
+    as("lead");
+    const page = await html(AccountSettingsPage());
+    expect(page).toContain("https://github.com/lead");
+    expect(page).toContain("Team Leader");
+    expect(page).toContain(`/orgs/${await orgId()}/settings`);
+    expect(page).toContain('href="/api/auth/logout"');
+    expect(page).toContain("https://github.com/settings/connections/applications/");
+    as(null);
+    await expect(html(AccountSettingsPage())).rejects.toThrow(/REDIRECT/);
+  });
+});
+
+describe("the docs", () => {
+  it("list every guide and render each one with its contents, and nothing for a guide that does not exist", async () => {
+    const index = renderToStaticMarkup(DocsPage());
+    for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
+    expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
+    for (const g of GUIDES) {
+      const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
+      expect(page).toContain(g.title);
+      // Every entry of the contents is a heading of the guide.
+      for (const [id] of g.sections) expect(page).toContain(`id="${id}"`);
+      expect(page).toContain('aria-current="page"');
+    }
+    await expect(html(GuidePage({ params: Promise.resolve({ slug: "../legal/terms" }) }))).rejects.toThrow("NOT_FOUND");
+  });
+});
+
+describe("rules drafted from words", () => {
+  const SENTENCE = "Only the data module may use pg. SENTENCE-4c2";
+  const pgRule = { id: "EXT01", type: "deny_external", module: "*", except: ["data"], packages: ["pg"], severity: "block", description: "Only data uses pg.", rationale: "Queries stay in one place." };
+  const drafts = (rule: object, outcome = "rule") => () => ({ text: JSON.stringify({ outcome, rule_json: JSON.stringify(rule), explanation: "Keeps pg in the data module. EXPL-8d1" }), refused: false });
+  const proposalsPage = (search: Record<string, string>) => html(ProposalsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve(search) } as never));
+  const draftOf = (url: URL) => url.searchParams.get("draft");
+  const everything = () =>
+    (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>)
+      .map((t) => JSON.stringify(raw.prepare(`SELECT * FROM "${t.name}"`).all()))
+      .join("\n");
+
+  beforeEach(() => {
+    modelKey = "test-key";
+    answer = drafts(pgRule);
+  });
+
+  it("let a member draft a rule, see it checked, and propose it, with nothing of the sentence kept", async () => {
+    as("dev");
+    const back = await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE });
+    expect(back.searchParams.get("error")).toBeNull();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].user).toContain(SENTENCE);
+    expect(asked[0].user).toContain("src/data/**");
+    const page = await proposalsPage({ draft: draftOf(back)! });
+    expect(page).toContain("Propose this rule");
+    expect(page).toContain("EXPL-8d1");
+    expect(page).toContain("&quot;packages&quot;");
+    expect(page).toContain("Anthropic");
+    const against = /name="against" value="([^"]+)"/.exec(page)![1];
+    const made = await post(proposePost, { id: String(repoId) }, { kind: "rule", against, rule: JSON.stringify(pgRule), title: "Add rule EXT01", summary: "pg only in data", rationale: "Queries stay in one place." });
+    expect(made.pathname).toMatch(new RegExp(`^/repos/${repoId}/proposals/\\d+$`));
+    const stored = raw.prepare("SELECT change_json, requester_login FROM proposals").all() as Array<{ change_json: string; requester_login: string }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0].requester_login).toBe("dev");
+    const change = JSON.parse(stored[0].change_json);
+    expect(change.architecture.rules.map((r: { id: string }) => r.id)).toEqual(["L1", "EXT01"]);
+    expect(everything()).not.toMatch(/SENTENCE-4c2|EXPL-8d1/);
+    expect(audits()).toContain("rule_drafted");
+  });
+
+  it("says why when no rule fits or the model's rule is not valid, and keeps the sentence in the form", async () => {
+    as("dev");
+    answer = () => ({ text: JSON.stringify({ outcome: "unclear", rule_json: "", explanation: "There is no billing module." }), refused: false });
+    const unclear = await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE });
+    expect(unclear.searchParams.get("error")).toBe("No rule fits: There is no billing module.");
+    expect(unclear.searchParams.get("sentence")).toBe(SENTENCE);
+    expect(await proposalsPage({ sentence: SENTENCE })).toContain("SENTENCE-4c2");
+    answer = drafts({ ...pgRule, except: undefined, module: "billing" });
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE })).searchParams.get("error")).toMatch(/cannot take.*unknown module "billing"/);
+  });
+
+  it("needs a key, a sentence of a sensible length, a request from Voxium, and stops at the daily cap", async () => {
+    as("dev");
+    modelKey = undefined;
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE })).searchParams.get("error")).toMatch(/no model key/);
+    expect(await proposalsPage({})).toContain("no model key");
+    modelKey = "test-key";
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: "pg" })).searchParams.get("error")).toMatch(/Describe the rule in/);
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE }, "https://evil.test")).pathname).toBe("/dashboard");
+    as("eve");
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE })).searchParams.get("error")).toBeTruthy();
+    expect(asked).toHaveLength(0);
+    as("dev");
+    for (let i = 0; i < 30; i++) raw.prepare("INSERT INTO rule_draft_runs (org_id, user_id) SELECT org_id, ? FROM repos WHERE id = ?").run(users.dev.id, repoId);
+    expect((await post(ruleDraftPost, { id: String(repoId) }, { sentence: SENTENCE })).searchParams.get("error")).toMatch(/as many rules as can be drafted today/);
+    expect(asked).toHaveLength(0);
+  });
+
+  it("shows only a draft that holds, so a link can only fill in the form, and checks the proposed rule again", async () => {
+    as("dev");
+    const bad = encodeDraft({ rule: { ...pgRule, module: "billing", except: undefined } as never, explanation: "x", sentence: "s" });
+    expect(await proposalsPage({ draft: bad })).not.toContain("Propose this rule");
+    expect(await proposalsPage({ draft: "garbage" })).not.toContain("Propose this rule");
+    const page = await proposalsPage({});
+    const against = /name="against" value="([^"]+)"/.exec(page)![1];
+    const refuse = (rule: string, a = against) => post(proposePost, { id: String(repoId) }, { kind: "rule", against: a, rule, title: "t", summary: "s", rationale: "r" });
+    expect((await refuse(JSON.stringify({ ...pgRule, type: "layers" }))).searchParams.get("error")).toMatch(/can be one of/);
+    expect((await refuse("{nope")).searchParams.get("error")).toBe("The rule is not valid JSON.");
+    expect((await refuse(JSON.stringify(pgRule), "stale")).searchParams.get("error")).toMatch(/rules changed/);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM proposals").all()).toEqual([{ n: 0 }]);
   });
 });

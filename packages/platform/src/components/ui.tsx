@@ -43,7 +43,7 @@ export function Tabs({ label, items }: { label: string; items: Array<{ label: st
   );
 }
 
-export type RepoTab = "overview" | "proposals" | "drift" | "diagram" | "setup";
+export type RepoTab = "overview" | "proposals" | "drift" | "diagram" | "setup" | "settings";
 
 /** The sections of a repository. Drift and the diagram need rules on the default branch; setup is for managers before them. */
 export function RepoTabs({ id, current, active, manager }: { id: number; current: RepoTab; active: boolean; manager: boolean }) {
@@ -56,12 +56,13 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
         { label: "Drift", href: `/repos/${id}/drift`, current: current === "drift", show: active || current === "drift" },
         { label: "Diagram", href: `/repos/${id}/diagram`, current: current === "diagram", show: active || current === "diagram" },
         { label: "Setup", href: `/repos/${id}/setup`, current: current === "setup", show: (!active && manager) || current === "setup" },
+        { label: "Settings", href: `/repos/${id}/settings`, current: current === "settings" },
       ]}
     />
   );
 }
 
-export type OrgTab = "overview" | "rules" | "people" | "audit";
+export type OrgTab = "overview" | "rules" | "people" | "audit" | "settings";
 
 /** The sections of an organization, as far as the person's role on record shows them. Each page checks with GitHub again. */
 export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; role: string | null }) {
@@ -74,6 +75,7 @@ export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; ro
         { label: "Organization rules", href: `/orgs/${id}/rules`, current: current === "rules", show: manager || current === "rules" },
         { label: "People", href: `/orgs/${id}`, current: current === "people", show: role === "owner" || current === "people" },
         { label: "Audit log", href: `/orgs/${id}/audit`, current: current === "audit", show: role === "owner" || current === "audit" },
+        { label: "Settings", href: `/orgs/${id}/settings`, current: current === "settings" },
       ]}
     />
   );

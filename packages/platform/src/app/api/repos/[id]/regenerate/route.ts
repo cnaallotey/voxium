@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const open = await openRepo((await params).id);
   if (!open) return back("/dashboard", "Repository not found.");
   const { user, org, repo, role, level, token } = open;
-  const page = `/repos/${repo.id}`;
+  const page = `/repos/${repo.id}/settings#regenerate`;
   try {
     if (!canManage(resolveRole(await githubStanding(token, org, user), role)) || level === "read") {
       return back(page, "Only an Owner or Team Leader with write access can regenerate the files.");

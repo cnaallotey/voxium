@@ -6,9 +6,7 @@ import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestSnapshots } from "@/lib/store";
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
-import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge, TableWrap } from "@/components/ui";
-import { listTokens } from "@/lib/api-tokens";
-import { ADVISORY_MODEL } from "@/lib/advisory";
+import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge } from "@/components/ui";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   connected: { label: "Not set up", cls: "" },
@@ -38,9 +36,6 @@ export default async function RepoPage({ params, searchParams }: Props) {
   const checks = analyses.filter((a) => a.kind === "pr_check");
   const manager = canManage(role) && level !== "read";
   const decisions = await listDecisions(env.DB, repo.github_repo_id);
-  // Only managers see the tokens, and never more than their names and first characters.
-  const tokens = manager ? await listTokens(env.DB, repo.id) : [];
-  const nowSql = new Date().toISOString().replace("T", " ").slice(0, 19);
   const orgSet = await latestOrgRuleSet(env.DB, open.org.id);
   const latest = snapshotData((await newestSnapshots(env.DB, repo.id)).any);
   const today = new Date().toISOString().slice(0, 10);
@@ -160,89 +155,16 @@ export default async function RepoPage({ params, searchParams }: Props) {
 
       </div>
       <div>
-      {active && manager && (
-        <div className="card row" id="regenerate">
+      {manager && (
+        <section className="card row" id="settings">
           <div>
-            <h3>Generated files</h3>
+            <h3>Settings</h3>
             <p className="muted small">
-              CLAUDE.md, AGENTS.md, the Cursor rules and the other generated files follow the rules on the default branch through a pull request.
+              The advisory review is {repo.advisory_enabled === 1 ? "on" : "off"}. Tokens for agents and CI, the generated files and what GitHub has to
+              require are in the settings.
             </p>
           </div>
-          <form method="post" action={`/api/repos/${repo.id}/regenerate`}>
-            <button type="submit" className="secondary">Regenerate files</button>
-          </form>
-        </div>
-      )}
-
-      {manager && (
-        <section className="card" id="advisory">
-          <div className="row">
-            <h3>Advisory review</h3>
-            <span className={`badge ${repo.advisory_enabled === 1 ? "ok" : ""}`}>{repo.advisory_enabled === 1 ? "on" : "off"}</span>
-          </div>
-          <p className="muted small">
-            Rules of type <code>advisory</code>, written in words, are checked by {ADVISORY_MODEL} on each pull request into {repo.default_branch}. It
-            reports as the <code>voxium/advisory</code> status and a comment, never blocks, and never changes <code>voxium/rules</code>. Turning it on
-            sends each pull request's diff (at most 60,000 characters) to Anthropic, the model's provider. Voxium stores none of it, and at most 50
-            pull request commits are reviewed a day.
-          </p>
-          {!env.ANTHROPIC_API_KEY && <p className="muted small">This Voxium has no model key yet, so no review runs whatever is set here.</p>}
-          <form method="post" action={`/api/repos/${repo.id}/advisory`}>
-            <input type="hidden" name="action" value={repo.advisory_enabled === 1 ? "off" : "on"} />
-            <button type="submit" className={repo.advisory_enabled === 1 ? "secondary" : undefined}>
-              {repo.advisory_enabled === 1 ? "Turn the advisory review off" : "Turn the advisory review on"}
-            </button>
-          </form>
-        </section>
-      )}
-
-      {manager && (
-        <section className="card" id="tokens">
-          <h3>Tokens for agents and CI</h3>
-          <p className="muted small">
-            A token lets <code>voxium report</code> send what coding agents did through the Voxium MCP server: which tools a session called, never
-            files or code. It cannot read code, change rules or approve anything, and it runs out.
-          </p>
-          {tokens.length > 0 && (
-            <TableWrap>
-              <table>
-                <thead><tr><th>Name</th><th>Token</th><th>Made by</th><th>Last used</th><th>Runs out</th><th></th></tr></thead>
-                <tbody>
-                  {tokens.map((t) => {
-                    const dead = t.revoked_at !== null || t.expires_at <= nowSql;
-                    return (
-                      <tr key={t.id}>
-                        <td>{t.name}</td>
-                        <td><code>{t.prefix}…</code></td>
-                        <td className="muted">{t.login ?? "someone who left"}</td>
-                        <td className="muted">{t.last_used_at ?? "never"}</td>
-                        <td>{t.revoked_at ? <span className="badge">revoked</span> : dead ? <span className="badge bad">expired</span> : t.expires_at.slice(0, 10)}</td>
-                        <td>
-                          {!dead && (
-                            <form method="post" action={`/api/repos/${repo.id}/tokens`}>
-                              <input type="hidden" name="action" value="revoke" />
-                              <input type="hidden" name="token" value={t.id} />
-                              <button type="submit" className="danger">Revoke</button>
-                            </form>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </TableWrap>
-          )}
-          <form method="post" action={`/api/repos/${repo.id}/tokens`} className="form-actions">
-            <input type="hidden" name="action" value="create" />
-            <input type="text" name="name" required minLength={2} maxLength={60} placeholder="Name, such as GitHub Actions" aria-label="Token name" />
-            <select name="days" defaultValue="90" aria-label="Runs out after">
-              <option value="30">30 days</option>
-              <option value="90">90 days</option>
-              <option value="365">1 year</option>
-            </select>
-            <button type="submit">Create token</button>
-          </form>
+          <a className="btn secondary" href={`/repos/${repo.id}/settings`}>Open settings</a>
         </section>
       )}
 
@@ -279,7 +201,7 @@ export default async function RepoPage({ params, searchParams }: Props) {
             {d.kind !== "setup" && active && manager && (
               <>
                 {" "}
-                <a href="#regenerate">Regenerate the generated files</a> if this pull request did not.
+                <a href={`/repos/${repo.id}/settings#regenerate`}>Regenerate the generated files</a> if this pull request did not.
               </>
             )}
           </div>

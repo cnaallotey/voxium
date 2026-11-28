@@ -270,3 +270,22 @@ html:has(.app), html:has(.app) body { background: #070707; }
 .app .stat .label { min-height: 2.6em; }
 .app td a, .app .list a.item-title { color: var(--fg); }
 .app td a:hover { color: var(--sig-3); text-decoration: none; }
+
+/* Settings pages. */
+.settings-card { margin-bottom: 16px; }
+.settings-card h3 { margin-top: 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 12px 0 4px; }
+.kv dt { color: var(--fg-3, #8a8985); margin: 0; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.steps-list { margin: 10px 0 16px; padding-left: 22px; }
+.steps-list li { margin: 6px 0; line-height: 1.6; }
+.settings-links { margin: 10px 0 0; padding-left: 20px; }
+.settings-links li { margin: 6px 0; }
+a.side-login { color: inherit; text-decoration: none; }
+a.side-login:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .kv { grid-template-columns: 1fr; gap: 2px; }
+  .kv dd { margin-bottom: 10px; }
+}
+.app a.btn.danger { background: rgba(255, 107, 94, 0.06); color: #ff9c92; border: 1px solid rgba(255, 107, 94, 0.35); }
+.app a.btn.danger:hover { background: rgba(255, 107, 94, 0.14); }

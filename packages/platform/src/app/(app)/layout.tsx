@@ -75,6 +75,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <p className="side-label">
             <span>Learn</span>
           </p>
+          <a href="/docs" className="side-link">
+            <Icon name="file" size={16} /> Docs
+          </a>
           <a href="/how-it-works" className="side-link">
             <Icon name="spark" size={16} /> How it works
           </a>
@@ -92,7 +95,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <span className="side-avatar" aria-hidden="true">
               {user.login.slice(0, 1).toUpperCase()}
             </span>
-            <span className="side-login">{user.login}</span>
+            <a href="/settings" className="side-login" title="Account settings">{user.login}</a>
             <a href="/api/auth/logout" className="side-out" title="Sign out">
               Sign out
             </a>

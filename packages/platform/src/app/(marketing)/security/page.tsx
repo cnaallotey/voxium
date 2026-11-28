@@ -23,6 +23,7 @@ const STORED: Array<[string, string]> = [
   ["Rules and their history", "Setup drafts, proposals with their words, approvals with their reasons, the decision log and organization rule sets."],
   ["Audit log", "Who did what and when, for Owners to read and export."],
   ["Advisory review, if you turn it on", "Off by default, per repository. A pull request's diff goes to Anthropic for the review, and the findings go to the pull request. Voxium keeps neither, only which commit was reviewed."],
+  ["A rule drafted from words, when you ask for one", "The sentence you write and the repository's rules (module names, paths and rule descriptions, never code) go to Anthropic, and the draft comes back to your form. Voxium keeps neither, only that a draft was made, for the daily limit."],
 ];
 
 const INTEGRITY: Array<[IconName, string, string, boolean?]> = [

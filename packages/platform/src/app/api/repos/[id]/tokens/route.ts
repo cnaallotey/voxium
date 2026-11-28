@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const open = await openRepo((await params).id);
   if (!open) return back("/dashboard", "Repository not found.");
   const { user, org, repo, role, level, token } = open;
-  const page = `/repos/${repo.id}#tokens`;
+  const page = `/repos/${repo.id}/settings#tokens`;
   const fields = await readForm(req);
   if (!fields) return back(page, "The form was too large or not sent from Voxium.");
   const value = (k: string) => fields.find(([name]) => name === k)?.[1] ?? "";
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const made = await createToken(env.DB, { repo_id: repo.id, name, days, created_by: user.id });
     if (!made) return back(page, `This repository has ${MAX_TOKENS} tokens already. Revoke one first.`);
     await audit(env.DB, org.id, user.id, "token_created", `${repo.full_name}: ${name} (${made.row.prefix}…)`);
-    return shown(made.token, repo.full_name, `/repos/${repo.id}#tokens`, made.row.expires_at.slice(0, 10));
+    return shown(made.token, repo.full_name, `/repos/${repo.id}/settings#tokens`, made.row.expires_at.slice(0, 10));
   }
   if (value("action") === "revoke") {
     const id = Number(value("token"));

@@ -83,6 +83,10 @@ export default function Privacy() {
           Anthropic, only for repositories where an Owner or Team Leader turned on the advisory review: it receives each pull request's diff, at most
           60,000 characters, and the repository's advisory rules, to review them with its Claude models. <Fill value="[Anthropic's data retention terms for API use]" />
         </li>
+        <li>
+          Anthropic, also when someone asks Voxium to draft a rule from a sentence: it receives that sentence and the repository's rules (module
+          names, paths and rule descriptions, never code), to draft the rule with its Claude models. Neither is kept by Voxium.
+        </li>
       </ul>
       <p>
         Within an organization, what you do in Voxium is visible to the people who can see it there: for example, your proposals to those who can open

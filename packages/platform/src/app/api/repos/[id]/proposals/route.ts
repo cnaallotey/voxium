@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/env";
 import { getBranchSha, getFileAtRef, listTree } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
 import { rulesHash } from "@/lib/proposals";
+import { checkDraftRule } from "@/lib/rule-draft";
 import { fromThisSite } from "@/lib/same-origin";
 import { parseEditForm, readForm } from "@/lib/setup";
 import { audit, insertProposal } from "@/lib/store";
@@ -53,6 +54,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       } catch {
         return back(page, "The architecture is not valid JSON.");
       }
+      acceptDebt = text("acceptDebt") === "on";
+    } else if (kind === "rule") {
+      // One rule added to the rules as they are, as a draft from words fills it in. It is held to what a draft is.
+      if (text("against") !== against) return back(page, "The rules changed while you were editing them. Draft the rule again.");
+      let input: unknown;
+      try {
+        input = JSON.parse(text("rule"));
+      } catch {
+        return back(`${page}#describe`, "The rule is not valid JSON.");
+      }
+      const checked = checkDraftRule(current, input);
+      if (!checked.ok) return back(`${page}#describe`, checked.reason);
+      architecture = { ...current, rules: [...current.rules, checked.rule] };
       acceptDebt = text("acceptDebt") === "on";
     } else if (kind === "edits") {
       // The editor of the setup review, on the rules as they are.

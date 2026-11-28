@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const open = await openRepo((await params).id);
   if (!open) return back("/dashboard", "Repository not found.");
   const { user, org, repo, role, level, token } = open;
-  const page = `/repos/${repo.id}#advisory`;
+  const page = `/repos/${repo.id}/settings#advisory`;
   const fields = await readForm(req);
   if (!fields) return back(page, "The form was too large or not sent from Voxium.");
   const action = fields.find(([k]) => k === "action")?.[1];

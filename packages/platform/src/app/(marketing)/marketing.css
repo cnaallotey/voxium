@@ -113,7 +113,9 @@ html:has(.mk) body { background: #070707; }
 .mk-logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 17px; letter-spacing: -0.03em; color: var(--fg); }
 .mk-logo svg { color: var(--sig); }
 .mk-logo sup { font-size: 9px; color: var(--fg-3); margin-left: -6px; top: -0.7em; }
-.mk-nav-links { display: flex; gap: 2px; list-style: none; margin: 0 auto; padding: 0; }
+.mk-nav-links { display: flex; align-items: center; gap: 2px; list-style: none; margin: 0 auto; padding: 0; }
+/* globals.css spaces list items apart (li + li), which would push every link after the first down. */
+.mk-nav-links li, .mk-menu-panel li { margin: 0; }
 .mk-nav-links a { display: block; padding: 8px 12px; border-radius: 10px; font-size: 14px; color: var(--fg-2); transition: color 0.2s, background 0.2s; }
 .mk-nav-links a:hover { color: var(--fg); background: rgba(255, 255, 255, 0.06); }
 .mk-nav-cta { display: flex; }
@@ -804,3 +806,60 @@ html:has(.mk) body { background: #070707; }
 .mk-cta > .mk-shader { border-radius: inherit; }
 .mk-cta > .mk-shader.on { opacity: 0.85; }
 @media (prefers-reduced-motion: reduce) { .mk-shader { transition: none; } }
+
+/* Docs: the guides at the side, the article beside them. */
+.mk-docs { max-width: 1180px; margin: 0 auto; padding: 150px 28px 80px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
+.doc-side { position: sticky; top: 110px; display: grid; gap: 22px; font-size: 14px; }
+.doc-side-home { color: var(--fg); font-weight: 500; text-decoration: none; }
+.doc-side-group p { font: 500 11px/1 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-3); margin: 0 0 10px; }
+.doc-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.doc-side li { margin: 0; }
+.doc-side a { display: block; color: var(--fg-2); text-decoration: none; padding: 6px 10px; margin-left: -10px; border-radius: 8px; }
+.doc-side a:hover { color: var(--fg); background: var(--card); }
+.doc-side a.on { color: var(--fg); background: var(--card-2); box-shadow: inset 2px 0 0 var(--sig); }
+.doc-main { min-width: 0; }
+.doc-head h1 { font-size: clamp(36px, 5vw, 60px); letter-spacing: -0.05em; font-weight: 400; line-height: 1.02; margin: 0 0 16px; }
+.doc-head .lead, .doc-body .lead { color: var(--fg-2); font-size: 18px; line-height: 1.6; max-width: 62ch; }
+.doc-crumbs { font: 500 11.5px/1 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--sig-2); margin: 0 0 20px; }
+.doc-crumbs a, .doc-head a, .doc-body a { color: var(--sig-3); }
+.doc-group { margin-top: 48px; }
+.doc-group h2 { font: 500 11.5px/1 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-3); margin: 0 0 14px; }
+.doc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.doc-card { display: block; padding: 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--hair); color: inherit; text-decoration: none; transition: border-color 0.2s, background 0.2s; }
+.doc-card:hover, .doc-card:focus-visible { border-color: var(--hair-2); background: var(--card-2); }
+.doc-card .ic { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--card-3); color: var(--sig-2); }
+.doc-card h3 { font-size: 18px; font-weight: 500; margin: 16px 0 6px; color: var(--fg); }
+.doc-card p { margin: 0; color: var(--fg-2); line-height: 1.55; font-size: 14.5px; }
+.doc-article { max-width: 760px; }
+.doc-toc { border-radius: 18px; background: var(--card); border: 1px solid var(--hair); padding: 18px 22px; margin: 28px 0 8px; font-size: 14px; }
+.doc-toc ol { margin: 10px 0 0; padding-left: 20px; columns: 2; column-gap: 28px; }
+.doc-toc li { margin: 5px 0; break-inside: avoid; }
+.doc-toc a { color: var(--sig-3); }
+.doc-body h2 { font-size: 26px; letter-spacing: -0.03em; font-weight: 500; margin: 52px 0 14px; padding-top: 24px; border-top: 1px solid var(--hair); scroll-margin-top: 110px; }
+.doc-body p, .doc-body li, .doc-body dd { color: var(--fg-2); line-height: 1.7; }
+.doc-body strong { color: var(--fg); font-weight: 500; }
+.doc-body ul, .doc-body ol { padding-left: 22px; }
+.doc-body li { margin: 6px 0; }
+.doc-body :not(pre) > code { font-family: var(--mono-f); font-size: 0.88em; background: var(--card-2); border: 1px solid var(--hair); border-radius: 6px; padding: 1px 6px; color: var(--fg); overflow-wrap: anywhere; }
+.doc-code { margin: 18px 0; border-radius: 16px; border: 1px solid var(--hair); background: #0a0a0a; overflow: hidden; }
+.doc-code figcaption { font: 500 12px/1 var(--mono-f); color: var(--fg-3); padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+.doc-code pre { margin: 0; padding: 16px; overflow-x: auto; font: 13px/1.65 var(--mono-f); color: #e9e7e2; }
+.doc-note { margin: 20px 0; padding: 14px 18px; border-radius: 14px; border: 1px solid rgba(255, 138, 61, 0.25); background: rgba(255, 90, 31, 0.07); color: var(--fg-2); line-height: 1.65; }
+.doc-note.warn { border-color: rgba(255, 195, 90, 0.28); background: rgba(255, 195, 90, 0.07); }
+.doc-dl { display: grid; grid-template-columns: max-content 1fr; gap: 10px 22px; margin: 18px 0; }
+.doc-dl dt { margin: 0; }
+.doc-dl dd { margin: 0; }
+.doc-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 64px; }
+.doc-pager a { display: grid; gap: 4px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--hair); color: var(--fg); text-decoration: none; }
+.doc-pager a:hover { border-color: var(--hair-2); background: var(--card); }
+.doc-pager a span { font: 500 11px/1 var(--mono-f); letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-3); }
+.doc-pager a.next { text-align: right; grid-column: 2; }
+@media (max-width: 900px) {
+  .mk-docs { grid-template-columns: 1fr; gap: 28px; padding: 120px 16px 60px; }
+  .doc-side { position: static; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding-bottom: 20px; border-bottom: 1px solid var(--hair); }
+  .doc-side-home { grid-column: 1 / -1; }
+  .doc-cards { grid-template-columns: 1fr; }
+  .doc-toc ol { columns: 1; }
+  .doc-dl { grid-template-columns: 1fr; gap: 4px; }
+  .doc-dl dd { margin-bottom: 10px; }
+}

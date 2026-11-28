@@ -53,6 +53,7 @@ const LINKS: Array<[string, string]> = [
   ["How it works", "/how-it-works"],
   ["Agents", "/agents"],
   ["Security", "/security"],
+  ["Docs", "/docs"],
   ["Pricing", "/pricing"],
   ["FAQ", "/#faq"],
 ];
@@ -237,6 +238,7 @@ const FOOT: Array<[string, Array<[string, string]>]> = [
       ["Platform", "/#platform"],
       ["How it works", "/how-it-works"],
       ["For agents", "/agents"],
+      ["Docs", "/docs"],
       ["Pricing", "/pricing"],
     ],
   ],
