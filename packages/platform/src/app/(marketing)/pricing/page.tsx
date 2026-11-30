@@ -4,9 +4,10 @@ import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketin
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Pricing · Voxium" };
+export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free for solo developers and open source. Team and Organization plans add pull request checks on many repositories, organization rules, notifications and audit logs.", path: "/pricing", image: "pricing" });
 
 const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean }> = [
   {
@@ -16,7 +17,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     for: "For solo developers, and to try Voxium.",
     items: [
       "The CLI and the MCP server, for any repository, offline",
-      "TypeScript, JavaScript, Vue and Python",
+      "TypeScript, JavaScript, Vue, Python and Go",
       "init, check, generate and propose",
       "Agent rules for Claude Code, Cursor and AGENTS.md",
       "The platform for public repositories, or one private one",
@@ -35,6 +36,8 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
       "Proposals approved in Voxium, and a decision log",
       "Drift history, the diagram and regenerated agent files",
       "Advisory AI review of pull requests, if you turn it on",
+      "Slack notifications and a weekly email",
+      "The hosted MCP server for cloud agents",
     ],
   },
   {
@@ -102,7 +105,7 @@ export default async function Pricing() {
                     Talk to us
                   </a>
                 ) : (
-                  <a className="mk-btn mk-btn-dark" href={signedIn ? "/dashboard" : "/api/auth/login"}>
+                  <a className="mk-btn mk-btn-dark" href={signedIn ? "/dashboard" : "/signup"}>
                     {signedIn ? "Open dashboard" : "Start free"}
                   </a>
                 )}

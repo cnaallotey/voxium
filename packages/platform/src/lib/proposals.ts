@@ -1,4 +1,5 @@
 import { isConfigPath, parseProposal, PROTECTED_FILES, type Architecture, type FileMap, type ProposalChange, type ProtectedContents } from "@voxium/core";
+import { publicName } from "./accounts";
 import { canManage, githubRepoLevel, githubStanding, resolveRole, type GithubUser } from "./access";
 import type { ChangePlan } from "./change-pr";
 import { toHex } from "./crypto";
@@ -8,6 +9,7 @@ import { code, plain } from "./markdown";
 import type { PrEvent } from "./repo-job";
 import { selfApprovalProblem } from "./self-approval";
 import { audit, insertProposal, type OrgRow, type ProposalRow, type RepoRow, type Role } from "./store";
+import { notifyOrg, slackLink, slackText } from "./notify";
 
 /** The branches of proposals' pull requests start with this, followed by the proposal's id. */
 export const PROPOSAL_BRANCH = "voxium/proposal-";
@@ -102,6 +104,7 @@ export async function importProposals(
     if (id === null) continue;
     added++;
     await audit(env.DB, known.org.id, null, "proposal_imported", `${known.repo.full_name} #${id} ${p.path}`);
+    await notifyOrg(env, known.org.id, "proposal", `New proposal in ${slackText(known.repo.full_name)} from a pull request: ${slackLink(`${env.APP_URL}/repos/${known.repo.id}/proposals/${id}`, `#${id} ${p.title}`)}, asked for by ${slackText(publicName({ login: ev.authorLogin }))}.`);
   }
   return added;
 }

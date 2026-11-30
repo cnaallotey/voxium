@@ -43,7 +43,7 @@ function place(snapshot: Snapshot): Map<string, { x: number; y: number }> {
 
 /** The modules and the imports between them, as a picture and as a table, with the imports the rules forbid marked. */
 export default async function DiagramPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   const open = await openRepo((await params).id);
   if (!open) notFound();
   const { env, repo, role, level } = open;
@@ -52,9 +52,13 @@ export default async function DiagramPage({ params, searchParams }: Props) {
   const newest = await newestSnapshots(env.DB, repo.id);
   const row = newest.complete ?? newest.any;
   const snapshot = snapshotData(row);
-  const header = (lead?: string) => (
+  const header = () => (
     <>
-      <PageHeader crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Diagram"]]} title="Diagram" lead={lead} />
+      <PageHeader
+        crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Map"]]}
+        title="Map of your code"
+        lead="Each box is an area of your code. Red arrows are rule breaks."
+      />
       <RepoTabs id={repo.id} current="diagram" active={repo.status === "active"} manager={manager} />
     </>
   );
@@ -62,7 +66,15 @@ export default async function DiagramPage({ params, searchParams }: Props) {
     return (
       <>
         {header()}
-        <Empty>The default branch has not been analysed yet. It is after the next merged pull request, or with Analyse now on the drift page.</Empty>
+        <Empty>
+          No map yet. Voxium draws it after it analyses the main branch, which happens after each merged pull request.
+          {manager && (
+            <>
+              {" "}
+              <a href={`/repos/${repo.id}/drift`}>Analyse it now on the Trend page</a>
+            </>
+          )}
+        </Empty>
       </>
     );
   }
@@ -81,18 +93,22 @@ export default async function DiagramPage({ params, searchParams }: Props) {
   return (
     <>
       {header()}
-      <p className="muted">
-        Modules of the default branch at <code>{row.commit_sha.slice(0, 7)}</code>, layers from the top. An arrow is an import from one module into another; those the rules forbid are red, thick and dashed, with how many imports break them.
+      <p className="muted small">
+        An arrow means one area uses code from another; red ones show how many uses break a rule. Layers go top to bottom; each may only use the
+        ones below it.
       </p>
-      {row.complete !== 1 && <Notice tone="warn"><span className="badge warn">incomplete</span> Some code could not be read in this analysis, so imports may be missing.</Notice>}
-      {snapshot.truncated && <Notice tone="info">There were too many imports between modules to keep them all: those the rules forbid are kept first.</Notice>}
+      <p className="muted small">
+        Drawn from the main branch on {row.created_at} (<code>{row.commit_sha.slice(0, 7)}</code>).
+      </p>
+      {row.complete !== 1 && <Notice tone="warn"><span className="badge warn">incomplete</span> Some code could not be read, so some arrows may be missing.</Notice>}
+      {snapshot.truncated && <Notice tone="info">There were too many links to keep them all, so the ones with rule breaks were kept first.</Notice>}
       <p>
         {focus ? (
           <>
-            Showing the imports of <code>{focus}</code> and into it. <a href={`/repos/${repo.id}/diagram`}>Show all</a>
+            Showing only <code>{focus}</code> and the areas it links with. <a href={`/repos/${repo.id}/diagram`}>Show all</a>
           </>
         ) : (
-          <span className="muted">Choose a module in the table to see only its imports.</span>
+          <span className="muted">Click an area&apos;s name in the table to see only its links.</span>
         )}
       </p>
 
@@ -101,7 +117,7 @@ export default async function DiagramPage({ params, searchParams }: Props) {
           <svg role="img" aria-labelledby="diagram-title" viewBox={`-10 -10 ${WIDTH + 20} ${rowsUsed * ROW_H}`} width="100%">
             {/* One string: React leaves a title with several children empty. */}
             <title id="diagram-title">
-              {`${snapshot.modules.length} modules and ${edges.length} imports between them, ${forbidden.length} of them forbidden by the rules. The table below lists them.`}
+              {`${snapshot.modules.length} areas of code and ${edges.length} links between them, ${forbidden.length} of them with rule breaks. The table below lists them.`}
             </title>
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -123,7 +139,7 @@ export default async function DiagramPage({ params, searchParams }: Props) {
               const bad = e.violating > 0;
               return (
                 <a key={`${e.from}\u0000${e.to}`} href={listHref(e)}>
-                  <title>{`${e.from} imports ${e.to} ${e.imports} time(s)${bad ? `, ${e.violating} of them forbidden by the rules` : ""}`}</title>
+                  <title>{`${e.from} uses ${e.to} ${e.imports} time(s)${bad ? `, ${e.violating} of them rule breaks` : ""}`}</title>
                   <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={bad ? "var(--bad)" : "var(--muted)"} strokeWidth={bad ? 3 : 1} strokeDasharray={bad ? "7 4" : undefined} opacity={bad ? 1 : 0.6} markerEnd={`url(#${bad ? "arrow-bad" : "arrow"})`} />
                   {/* A wider line nobody sees, so that a thin arrow is easy to click. */}
                   <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={14} />
@@ -139,7 +155,7 @@ export default async function DiagramPage({ params, searchParams }: Props) {
               const p = at.get(m.name)!;
               return (
                 <g key={m.name}>
-                  <title>{`${m.name}: ${m.files} file(s), ${m.debt} accepted violation(s)`}</title>
+                  <title>{`${m.name}: ${m.files} file(s), ${m.debt} known issue(s)`}</title>
                   <rect x={p.x} y={p.y} width={BOX_W} height={BOX_H} rx={8} fill="var(--panel)" stroke={m.name === focus ? "var(--accent)" : "var(--line)"} strokeWidth={m.name === focus ? 2 : 1} />
                   <text x={p.x + BOX_W / 2} y={p.y + BOX_H / 2 + 4} textAnchor="middle" fill="var(--text)" fontSize={12}>{short(m.name)}</text>
                 </g>
@@ -148,51 +164,51 @@ export default async function DiagramPage({ params, searchParams }: Props) {
           </svg>
         </div>
       ) : (
-        <Notice tone="info">With {snapshot.modules.length} modules the picture would be unreadable, so only the table is shown.</Notice>
+        <Notice tone="info">There are {snapshot.modules.length} areas, too many to draw clearly, so only the table is shown.</Notice>
       )}
 
-      <h2>Imports between modules</h2>
+      <h2>How the areas use each other</h2>
       <TableWrap>
         <table>
-          <thead><tr><th>From</th><th>To</th><th>Imports</th><th>Forbidden by the rules</th><th><span className="visually-hidden">Imports behind it</span></th></tr></thead>
+          <thead><tr><th>Area</th><th>Uses</th><th>Times</th><th>Rule breaks</th><th><span className="visually-hidden">Files behind it</span></th></tr></thead>
           <tbody>
             {edges.map((e) => (
               <tr key={`${e.from}\u0000${e.to}`}>
                 <td><a href={`/repos/${repo.id}/diagram?module=${encodeURIComponent(e.from)}`}><code>{e.from}</code></a></td>
                 <td><a href={`/repos/${repo.id}/diagram?module=${encodeURIComponent(e.to)}`}><code>{e.to}</code></a></td>
                 <td>{e.imports}</td>
-                <td>{e.violating > 0 ? <span className="badge bad">{e.violating} forbidden</span> : "no"}</td>
-                <td><a href={listHref(e)} aria-label={`List the imports from ${e.from} into ${e.to}`}>List</a></td>
+                <td>{e.violating > 0 ? <span className="badge bad">{e.violating} rule break{e.violating === 1 ? "" : "s"}</span> : "None"}</td>
+                <td><a href={listHref(e)} aria-label={`Show the files in ${e.from} that use ${e.to}`}>Show files</a></td>
               </tr>
             ))}
           </tbody>
         </table>
       </TableWrap>
-      {edges.length === 0 && <Empty>No imports between modules.</Empty>}
+      {edges.length === 0 && <Empty>No area uses another yet, so there is nothing to draw.</Empty>}
 
       {opened && (
         <section id="imports">
           <h2>
-            Imports from <code>{opened.from}</code> into <code>{opened.to}</code>
+            Files in <code>{opened.from}</code> that use <code>{opened.to}</code>
           </h2>
           {!opened.samples?.length ? (
-            <Empty>This analysis kept only the number of these imports ({opened.imports}), to stay within its size.</Empty>
+            <Empty>This analysis kept only the count ({opened.imports}), not the files, to stay small.</Empty>
           ) : (
             <>
               <p className="muted small">
-                {opened.samples.length < opened.imports ? `${opened.samples.length} of ${opened.imports}, those the rules forbid first.` : `All ${opened.imports}.`}{" "}
+                {opened.samples.length < opened.imports ? `Showing ${opened.samples.length} of ${opened.imports}, rule breaks first.` : `Showing all ${opened.imports}.`}{" "}
                 From the analysis of <code>{row.commit_sha.slice(0, 7)}</code>.
               </p>
               <TableWrap>
                 <table>
-                  <thead><tr><th>Importing file</th><th>Imported file</th><th>Through</th><th>Forbidden</th></tr></thead>
+                  <thead><tr><th>File</th><th>Uses file</th><th>Through</th><th>Rule break</th></tr></thead>
                   <tbody>
                     {opened.samples.map((x, i) => (
                       <tr key={i}>
                         <td><code>{x.from}{x.line ? `:${x.line}` : ""}</code></td>
                         <td><code>{x.to}</code></td>
                         <td className="muted">{x.via ? <code>{x.via}</code> : "directly"}</td>
-                        <td>{x.violating ? <span className="badge bad">forbidden</span> : <span className="muted">no</span>}</td>
+                        <td>{x.violating ? <span className="badge bad">rule break</span> : <span className="muted">no</span>}</td>
                       </tr>
                     ))}
                   </tbody>

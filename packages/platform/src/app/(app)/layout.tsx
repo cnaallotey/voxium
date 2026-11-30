@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
+import { SignOutButton } from "@/components/sign-out";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { listOrgsForUser, listReposForUser } from "@/lib/store";
+import { isAdmin } from "@/lib/admin";
 import { Mark } from "@/components/mark";
 import { Icon } from "@/components/marketing";
 import "./app.css";
 
+/** The signed-in app is for its users, not for search engines. */
+export const metadata = { robots: { index: false, follow: false } };
+
 const DOT: Record<string, string> = { active: "ok", setup_pr_open: "warn" };
+const STATUS_WORDS: Record<string, string> = { active: "Protected", setup_pr_open: "Setting up", connected: "Not set up" };
+const ROLE: Record<string, string> = { owner: "Owner", team_leader: "Team Leader", member: "Member" };
 
 /** Organizations and repositories for the sidebar: what the dashboard lists, from the access on record. */
 async function sidebarData(userId: number) {
@@ -29,13 +36,18 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <Icon name="layers" size={17} /> Dashboard
           </a>
         )}
+        {user && isAdmin(getEnv(), user) && (
+          <a href="/admin" className="side-link">
+            <Icon name="lock" size={17} /> Admin
+          </a>
+        )}
         {orgs.map(({ org, repos }) => {
           const manager = org.role === "owner" || org.role === "team_leader";
           return (
             <div className="side-group" key={org.id}>
               <p className="side-label">
                 <span>{org.account_login}</span>
-                <em>{org.role.replace("_", " ")}</em>
+                <em>{ROLE[org.role] ?? org.role}</em>
               </p>
               <a href={`/orgs/${org.id}/overview`} className="side-link">
                 <Icon name="chart" size={16} /> Overview
@@ -50,22 +62,26 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
                   <Icon name="bot" size={16} /> People
                 </a>
               )}
+              <a href={`/orgs/${org.id}/analytics`} className="side-link">
+                <Icon name="eye" size={16} /> Insights
+              </a>
               {org.role === "owner" && (
                 <a href={`/orgs/${org.id}/audit`} className="side-link">
-                  <Icon name="file" size={16} /> Audit log
+                  <Icon name="file" size={16} /> Activity log
                 </a>
               )}
               {repos.length > 0 && <p className="side-sub">Repositories</p>}
               {repos.filter((r) => r.status !== "connected").map((r) => (
-                <a key={r.id} href={`/repos/${r.id}`} className="side-link repo" title={r.full_name}>
+                <a key={r.id} href={`/repos/${r.id}`} className="side-link repo" title={`${r.full_name}: ${STATUS_WORDS[r.status] ?? "Not set up"}`}>
                   <span className={`side-dot ${DOT[r.status] ?? ""}`} aria-hidden="true" />
                   <span className="side-repo">{r.full_name.split("/")[1] ?? r.full_name}</span>
+                  <span className="visually-hidden"> ({STATUS_WORDS[r.status] ?? "Not set up"})</span>
                 </a>
               ))}
               {repos.some((r) => r.status === "connected") && (
                 <a href={`/dashboard#org-${org.id}`} className="side-link repo side-more">
                   <span className="side-dot" aria-hidden="true" />
-                  <span className="side-repo">All {repos.length} repositories</span>
+                  <span className="side-repo">See all {repos.length} repositories</span>
                 </a>
               )}
             </div>
@@ -73,16 +89,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         })}
         <div className="side-group">
           <p className="side-label">
-            <span>Learn</span>
+            <span>Help</span>
           </p>
           <a href="/docs" className="side-link">
-            <Icon name="file" size={16} /> Docs
+            <Icon name="file" size={16} /> Guides
           </a>
           <a href="/how-it-works" className="side-link">
             <Icon name="spark" size={16} /> How it works
           </a>
           <a href="/agents" className="side-link">
-            <Icon name="terminal" size={16} /> For agents
+            <Icon name="terminal" size={16} /> For coding agents
           </a>
           <a href="/security" className="side-link">
             <Icon name="lock" size={16} /> Security
@@ -95,14 +111,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <span className="side-avatar" aria-hidden="true">
               {user.login.slice(0, 1).toUpperCase()}
             </span>
-            <a href="/settings" className="side-login" title="Account settings">{user.login}</a>
-            <a href="/api/auth/logout" className="side-out" title="Sign out">
-              Sign out
-            </a>
+            <a href="/settings" className="side-login" title="Your settings">{user.login}</a>
+            <SignOutButton className="side-out" />
           </>
         ) : (
-          <a className="btn" href="/api/auth/login">
-            <Icon name="github" size={16} /> Sign in with GitHub
+          <a className="btn" href="/signin">
+            Sign in
           </a>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { pageMeta, SITE_DESCRIPTION } from "@/lib/seo";
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/components/marketing";
 import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
@@ -95,13 +96,25 @@ const EXAMPLES = [
     why: "The Voxium block is how agents learn the rules, so changing it is a change to the rules.",
     fix: "A Team Leader approves this exact commit in Voxium, or the block is restored.",
   },
+  {
+    eyebrow: "A contract broken",
+    rule: "CONTRACT",
+    file: "api/openapi.yaml",
+    line: 41,
+    verdict: "warn" as const,
+    why: "The web app and the billing service call GET /users/{id}. Removing it breaks them the moment this merges.",
+    fix: "Keep the old endpoint until its users move, or a Team Leader approves this exact commit.",
+  },
 ];
 
 const FAQS: Record<string, Array<[string, string]>> = {
   General: [
     ["What is Voxium?", "A platform where a team defines its architecture once, gives it to every developer and coding agent, checks every pull request against it, and changes it only through an approved proposal."],
-    ["Which languages?", "TypeScript, JavaScript, Vue single file components and Python. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
+    ["Which languages?", "TypeScript, JavaScript, Vue single file components, Python and Go. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
     ["Do I have to write the rules?", "No. Voxium reads your import graph and proposes modules, a layer order and rules, each with how sure it is. You review the draft before anything is written."],
+    ["Can it protect our APIs?", "Yes. List your OpenAPI, protobuf or JSON Schema files as contracts. A pull request that adds to one passes; one that removes an endpoint, renames a field or changes a type needs an Owner or Team Leader to approve that exact commit, and the approver sees what breaks and who uses it."],
+    ["Does it work with GitLab?", "Yes, for merge requests on GitLab.com or your own GitLab: create a workspace, connect a project with an access token, and each merge request gets the voxium/rules status and a note. Proposals and setup from the browser are for GitHub."],
+    ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. Then you connect GitHub or GitLab, and invite your team."],
     ["What if Voxium is down?", "The rules live in voxium/architecture.json in your repository, so the CLI and CI keep enforcing them without the platform."],
   ],
   Agents: [
@@ -117,6 +130,24 @@ const FAQS: Record<string, Array<[string, string]>> = {
   ],
 };
 
+export const metadata = pageMeta({
+  title: "Voxium: architecture guardrails for coding agents",
+  description: SITE_DESCRIPTION,
+  path: "/",
+  image: "home",
+});
+
+/** What Voxium is, for search engines: a developer tool, free to start. Only fixed text, so nothing from a request ends up here. */
+const STRUCTURED = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Voxium",
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Web",
+  description: SITE_DESCRIPTION,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+}).replace(/</g, "\\u003c");
+
 export default async function Home({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   const message = error ? ERRORS[error] : undefined;
@@ -124,6 +155,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const signedIn = Boolean(user);
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: STRUCTURED }} />
       {/* Hero */}
       <section className="mk-hero">
         <div className="mk-glow" aria-hidden="true" />
@@ -299,7 +331,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 <li>Agent rules for Claude Code, Cursor, AGENTS.md</li>
                 <li>The platform for public repositories, or one private one</li>
               </ul>
-              <a className="mk-btn mk-btn-dark" href="/api/auth/login">Start free</a>
+              <a className="mk-btn mk-btn-dark" href="/signup">Start free</a>
             </article>
             <article className="mk-plan featured" data-reveal>
               <h3>

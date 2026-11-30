@@ -1,13 +1,15 @@
 import { expandImports, newBudget } from "./expand.js";
 import { MAX_OPAQUE, scanFile, type ImportScan, type ManyImports } from "./imports.js";
 import { pythonLinkText, resolvePython } from "./python.js";
+import { goContext, goContextWith, goModuleOf, isGoModPath, resolveGo, type GoContext } from "./go.js";
+import { compileGlobs } from "./glob.js";
 import { ADDED_EXT, dirname, fileAt, isConfigPath, loadsFolder, namesFolder, nodeLoads, normalize, packageNameOf, RESOLVE_EXT, Resolver } from "./resolve.js";
 import type { ImportEdge, OpaqueUse, ProjectGraph, UnparsedFile } from "./types.js";
 
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -33,27 +35,47 @@ export const IGNORE_DIRS = new Set([
 
 const NEVER_SOURCE_DIRS = new Set(["node_modules", ".git"]);
 
-/** True when a repo relative path is a source file Voxium should analyze. */
+/**
+ * True when a repo relative path is a source file Voxium should analyze. Go has no node_modules: a .go file there is a
+ * file of its package like any other, which an import path can name.
+ */
 export function isSourcePath(p: string): boolean {
   const parts = p.split("/");
-  for (let i = 0; i < parts.length - 1; i++) if (NEVER_SOURCE_DIRS.has(parts[i])) return false;
   const name = parts[parts.length - 1];
+  for (let i = 0; i < parts.length - 1; i++) if (NEVER_SOURCE_DIRS.has(parts[i]) && (parts[i] === ".git" || !name.endsWith(".go"))) return false;
   if (name.endsWith(".d.ts")) return false;
   const dot = name.lastIndexOf(".");
   return dot !== -1 && SOURCE_EXT.includes(name.slice(dot));
 }
 
+/** Go and Python compile a file that is a symlink as what it leads to, whatever that is named. */
+export const compiledAsLinked = (p: string) => isSourcePath(p) && (p.endsWith(".go") || p.endsWith(".py"));
+
+/** What a Go or Python file holds that leads to contents that are not known: code that cannot be read, never a pass. */
+const unknownCode = (p: string) => (p.endsWith(".go") ? "/*" : "(\n");
+
 /**
  * Make symlinks visible to the import graph. A link to a source file becomes a file that re-exports it, and a
  * link to a folder becomes one such file per source file inside. A link to a config file has its contents. Links are
- * path to repo relative target.
+ * path to repo relative target. A Go or Python file that leads to a file that is no source file has its contents, from
+ * the files or from `targets` (the contents of such targets, read for that), or is code that cannot be read.
  */
-export function expandSymlinks(files: FileMap, links: Record<string, string>): FileMap {
+export function expandSymlinks(files: FileMap, links: Record<string, string>, targets: FileMap = {}): FileMap {
   const out: FileMap = { ...files };
   const reexport = (from: string, to: string) => {
     if (Object.hasOwn(files, from)) return;
     if (isConfigPath(from) && isConfigPath(to)) out[from] = files[to];
+    if (compiledAsLinked(from) && !isSourcePath(to)) {
+      out[from] = Object.hasOwn(files, to) ? files[to] : Object.hasOwn(targets, to) ? targets[to] : unknownCode(from);
+      return;
+    }
     if (!isSourcePath(from) || !isSourcePath(to)) return;
+    if (from.endsWith(".go") || to.endsWith(".go")) {
+      // Go compiles a linked file as a file of the folder the link is in, so it holds what it leads to. A link between Go
+      // and other code cannot be read.
+      out[from] = from.endsWith(".go") && to.endsWith(".go") && Object.hasOwn(files, to) ? files[to] : from.endsWith(".go") ? "/*" : "throw (\n";
+      return;
+    }
     if (from.endsWith(".py") || to.endsWith(".py")) {
       // Python reads no export: a link in Python imports what it leads to, and one between Python and other code cannot be read.
       out[from] = from.endsWith(".py") && to.endsWith(".py") ? pythonLinkText(to) : from.endsWith(".py") ? "(\n" : "throw (\n";
@@ -65,8 +87,17 @@ export function expandSymlinks(files: FileMap, links: Record<string, string>): F
   for (const [link, first] of Object.entries(links)) {
     let target = first;
     for (let hops = 0; hops < 40 && Object.hasOwn(links, target); hops++) target = links[target]; // a link to a link
-    if (Object.hasOwn(files, target)) reexport(link, target);
-    else for (const f of Object.keys(files)) if (f.startsWith(`${target}/`)) reexport(link + f.slice(target.length), f);
+    if (Object.hasOwn(files, target) || Object.hasOwn(targets, target)) reexport(link, target);
+    else {
+      let folder = false;
+      for (const f of Object.keys(files)) {
+        if (!f.startsWith(`${target}/`)) continue;
+        folder = true;
+        reexport(link + f.slice(target.length), f);
+      }
+      // A link that leads to nothing that was read: what Go or Python would compile there is not known.
+      if (!folder && compiledAsLinked(link) && !Object.hasOwn(files, link)) out[link] = unknownCode(link);
+    }
   }
   return out;
 }
@@ -199,6 +230,11 @@ export interface BuildGraphOptions {
    */
   configBefore?: FileMap;
   /**
+   * The modules of the architecture. With them, a Go file with no go.mod above it that no module covers is left out of
+   * the check, with a note, unless an import leads to it. Without them, or when a module covers it, it is unparsed.
+   */
+  modules?: Record<string, { paths: string[] }>;
+  /**
    * What reading each file found, kept between builds: a file whose contents are the same as last time is not read
    * again, as when a pull request and the commit it branched off are both built. Only the contents decide, never the
    * other options, since reading a file does not depend on them.
@@ -244,6 +280,13 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   /** Each package.json of a folder that a relative import loads, and that cannot be read. */
   const manifests = new Set<string>();
 
+  /** Go files by folder and the go.mod files, worked out once, when the first Go file is read. */
+  let go: GoContext | undefined;
+  /** The same with the go.mod and go.work files of the commit the change started from, which only add to what an import is. */
+  let goBefore: GoContext | null | undefined;
+  /** Go files with no go.mod above them that no module covers. */
+  const strays: string[] = [];
+  let covered: ((file: string) => boolean) | undefined;
   for (const file of files) {
     const raw = input[file];
     lines[file] = raw.split("\n").length;
@@ -253,6 +296,59 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     if (scan.unparsed !== undefined) {
       // What was found up to there may not be what the code says, so it counts for nothing, like a file that is missing.
       unparsed.push({ file, reason: scan.unparsed });
+      continue;
+    }
+    if (scan.go) {
+      // Go: import paths resolve through the go.mod above the file. Without one that can be read, they cannot.
+      go ??= goContext(paths ?? Object.keys(input), (p) => (Object.hasOwn(input, p) ? input[p] : undefined));
+      if (goBefore === undefined) goBefore = opts.configBefore && Object.keys(opts.configBefore).some(isGoModPath) ? goContextWith(go, opts.configBefore) : null;
+      const mod = goModuleOf(go, file);
+      if ("problem" in mod) {
+        if (mod.noMod && opts.modules) {
+          covered ??= compileGlobs(Object.values(opts.modules).flatMap((m) => m.paths));
+          if (!covered(file)) {
+            strays.push(file);
+            continue;
+          }
+        }
+        unparsed.push({ file, reason: mod.problem });
+        continue;
+      }
+      const before = goBefore ? goModuleOf(goBefore, file) : undefined;
+      const found: ImportEdge[] = [];
+      let problem: string | undefined;
+      for (const imp of scan.go) {
+        const r = resolveGo(go, mod, imp.path);
+        // Go would not build it, or it loads Go files that were not read: what the file imports is not known.
+        const unread = r.files.find((f) => !fileSet.has(f));
+        problem = r.problem ?? (unread !== undefined ? `imports "${imp.path}", a package with Go files that were not read, such as ${unread}` : undefined);
+        if (problem) break;
+        const all = [r];
+        if (before && !("problem" in before)) {
+          const then = resolveGo(goBefore!, before, imp.path);
+          if (then.files.every((f) => fileSet.has(f))) all.push(then);
+        }
+        const seen = new Set<string>();
+        for (const x of all) {
+          // One edge to each file of the package, all with its folder: the rules judge the import once, by the folder.
+          for (const to of x.files) {
+            if (to === file || seen.has(to)) continue;
+            seen.add(to);
+            found.push({ from: file, to, specifier: imp.path, line: imp.line, goPackage: x.dir ?? "" });
+          }
+          for (const pkg of [x.pkg, x.also]) {
+            if (!pkg || seen.has(`\0${pkg}`)) continue;
+            seen.add(`\0${pkg}`);
+            found.push({ from: file, pkg, specifier: imp.path, line: imp.line });
+          }
+        }
+      }
+      if (problem) {
+        unparsed.push({ file, reason: problem });
+        continue;
+      }
+      for (const e of found) edges.push(e);
+      opaque.push(...scan.opaque.slice(0, MAX_OPAQUE).map((o) => ({ file, ...o })));
       continue;
     }
     if (scan.python) {
@@ -362,9 +458,19 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     opaque.push(...uses.sort((a, b) => a.line - b.line));
   }
 
+  let leftOut: string[] = [];
+  if (strays.length) {
+    // Left out, unless an import leads to one, as through a replace directive: then what it imports is not known.
+    const reached = new Set<string>();
+    for (const e of edges) if (e.to) reached.add(e.to);
+    for (const f of strays) if (reached.has(f)) unparsed.push({ file: f, reason: "has no go.mod above it, so its imports cannot be resolved" });
+    leftOut = strays.filter((f) => !reached.has(f));
+  }
   // A config file that cannot be read could change what any code below it imports.
   unparsed.push(...resolver.problems(files, manifests));
   const aliases = resolver.rootAliases();
   const notes = resolver.noted();
+  if (leftOut.length)
+    notes.push(`${leftOut.length} Go file(s) have no go.mod above them and are in no module, so their imports are not checked, such as ${leftOut[0]}`);
   return { root: rootLabel, files, lines, edges, opaque, unparsed, unresolved, ...(Object.keys(aliases).length ? { aliases } : {}), ...(notes.length ? { notes } : {}) };
 }

@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnv } from "@/lib/env";
-import { createSessionToken, SESSION_COOKIE, sessionMaxAge } from "@/lib/session";
+import { linkGithub } from "@/lib/accounts";
+import { currentUser } from "@/lib/auth";
+import { homeFor, signedIn, INVITE_COOKIE } from "@/lib/start-session";
 import { gh, ok } from "@/lib/github";
 import { syncAccess } from "@/lib/sign-in";
-import { upsertUser, type UserRow } from "@/lib/store";
+import { getUser, upsertUser, type UserRow } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,7 @@ export async function GET(req: NextRequest) {
   const state = req.nextUrl.searchParams.get("state");
   const expected = req.cookies.get("voxium_oauth_state")?.value;
   if (!code || !state || !expected || state !== expected) {
-    return NextResponse.redirect(`${env.APP_URL}/?error=bad_state`);
+    return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("Signing in with GitHub did not finish. Try again.")}`);
   }
 
   const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
@@ -33,27 +35,42 @@ export async function GET(req: NextRequest) {
     }),
   });
   const tokenJson = (await tokenRes.json()) as { access_token?: string };
-  if (!tokenJson.access_token) return NextResponse.redirect(`${env.APP_URL}/?error=oauth_failed`);
+  if (!tokenJson.access_token) return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("GitHub did not confirm who you are. Try again.")}`);
   const userToken = tokenJson.access_token;
 
-  let user: UserRow;
+  // Signed in already: GitHub is linked to this account (or its access refreshed), never swapped for another account.
+  const me = await currentUser();
+  const toSettings = (error: string) => {
+    const to = new URL("/settings", env.APP_URL);
+    to.searchParams.set("error", error);
+    return NextResponse.redirect(to, 303);
+  };
+  let ghUser: GhUser;
   try {
-    const ghUser = await ok<GhUser>(await gh(userToken, "/user"), "read user");
+    ghUser = await ok<GhUser>(await gh(userToken, "/user"), "read user");
+  } catch (err) {
+    console.error("sign in failed", err);
+    return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("GitHub could not be reached. Try again.")}`);
+  }
+  let user: UserRow;
+  if (me) {
+    const linked = await linkGithub(env.DB, me.id, ghUser);
+    if (linked === "swap") return toSettings(`This account is linked to another GitHub account, not ${ghUser.login}. Sign out of GitHub and sign in as that one.`);
+    if (linked === "taken") return toSettings(`The GitHub account ${ghUser.login} signs in to another Voxium account.`);
+    user = (await getUser(env.DB, me.id))!;
+  } else {
     user = await upsertUser(env.DB, { github_id: ghUser.id, login: ghUser.login, name: ghUser.name, avatar_url: ghUser.avatar_url });
+  }
+  // A suspended account gets no session and no sync of its access.
+  if (user.suspended_at) return signedIn(env, user, "/signin");
+  try {
     await syncAccess(env, user, userToken);
   } catch (err) {
     console.error("sign in failed", err);
-    return NextResponse.redirect(`${env.APP_URL}/?error=github_unavailable`);
+    return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("GitHub could not be reached. Try again.")}`);
   }
 
-  const res = NextResponse.redirect(`${env.APP_URL}/dashboard`);
-  res.cookies.set(SESSION_COOKIE, await createSessionToken(env.SESSION_SECRET, { uid: user.id, login: user.login }), {
-    httpOnly: true,
-    secure: env.APP_URL.startsWith("https://"),
-    sameSite: "lax",
-    path: "/",
-    maxAge: sessionMaxAge,
-  });
+  const res = await signedIn(env, user, await homeFor(env.DB, user.id, req.cookies.get(INVITE_COOKIE)?.value));
   res.cookies.delete("voxium_oauth_state");
   return res;
 }

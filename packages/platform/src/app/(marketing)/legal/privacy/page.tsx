@@ -3,9 +3,10 @@ import { TableWrap } from "@/components/ui";
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Privacy Policy · Voxium" };
+export const metadata = pageMeta({ title: "Privacy Policy", description: "What personal data Voxium collects, why, who it is shared with and how long it is kept.", path: "/legal/privacy", image: "default" });
 
 const SECTIONS: Array<[string, string]> = [
   ["controller", "Who is responsible"],
@@ -20,12 +21,14 @@ const SECTIONS: Array<[string, string]> = [
 ];
 
 const DATA: Array<[string, string, string]> = [
-  ["Your GitHub account", "Id, login, name and avatar URL", "From GitHub when you sign in"],
+  ["Your account", "Email address, name, a hash of your password if you set one, and the ids of the GitHub, GitLab or Google accounts you sign in with", "From you, and from those providers when you sign in with them"],
+  ["Your GitHub account", "Id, login, name and avatar URL", "From GitHub when you connect it"],
   ["Your access", "The organizations you belong to, your role in them, and the repositories you can open with your level of access", "From GitHub at every sign in, and checked again when you open a repository or approve a change"],
   ["Organizations and repositories", "Account names, repository names, default branches and the GitHub App installation", "From GitHub when the app is installed"],
   ["Analysis results", "Module names, globs, rule ids, counts, and violations with their file paths, lines and messages, and snapshots of a branch by module and rule", "Worked out by Voxium from your repositories"],
   ["What you write", "Proposals, the reasons for approvals and rejections, organization rule sets and their notes, setup drafts", "From you, in the service or in proposal files in your pull requests"],
   ["Decisions and the audit log", "Who changed, approved or merged what, and when", "Recorded as you use the service"],
+  ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
 ];
 
 export default function Privacy() {
@@ -79,6 +82,16 @@ export default function Privacy() {
       <ul>
         <li>GitHub, which Voxium reads from and writes pull requests, statuses and comments to, as you ask.</li>
         <li>Cloudflare, which hosts the service and its database.</li>
+        <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, and the weekly email if you ask for it.</li>
+        <li>GitLab and Google, when you sign in with them: they tell Voxium your id there, name and email address.</li>
+        <li>
+          GitLab, or the GitLab instance an organization names, when it connects a project: Voxium reads from it and writes commit statuses and
+          comments to it.
+        </li>
+        <li>
+          Slack, when an organization's Owner connects a channel: it receives notifications that name repositories, rules, files and the people who
+          proposed changes, never code.
+        </li>
         <li>
           Anthropic, only for repositories where an Owner or Team Leader turned on the advisory review: it receives each pull request's diff, at most
           60,000 characters, and the repository's advisory rules, to review them with its Claude models. <Fill value="[Anthropic's data retention terms for API use]" />
@@ -89,7 +102,9 @@ export default function Privacy() {
         </li>
       </ul>
       <p>
-        Within an organization, what you do in Voxium is visible to the people who can see it there: for example, your proposals to those who can open
+        The operators of this Voxium can see accounts (address, name, ways to sign in, organizations and roles) to run the service, for example to
+        help someone who cannot sign in or to suspend an account that is misused; what they do is logged. Within an organization, what you do in
+        Voxium is visible to the people who can see it there: for example, your proposals to those who can open
         the repository, and the audit log to the organization's Owners. <Fill value="[International transfers, if any]" />
       </p>
 

@@ -2,24 +2,33 @@ import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { getOrg, getRole, latestOrgRuleSet, listReposForUser } from "@/lib/store";
-import { OrgTabs, PageHeader } from "@/components/ui";
+import { getNotifications } from "@/lib/notify";
+import { openMemberOrg } from "@/lib/open-org";
+import { listGitlabProjects } from "@/lib/gitlab-store";
+import { ErrorNotice, Notice, OrgTabs, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ error?: string; sent?: string }>;
 }
 
 const ROLE: Record<string, string> = { owner: "Owner", team_leader: "Team Leader", member: "Member" };
+const ROLE_HINT: Record<string, string> = {
+  owner: "You manage people and settings, and can approve rule changes.",
+  team_leader: "You approve changes to the rules.",
+  member: "You can request changes to the rules.",
+};
 
 /**
  * An organization's settings: its GitHub account and the Voxium app installation, the role GitHub gives you, and where
  * each thing an Owner or Team Leader manages is. Nothing here changes anything, so it reads the role on record; the
  * pages it links to ask GitHub again.
  */
-export default async function OrgSettingsPage({ params }: Props) {
+export default async function OrgSettingsPage({ params, searchParams }: Props) {
   const user = await currentUser();
-  if (!user) redirect("/api/auth/login");
+  if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
   const role = org && (await getRole(env.DB, user.id, org.id));
@@ -27,80 +36,200 @@ export default async function OrgSettingsPage({ params }: Props) {
   const repos = await listReposForUser(env.DB, user.id, org.id);
   const orgSet = await latestOrgRuleSet(env.DB, org.id);
   const isOrg = org.account_type === "Organization";
+  const workspace = org.account_type === "Workspace";
   const installation = isOrg
     ? `https://github.com/organizations/${encodeURIComponent(org.account_login)}/settings/installations/${org.installation_id}`
     : `https://github.com/settings/installations/${org.installation_id}`;
   const owner = role === "owner";
+  const notify = await getNotifications(env.DB, org.id);
+  // The organization's GitLab projects are listed only for someone GitHub confirms right now is one of its people.
+  const gitlab = (await openMemberOrg(org.id)) ? await listGitlabProjects(env.DB, org.id) : [];
+  const { error, sent } = (await searchParams) ?? {};
   const manager = owner || role === "team_leader";
 
   return (
     <>
-      <PageHeader crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]} title="Settings" />
+      <PageHeader
+        crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]}
+        title="Settings"
+        lead="Your account details, Slack messages and GitLab projects for this organization."
+      />
       <OrgTabs id={org.id} current="settings" role={role} />
+      <ErrorNotice error={error} />
+      {sent && <Notice tone="info">The test message was sent to Slack.</Notice>}
 
       <section className="card settings-card" id="account">
         <h3>Account</h3>
         <dl className="kv">
-          <dt>GitHub account</dt>
+          <dt>{workspace ? "Workspace" : "GitHub account"}</dt>
           <dd>
-            <a href={`https://github.com/${encodeURIComponent(org.account_login)}`}>{org.account_login}</a> ({isOrg ? "organization" : "personal account"})
+            {workspace ? (
+              org.account_login
+            ) : (
+              <>
+                <a href={`https://github.com/${encodeURIComponent(org.account_login)}`}>{org.account_login}</a> ({isOrg ? "organization" : "personal account"})
+              </>
+            )}
           </dd>
           <dt>Repositories</dt>
           <dd>
             {repos.length} you can open, {repos.filter((r) => r.status === "active").length} of them set up
           </dd>
           <dt>Organization rules</dt>
-          <dd>{orgSet ? <>version {orgSet.version}</> : "none yet"}</dd>
+          <dd>{orgSet ? <>Version {orgSet.version}</> : "None yet"}</dd>
           <dt>Your role</dt>
-          <dd>{ROLE[role] ?? role}</dd>
+          <dd>
+            {ROLE[role] ?? role} <span className="muted small">{ROLE_HINT[role] ?? ""}</span>
+          </dd>
         </dl>
       </section>
 
+      {!workspace && (
       <section className="card settings-card" id="installation">
-        <h3>The Voxium GitHub App</h3>
+        <h3>The Voxium GitHub app</h3>
         <p className="muted small">
-          Which repositories Voxium can see, and its permissions, are set on GitHub by {isOrg ? "an admin of the organization" : "the account holder"}.
-          After a change, use <strong>Refresh access</strong> on the dashboard to see it here.
+          This decides which repositories Voxium can see. Only {isOrg ? "an admin of the organization" : "the account holder"} can change it on GitHub.
         </p>
         <div className="form-actions">
           <a className="btn secondary" href={installation}>
-            Manage the installation on GitHub
+            Choose repositories on GitHub
           </a>
           <a className="btn secondary" href="/api/auth/login">
-            Refresh access
+            Refresh from GitHub
           </a>
         </div>
+        <p className="muted small">After a change on GitHub, click Refresh from GitHub to see it here.</p>
         <p className="muted small">
-          Uninstalling the app removes {org.account_login} and its repositories from Voxium. The rules stay in each repository, so the CLI and CI keep
-          enforcing them.
+          Uninstalling the app removes {org.account_login} and its repositories from Voxium. The rules stay in each repository, so your own build checks
+          can keep using them.
         </p>
+      </section>
+      )}
+
+      <section className="card settings-card" id="notifications">
+        <div className="row">
+          <h3>Slack notifications</h3>
+          <span className={`badge ${notify.slack ? "ok" : ""}`}>{notify.slack ? `on ${notify.hint ?? ""}` : "off"}</span>
+        </div>
+        <p className="muted small">
+          Voxium posts to a Slack channel when something needs attention. Messages name repositories, rules and files, never your code.
+        </p>
+        {owner ? (
+          <>
+            <form method="post" action={`/api/orgs/${org.id}/notifications`}>
+              <input type="hidden" name="action" value="save" />
+              <label>
+                Slack webhook address {notify.slack && <span className="muted small">(leave empty to keep the current one)</span>}
+                <input type="url" name="slack" placeholder="https://hooks.slack.com/services/…" autoComplete="off" spellCheck={false} />
+              </label>
+              <fieldset className="checks">
+                <legend>What to post about</legend>
+                <label className="check">
+                  <input type="checkbox" name="proposal" defaultChecked={notify.events.proposal} /> New change requests waiting for approval
+                </label>
+                <label className="check">
+                  <input type="checkbox" name="violation" defaultChecked={notify.events.violation} /> New rule breaks on the main branch
+                </label>
+                <label className="check">
+                  <input type="checkbox" name="expiring" defaultChecked={notify.events.expiring} /> Exceptions ending within 7 days
+                </label>
+              </fieldset>
+              <p className="muted small">Each alert is sent once, in the morning.</p>
+              <div className="form-actions">
+                <button type="submit">Save Slack settings</button>
+              </div>
+            </form>
+            {notify.slack && (
+              <div className="form-actions">
+                <form method="post" action={`/api/orgs/${org.id}/notifications`}>
+                  <input type="hidden" name="action" value="test" />
+                  <button type="submit" className="secondary">Send a test message</button>
+                </form>
+                <form method="post" action={`/api/orgs/${org.id}/notifications`}>
+                  <input type="hidden" name="action" value="remove" />
+                  <button type="submit" className="danger">Stop posting to Slack</button>
+                </form>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="muted small">Only an Owner can set this up.</p>
+        )}
+      </section>
+
+      <section className="card settings-card" id="gitlab">
+        <h3>GitLab projects</h3>
+        <p className="muted small">
+          Connect projects on GitLab.com or your own GitLab. Voxium checks each merge request and comments on it. <a href="/docs/gitlab">How it works</a>
+        </p>
+        {gitlab.length > 0 && (
+          <ul className="settings-links">
+            {gitlab.map((p) => (
+              <li key={p.id}>
+                <a href={`/gitlab/${p.id}`}>{p.path}</a> <span className="muted small">{new URL(p.host).host}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {manager ? (
+          <form method="post" action={`/api/orgs/${org.id}/gitlab`}>
+            <input type="hidden" name="action" value="connect" />
+            <label>
+              GitLab address
+              <input type="url" name="host" defaultValue="https://gitlab.com" required />
+            </label>
+            <label>
+              Project path
+              <input type="text" name="project" placeholder="group/project" required maxLength={500} />
+            </label>
+            <label>
+              Project access token <span className="muted small">(needs the Maintainer role)</span>
+              <input type="password" name="token" required autoComplete="off" maxLength={200} />
+            </label>
+            <p className="muted small">
+              The token is stored encrypted. Voxium only uses it to read merge requests, post results and manage its own webhook.
+            </p>
+            <details>
+              <summary className="muted small">Technical details</summary>
+              <p className="muted small">
+                The token needs the Maintainer role and the <code>api</code> scope. The rules must be in <code>voxium/architecture.json</code> on the
+                main branch: run <code>voxium init</code> there first. Each merge request gets the <code>voxium/rules</code> status, and the main branch
+                is checked after each push.
+              </p>
+            </details>
+            <div className="form-actions">
+              <button type="submit">Connect this GitLab project</button>
+            </div>
+          </form>
+        ) : (
+          <p className="muted small">Only an Owner or Team Leader can connect projects.</p>
+        )}
       </section>
 
       <section className="card settings-card" id="roles">
         <h3>Roles</h3>
         <p className="muted small">
-          GitHub decides who is an Owner: {isOrg ? "the admins of the organization" : "the holder of the account"}. Owners choose Team Leaders, who
-          approve changes to the rules. Roles are read from GitHub again at every sign in, and anything that matters, such as approving, asks GitHub at
-          that moment. <a href="/docs/organizations#roles">More about roles</a>
+          {workspace ? "Owners choose everyone's role in this workspace." : <>GitHub decides who is an Owner: {isOrg ? "the admins of the organization" : "the holder of the account"}. Owners choose Team Leaders.</>}{" "}
+          <a href="/docs/organizations#roles">More about roles</a>
         </p>
         <ul className="settings-links">
           {owner && (
             <li>
-              <a href={`/orgs/${org.id}`}>People</a>: choose Team Leaders.
+              <a href={`/orgs/${org.id}`}>People</a>: see who has which role.
             </li>
           )}
           {manager && (
             <li>
-              <a href={`/orgs/${org.id}/rules`}>Organization rules</a>: one rule set for every repository.
+              <a href={`/orgs/${org.id}/rules`}>Organization rules</a>: rules every repository follows.
             </li>
           )}
           {owner && (
             <li>
-              <a href={`/orgs/${org.id}/audit`}>Audit log</a>: who did what, with CSV and JSON export.
+              <a href={`/orgs/${org.id}/audit`}>Activity log</a>: who did what, and when.
             </li>
           )}
           <li>
-            <a href={`/orgs/${org.id}/overview`}>Overview</a>: the debt and exceptions of each repository you can open.
+            <a href={`/orgs/${org.id}/overview`}>Overview</a>: how each repository you can open is doing.
           </li>
         </ul>
       </section>

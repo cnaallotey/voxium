@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { notFound } from "next/navigation";
 import { DocsShell } from "@/components/docs-shell";
 import { GUIDES, guideBySlug } from "@/components/docs";
@@ -7,7 +8,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const guide = guideBySlug((await params).slug);
-  return guide ? { title: `${guide.title} · Voxium docs`, description: guide.summary } : { title: "Docs · Voxium" };
+  return guide
+    ? pageMeta({ title: `${guide.title} · Docs`, description: guide.summary, path: `/docs/${guide.slug}`, image: "docs", type: "article" })
+    : pageMeta({ title: "Docs", description: "Voxium docs.", path: "/docs", image: "docs", index: false });
 }
 
 export default async function GuidePage({ params }: { params: Promise<{ slug: string }> }) {

@@ -3,10 +3,13 @@ import {
   AGENT_FILES,
   blocksToCompare,
   changedBlocks,
+  contractsOf,
   describeRuleChanges,
   expectedBlock,
+  findContractChanges,
   findProtectedChanges,
   isBlockLabel,
+  isContractLabel,
   isConfigPath,
   MAX_PROPOSAL_BYTES,
   PROTECTED_FILES,
@@ -24,6 +27,7 @@ import { selfApprovalProblem } from "./self-approval";
 import {
   fetchTarball,
   getBranchSha,
+  getContractAtRef,
   getFileAtRef,
   getInstallationToken,
   getMergeBase,
@@ -140,6 +144,31 @@ export interface Rules {
   head: ProtectedContents;
   /** The commit where the PR branched off. */
   mergeBaseSha: string;
+  /** The contracts the base rules list, at the base, the merge base and the head, keyed by path. */
+  contracts?: ContractVersions;
+}
+
+export interface ContractVersions {
+  base: ProtectedContents;
+  mergeBase: ProtectedContents;
+  head: ProtectedContents;
+}
+
+/**
+ * The contracts the base rules list, read where the PR branched off and at its head, and at the base only when those
+ * differ: the base is only needed to see that a change is already there.
+ */
+async function readContracts(token: string, fullName: string, baseArch: string | null | undefined, baseSha: string, mergeBaseSha: string, headSha: string): Promise<ContractVersions> {
+  const out: ContractVersions = { base: {}, mergeBase: {}, head: {} };
+  await Promise.all(
+    contractsOf(baseArch).map(async ({ path }) => {
+      const [m, h] = await Promise.all([getContractAtRef(token, fullName, path, mergeBaseSha), getContractAtRef(token, fullName, path, headSha)]);
+      out.mergeBase[path] = m;
+      out.head[path] = h;
+      out.base[path] = h === m ? m : baseSha === mergeBaseSha ? m : await getContractAtRef(token, fullName, path, baseSha);
+    }),
+  );
+  return out;
 }
 
 /** The protected files a PR is about, or null when its base branch is not set up. */
@@ -149,11 +178,21 @@ export async function readRules(token: string, ev: Pick<PrEvent, "fullName" | "b
   const base = await readProtected(token, ev.fullName, baseSha);
   if (!base[ARCH_FILE_PATH]) return null;
   const mergeBaseSha = await getMergeBase(token, ev.fullName, baseSha, ev.headSha);
-  const [mergeBase, head] = await Promise.all([
+  const [mergeBase, head, contracts] = await Promise.all([
     readProtected(token, ev.fullName, mergeBaseSha),
     readProtected(token, ev.fullName, ev.headSha),
+    readContracts(token, ev.fullName, base[ARCH_FILE_PATH], baseSha, mergeBaseSha, ev.headSha),
   ]);
-  return { base, mergeBase, head, mergeBaseSha };
+  return { base, mergeBase, head, mergeBaseSha, contracts };
+}
+
+/**
+ * The protected files with the contracts beside them, as describeRuleChanges reads them: a contract as it was where the
+ * PR branched off and as the PR leaves it, which is the change its author made.
+ */
+export function contractsInView(rules: Rules): [ProtectedContents, ProtectedContents] {
+  const c = rules.contracts;
+  return c ? [{ ...c.mergeBase, ...rules.base }, { ...c.head, ...rules.head }] : [rules.base, rules.head];
 }
 
 /** What a check already has of the head and the merge base, so that agent files are only fetched when it lacks them. */
@@ -171,8 +210,10 @@ export interface KnownTrees {
  * read for files that differ from it. Throws when a file cannot be read, so that a check errors rather than passes.
  */
 export async function findRuleChanges(token: string, fullName: string, rules: Rules, headSha: string, known?: KnownTrees): Promise<string[]> {
-  const files = findProtectedChanges(rules.base, rules.mergeBase, rules.head);
-  const block = expectedBlock(rules.base, rules.head, files);
+  const c = rules.contracts;
+  const contracts = c ? findContractChanges(contractsOf(rules.base[ARCH_FILE_PATH]), c.base, c.mergeBase, c.head) : [];
+  const files = [...findProtectedChanges(rules.base, rules.mergeBase, rules.head), ...contracts];
+  const block = expectedBlock(rules.base, rules.head, files.filter((p) => !isContractLabel(p)));
   if (block === null) return files;
   const headAgents: ProtectedContents = {};
   for (const p of AGENT_FILES) {
@@ -296,10 +337,10 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     const changes = await findRuleChanges(token, ev.fullName, rules, ev.headSha, { headFiles, tree, baseTree });
     const approval = changes.length ? await findApprover(env, token, ev, known, rules.head) : null;
     const approvedBy = approval && (approval.kind === "self_approved" ? `${approval.login} (own pull request)` : approval.login);
-    ruleChanges = describeRuleChanges(rules.base, rules.head, changes);
+    ruleChanges = describeRuleChanges(...contractsInView(rules), changes);
     // What names stood for where the PR branched off still counts, so that it cannot remove a mapping to hide an import.
     const mergeBaseConfig = tree && (await readEarlierConfig(token, ev.fullName, rules.mergeBaseSha, baseTree, tree, headFiles));
-    const blockChanges = changes.filter(isBlockLabel);
+    const blockChanges = changes.filter((p) => isBlockLabel(p) || isContractLabel(p));
     const input = { headFiles, treePaths: tree && [...tree.keys()], base: rules.base, mergeBase: rules.mergeBase, head: rules.head, approvedBy, mergeBaseConfig, blockChanges };
     outcome = checkPullRequest(input);
     // With every path of that commit, so that its graph is built the way the head's is.

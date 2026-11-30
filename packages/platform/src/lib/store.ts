@@ -9,6 +9,12 @@ export interface UserRow {
   login: string;
   name: string | null;
   avatar_url: string | null;
+  /** The account's address, lower case, and whether it was verified. Missing before migration 0017. */
+  email?: string | null;
+  email_verified?: number;
+  session_version?: number;
+  /** When an admin suspended the account: it can then neither sign in nor use a session. */
+  suspended_at?: string | null;
 }
 export interface OrgRow {
   id: number;
@@ -142,16 +148,16 @@ export async function listMemberships(db: D1Database, userId: number): Promise<M
   return res.results;
 }
 
-/** Take away all access in an org while keeping the role on record. */
-export async function suspendMembership(db: D1Database, userId: number, orgId: number, state: "gone" | "error"): Promise<void> {
+/** Take away all access in an org, keeping the role on record unless demote (GitHub says they left): then it is member. */
+export async function suspendMembership(db: D1Database, userId: number, orgId: number, state: "gone" | "error", demote = false): Promise<void> {
   await db.batch([
     accessDelete(db, userId, orgId),
     db
       .prepare(
         `INSERT INTO memberships (user_id, org_id, role, state) VALUES (?, ?, 'member', ?)
-         ON CONFLICT(user_id, org_id) DO UPDATE SET state = excluded.state`,
+         ON CONFLICT(user_id, org_id) DO UPDATE SET state = excluded.state, role = CASE WHEN ? = 1 THEN 'member' ELSE memberships.role END`,
       )
-      .bind(userId, orgId, state),
+      .bind(userId, orgId, state, demote ? 1 : 0),
   ]);
 }
 
@@ -202,12 +208,16 @@ export async function upsertRepos(
   repos: Array<{ id: number; full_name: string; default_branch: string; private: boolean }>,
 ): Promise<void> {
   if (!repos.length) return;
+  // A repo that moved to another installation loses its tokens: they were made by people of the one before.
+  const revoke = db.prepare(
+    "UPDATE api_tokens SET revoked_at = datetime('now') WHERE revoked_at IS NULL AND repo_id IN (SELECT id FROM repos WHERE github_repo_id = ? AND org_id != ?)",
+  );
   const stmt = db.prepare(
     `INSERT INTO repos (org_id, github_repo_id, full_name, default_branch, is_private) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(github_repo_id) DO UPDATE SET full_name = excluded.full_name, default_branch = excluded.default_branch, is_private = excluded.is_private, org_id = excluded.org_id`,
   );
   for (let i = 0; i < repos.length; i += 50) {
-    await db.batch(repos.slice(i, i + 50).map((r) => stmt.bind(orgId, r.id, r.full_name, r.default_branch, r.private ? 1 : 0)));
+    await db.batch(repos.slice(i, i + 50).flatMap((r) => [revoke.bind(r.id, orgId), stmt.bind(orgId, r.id, r.full_name, r.default_branch, r.private ? 1 : 0)]));
   }
 }
 
@@ -241,10 +251,13 @@ export async function getRepoByGithubId(db: D1Database, githubRepoId: number): P
   return db.prepare("SELECT * FROM repos WHERE github_repo_id = ?").bind(githubRepoId).first<RepoRow>();
 }
 
-/** Role on record. Callers must confirm it with GitHub, so a lapsed sign in does not matter here. */
+/**
+ * Role on record, of an active membership only: someone out of sight of the organization or cut off by an error has none.
+ * Callers must confirm it with GitHub, so a lapsed sign in does not matter here.
+ */
 export async function getRoleByGithubUser(db: D1Database, githubUserId: number, orgId: number): Promise<Role | null> {
   const r = await db
-    .prepare("SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.github_id = ? AND m.org_id = ?")
+    .prepare("SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.github_id = ? AND m.org_id = ? AND m.state = 'active'")
     .bind(githubUserId, orgId)
     .first<{ role: Role }>();
   return r?.role ?? null;

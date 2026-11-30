@@ -96,7 +96,10 @@ function github(w: World) {
     if (p.includes("/compare/")) return json({ merge_base_commit: { sha: w.mergeBase } });
     if ((m = p.match(/\/contents\/(.+)\?ref=(.+)$/))) {
       const text = w.commits[m[2]]?.[m[1]];
-      return text === undefined ? json({}, 404) : new Response(text);
+      if (text === undefined) return json({}, 404);
+      // Raw when asked for, as getFileAtRef does, and otherwise as GitHub describes a file, as getContractAtRef reads it.
+      if (String((init.headers as Record<string, string> | undefined)?.Accept ?? "").includes("raw")) return new Response(text);
+      return json({ type: "file", sha: blobSha(text), encoding: "base64", content: Buffer.from(text).toString("base64") });
     }
     if ((m = p.match(/\/git\/trees\/(\w+)/))) {
       return json({ truncated: (w.truncated ?? false) || w.truncatedAt === m[1], tree: Object.entries(w.commits[m[1]]).map(([path, c]) => ({ path, type: "blob", sha: blobSha(c) })) });
@@ -471,6 +474,55 @@ describe("pull request check", () => {
     });
     await runPullRequestCheck(ev);
     expect(last()).toMatchObject({ state: "failure" });
+  });
+
+  describe("contracts", () => {
+    const op = (path: string) => ({ [path]: { get: { responses: { "200": { description: "ok", content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } } } } } });
+    const spec = (...paths: string[]) => JSON.stringify({ openapi: "3.0.3", info: { title: "t", version: "1" }, paths: Object.assign({}, ...paths.map(op)) });
+    const API = "api/openapi.json";
+    const withContract: Files = { ...rules, [ARCH]: JSON.stringify({ ...JSON.parse(rules[ARCH]), contracts: [{ path: API, consumers: ["the web app"] }] }) };
+    const world = (headSpec: string | null, headRules = withContract): World => {
+      const head: Files = { ...code, ...headRules };
+      if (headSpec !== null) head[API] = headSpec;
+      return { branches: { main: "m" }, commits: { m: { ...code, ...withContract, [API]: spec("/users", "/teams") }, head }, mergeBase: "m" };
+    };
+
+    it("passes a change that only adds to a contract", async () => {
+      github(world(spec("/users", "/teams", "/projects")));
+      await runPullRequestCheck(ev);
+      expect(last()).toMatchObject({ state: "success" });
+    });
+
+    it("fails a breaking change until an approver approves this commit", async () => {
+      for (const headSpec of [spec("/users"), null, "{ not json"]) {
+        const w = world(headSpec);
+        github(w);
+        await runPullRequestCheck(ev);
+        expect(last()).toMatchObject({ state: "failure" });
+        expect(last()!.description).toMatch(/openapi\.json \(breaking contract change\) changed: needs Team Leader approval/);
+
+        roles[200] = "team_leader";
+        github({ ...w, writers: ["lead"], reviews: [{ user: { id: 200, login: "lead", type: "User" }, state: "APPROVED", commit_id: "head" }] });
+        await runPullRequestCheck(ev);
+        expect(last()).toMatchObject({ state: "success" });
+        expect(last()!.description).toMatch(/approved by lead/);
+        delete roles[200];
+      }
+    });
+
+    it("judges by the contracts of the base branch, so dropping one does not help", async () => {
+      github(world(spec("/users"), rules));
+      await runPullRequestCheck(ev);
+      expect(last()).toMatchObject({ state: "failure" });
+      expect(last()!.description).toMatch(/breaking contract change/);
+    });
+
+    it("does not count a breaking change that the base branch already has", async () => {
+      const w = world(spec("/users"));
+      github({ ...w, branches: { main: "m2" }, commits: { ...w.commits, m2: { ...w.commits.m, [API]: spec("/users") } } });
+      await runPullRequestCheck(ev);
+      expect(last()).toMatchObject({ state: "success" });
+    });
   });
 
   it("ignores approvals when the repo belongs to another installation", async () => {

@@ -1,0 +1,72 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { CRON_HEADER, cronToken } from "@/lib/cron";
+import { safeEqual } from "@/lib/crypto";
+import { buildDigests, claimNotices, isDigestKey, metered, pruneNotices, sendReminders, type DigestEmail } from "@/lib/digest";
+import { getEnv } from "@/lib/env";
+import { pruneGitlabApprovals } from "@/lib/gitlab-store";
+import { sendMail } from "@/lib/mail";
+
+export const dynamic = "force-dynamic";
+
+const MAX_BODY = 64 * 1024;
+
+/**
+ * The hourly run, called by the scheduled handler of worker.ts: once a day an organization's Slack reminders of what
+ * runs out, the weekly digests still due (from Monday, UTC, until each is sent), and pruning of old notices and GitLab
+ * approvals. Each run spends a bounded number of D1 queries and GitHub requests; what it does not reach waits for the
+ * next run, unclaimed. A call without the signature is refused as if there were nothing here.
+ *
+ * With Resend, the digests are sent from here and each is claimed once Resend took it. Otherwise they come back to the
+ * scheduled handler, which sends them through its email binding and then calls again with the keys of those it sent,
+ * as { sent: [...] }, so that only those are claimed. Anything not claimed is built again on a later run.
+ */
+export async function POST(req: NextRequest) {
+  const env = getEnv();
+  const given = req.headers.get(CRON_HEADER) ?? "";
+  if (!env.SESSION_SECRET || !safeEqual(given, await cronToken(env.SESSION_SECRET))) return new NextResponse(null, { status: 404 });
+  const json = (body: object) => NextResponse.json(body, { headers: { "cache-control": "no-store" } });
+  const meter = metered(env.DB);
+
+  // The scheduled handler reporting which digests its email binding sent.
+  const text = await req.text().catch(() => "");
+  if (text) {
+    if (text.length > MAX_BODY) return new NextResponse(null, { status: 413 });
+    let sent: unknown;
+    try {
+      sent = (JSON.parse(text) as { sent?: unknown }).sent;
+    } catch {
+      return new NextResponse(null, { status: 400 });
+    }
+    const keys = Array.isArray(sent) ? sent.filter((k): k is string => typeof k === "string" && isDigestKey(k)).slice(0, 500) : [];
+    await claimNotices(meter.db, keys);
+    return json({ claimed: keys.length });
+  }
+
+  const now = new Date();
+  try {
+    await pruneNotices(meter.db);
+    await pruneGitlabApprovals(meter.db);
+  } catch (err) {
+    console.error("pruning failed", (err as Error).message);
+  }
+  const reminders = await sendReminders(env, now, meter).catch((err) => {
+    console.error("reminders failed", (err as Error).message);
+    return 0;
+  });
+  const emails: DigestEmail[] = await buildDigests(env, now, meter).catch((err) => {
+    console.error("digests failed", (err as Error).message);
+    return [];
+  });
+  if (env.RESEND_API_KEY && emails.length) {
+    const sent: string[] = [];
+    for (const e of emails) if (await sendMail(env, { to: e.to, subject: e.subject, text: e.text })) sent.push(e.key);
+    try {
+      await claimNotices(meter.db, sent);
+    } catch (err) {
+      // Sent but not claimed: sent again on a later run, which is better than not at all.
+      console.error("digests sent but not recorded", (err as Error).message);
+    }
+    return json({ reminders, emails: [], sent: sent.length, failed: emails.length - sent.length });
+  }
+  return json({ reminders, emails });
+}

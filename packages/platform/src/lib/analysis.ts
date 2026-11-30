@@ -10,6 +10,7 @@ import {
   findProtectedChanges,
   inferArchitecture,
   isConfigPath,
+  isGoModPath,
   isSourcePath,
   locateCycle,
   moduleConnections,
@@ -38,7 +39,7 @@ export const EXTRA_FILES = new Set<string>([...AGENT_FILES, ".mcp.json"]);
 
 /** Which files from a repo tarball we keep in memory: code, the config files that say what its imports stand for, and agent files. Everything else streams past. */
 export function wantFile(path: string): boolean {
-  return isSourcePath(path) || isConfigPath(path) || EXTRA_FILES.has(path);
+  return isSourcePath(path) || isConfigPath(path) || isGoModPath(path) || EXTRA_FILES.has(path);
 }
 
 export interface InferenceSummary {
@@ -77,9 +78,17 @@ export function unreadPaths(treePaths: string[], files: FileMap): string[] {
  * The graph with unread files as empty nodes, so imports of them are seen even though their contents are not. With every
  * path of the tree, an import of a file that is not source code but would run as code is seen as well.
  */
-export function graphWithUnread(files: FileMap, unread: string[], treePaths?: string[] | null, aliases?: Architecture["aliases"], configBefore?: FileMap, scans?: ScanCache): ProjectGraph {
+export function graphWithUnread(
+  files: FileMap,
+  unread: string[],
+  treePaths?: string[] | null,
+  rules?: Pick<Architecture, "aliases" | "modules">,
+  configBefore?: FileMap,
+  scans?: ScanCache,
+): ProjectGraph {
   const all = unread.length ? { ...files, ...Object.fromEntries(unread.map((p) => [p, ""])) } : files;
-  return buildGraphFromFiles(all, { ...(treePaths ? { paths: treePaths } : {}), aliases, configBefore, scans });
+  // The modules let a stray Go file that no module covers stay out of the check instead of making it fail.
+  return buildGraphFromFiles(all, { ...(treePaths ? { paths: treePaths } : {}), aliases: rules?.aliases, modules: rules?.modules, configBefore, scans });
 }
 
 /** How many source and config files a list of unread paths has, in words. */
@@ -142,7 +151,7 @@ const modulePaths = (arch: Architecture) => Object.fromEntries(Object.entries(ar
  */
 export function planSetup(arch: Architecture, summary: InferenceSummary, files: FileMap, treePaths?: string[], cliPackage?: string, owners?: string[]): SetupPlan {
   const unread = treePaths ? unreadPaths(treePaths, files) : [];
-  const graph = graphWithUnread(files, unread, treePaths, arch.aliases);
+  const graph = graphWithUnread(files, unread, treePaths, arch);
   const ignore = arch.ignore ?? [];
   const result = checkArchitecture(arch, graph);
   const baseline = result.violations.filter((v) => v.severity === "block").map((v) => v.id);
@@ -272,7 +281,10 @@ export interface PrCheckInput {
   mergeBaseConfig?: FileMap | null;
   /** Team Leader who approved the protected changes at this exact commit, if any. */
   approvedBy?: string | null;
-  /** Agent files whose Voxium block the PR altered, from findRuleChanges. They need approval like the protected files. */
+  /**
+   * Agent files whose Voxium block the PR altered, and contracts it changes in a breaking way, from findRuleChanges. They
+   * need approval like the protected files.
+   */
   blockChanges?: string[];
   today?: Date;
 }
@@ -351,8 +363,8 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
   const unread = input.treePaths ? unreadPaths(input.treePaths, input.headFiles) : [];
   // Aliases come from the rules, which come from the base branch unless the change to them is approved.
   const scans: ScanCache = new Map();
-  const graph = graphWithUnread(input.headFiles, unread, input.treePaths, arch.aliases, input.mergeBaseConfig ?? undefined, scans);
-  const baseGraph = input.mergeBaseFiles && earlierGraph(input.mergeBaseFiles, input.mergeBasePaths, arch.aliases, scans);
+  const graph = graphWithUnread(input.headFiles, unread, input.treePaths, arch, input.mergeBaseConfig ?? undefined, scans);
+  const baseGraph = input.mergeBaseFiles && earlierGraph(input.mergeBaseFiles, input.mergeBasePaths, arch, scans);
   const connections = baseGraph && moduleConnections(arch, baseGraph);
   const result = checkArchitecture(arch, graph, { baseline, connections, today: input.today });
   const bad = failing(result);
@@ -411,8 +423,8 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
 }
 
 /** The graph of the code where a pull request branched off, built like the head's: unread source files are empty nodes. */
-function earlierGraph(files: FileMap, paths: string[] | null | undefined, aliases: Architecture["aliases"], scans: ScanCache): ProjectGraph {
-  return graphWithUnread(files, paths ? unreadPaths(paths, files) : [], paths, aliases, undefined, scans);
+function earlierGraph(files: FileMap, paths: string[] | null | undefined, rules: Pick<Architecture, "aliases" | "modules">, scans: ScanCache): ProjectGraph {
+  return graphWithUnread(files, paths ? unreadPaths(paths, files) : [], paths, rules, undefined, scans);
 }
 
 /**
@@ -433,7 +445,7 @@ export function settleWarnings(outcome: PrCheckOutcome, mergeBaseFiles: FileMap 
   const { pendingWarnings: pending, ...rest } = outcome;
   if (!pending) return outcome;
   if (!mergeBaseFiles) return { ...rest, warnings: [], warningCount: 0, warningsUnknown: true };
-  const warnings = newWarnings(pending, earlierGraph(mergeBaseFiles, mergeBasePaths, pending.arch.aliases, pending.scans));
+  const warnings = newWarnings(pending, earlierGraph(mergeBaseFiles, mergeBasePaths, pending.arch, pending.scans));
   return { ...rest, warnings: warnings.slice(0, MAX_WARNINGS).map(listed), warningCount: warnings.length };
 }
 
@@ -480,7 +492,7 @@ export function snapshotOf(files: FileMap, treePaths: string[] | null, protected
   if (!arch) return null;
   const baseline = parseBaseline(protectedFiles[BASELINE_FILE_PATH]);
   const unread = treePaths ? unreadPaths(treePaths, files) : [];
-  const graph = graphWithUnread(files, unread, treePaths, arch.aliases);
+  const graph = graphWithUnread(files, unread, treePaths, arch);
   const result = checkArchitecture(arch, graph, { baseline: baseline ?? [], today });
   const unchecked = uncheckedPaths(graph, [...unread, ...graph.unparsed.map((u) => u.file)], arch.ignore);
   const snapshot = buildSnapshot(arch, graph, result, today);

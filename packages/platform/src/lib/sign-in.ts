@@ -3,6 +3,7 @@ import type { Env } from "./env";
 import { getInstallationToken, listUserInstallations, listUserRepos } from "./github";
 import {
   audit,
+  getOrg,
   getStoredRole,
   listMemberships,
   replaceRepoAccess,
@@ -18,7 +19,8 @@ import {
  * Throws when GitHub cannot say which installations they have, so nobody signs in on stale access.
  *
  * Losing sight of an installation (suspended, no SSO session, GitHub trouble) takes away access but keeps the
- * role on record. Only GitHub saying that the person is not in the organization takes an assigned role away.
+ * role on record. Only GitHub saying that the person is not in the organization takes an assigned role away: in an
+ * installation they see, or, for one they no longer see, asked with the installation's own token.
  */
 export async function syncAccess(env: Env, user: UserRow, userToken: string): Promise<void> {
   const installations = (await listUserInstallations(userToken)).filter((i) => String(i.app_id) === String(env.GITHUB_APP_ID));
@@ -51,8 +53,22 @@ export async function syncAccess(env: Env, user: UserRow, userToken: string): Pr
   }
 
   for (const m of await listMemberships(env.DB, user.id)) {
-    if (current.has(m.org_id) || m.state === "gone") continue;
-    await suspendMembership(env.DB, user.id, m.org_id, "gone");
-    await audit(env.DB, m.org_id, user.id, "access_removed", m.role);
+    if (current.has(m.org_id)) continue;
+    // A workspace's people are kept by Voxium, not by GitHub.
+    const org = await getOrg(env.DB, m.org_id);
+    if (!org || org.account_type === "Workspace") continue;
+    if (m.state === "gone" && m.role === "member") continue;
+    // Out of sight: ask GitHub with the app's own token whether they left the organization (then the role ends) or it is
+    // only hidden from their sign in, as without an SSO session (then it is kept for when it returns).
+    let left = false;
+    try {
+      const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, org.installation_id);
+      left = (await githubStanding(token, org, user)) === "outside";
+    } catch (err) {
+      console.error("membership check failed", org.installation_id, err);
+    }
+    await suspendMembership(env.DB, user.id, m.org_id, "gone", left);
+    if (m.state !== "gone") await audit(env.DB, m.org_id, user.id, "access_removed", m.role);
+    if (left && m.role !== "member") await audit(env.DB, m.org_id, user.id, "role_changed", `${m.role} to member`);
   }
 }

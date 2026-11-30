@@ -1,3 +1,4 @@
+import { contractPathOf, contractsOf, diffContract, isContractLabel } from "./contracts.js";
 import { ARCH_FILE_PATH, BASELINE_FILE_PATH, isBlockLabel, parseBaseline, type ProtectedContents } from "./protect.js";
 import { styleName } from "./conventions.js";
 import { compileGlob } from "./glob.js";
@@ -275,11 +276,18 @@ function describeArchitecture(before: Architecture, after: Architecture): string
   for (const g of newIg) if (!oldIg.includes(g)) out.push(`${KEY}Stops checking ${oneLine(g, 120)}`);
   for (const g of oldIg) if (!newIg.includes(g)) out.push(`Starts checking ${oneLine(g, 120)} again`);
   out.push(...describeAliases(before.aliases ?? {}, after.aliases ?? {}));
+  const oldC = new Map((before.contracts ?? []).map((c) => [c.path, c]));
+  const newC = new Map((after.contracts ?? []).map((c) => [c.path, c]));
+  for (const [p, c] of oldC) {
+    if (!newC.has(p)) out.push(`${KEY}Stops protecting the contract ${oneLine(p, 300)}, so changes that break what uses it pass`);
+    else if (!same(c, newC.get(p))) out.push(`Changes how the contract ${oneLine(p, 300)} is described`);
+  }
+  for (const p of newC.keys()) if (!oldC.has(p)) out.push(`Protects the contract ${oneLine(p, 300)}`);
   const [oldSet, newSet] = [before.meta?.orgRules, after.meta?.orgRules];
   if (!same(oldSet, newSet)) {
     out.push(newSet ? `Takes its organization rules from version ${newSet.version} of the rule set of ${oneLine(newSet.org, 100)}` : "No longer names an organization rule set");
   }
-  const handled = ["modules", "layers", "rules", "exceptions", "ignore", "aliases", "overrides", "meta"];
+  const handled = ["modules", "layers", "rules", "exceptions", "ignore", "aliases", "overrides", "contracts", "meta"];
   for (const c of fieldChanges(before, after, handled)) out.push(`Changes ${c}`);
   const meta = (x: Architecture) => {
     const { orgRules: _, ...rest } = x.meta ?? {};
@@ -379,6 +387,8 @@ export function describeRuleChanges(before: ProtectedContents, after: ProtectedC
       }
     } else if (p === BASELINE_FILE_PATH) {
       out.push(...describeBaseline(a, b));
+    } else if (isContractLabel(p)) {
+      out.push(...describeContract(contractPathOf(p), before, after));
     } else if (isBlockLabel(p)) {
       out.push(`${KEY}Changes or removes the Voxium block in ${p.slice(0, -" (Voxium block)".length)}, which tells coding agents the rules. Read it on GitHub`);
     } else {
@@ -386,6 +396,25 @@ export function describeRuleChanges(before: ProtectedContents, after: ProtectedC
     }
   }
   return shorten(out);
+}
+
+const MAX_CONTRACT_LINES = 8;
+
+/**
+ * A breaking change to a contract: who uses it, from the base rules, and what breaks, when the two versions of the file
+ * were passed in under its path.
+ */
+function describeContract(path: string, before: ProtectedContents, after: ProtectedContents): string[] {
+  const def = contractsOf(before[ARCH_FILE_PATH]).find((c) => c.path === path) ?? { path };
+  const users = (def.consumers ?? []).map((c) => oneLine(c)).filter(Boolean);
+  const who = users.length ? ` (used by ${users.slice(0, 5).join(", ")}${users.length > 5 ? ` and ${users.length - 5} more` : ""})` : "";
+  const out = [`${KEY}Makes a change to the contract ${oneLine(path)}${who} that can break what uses it. Approve it only when they are ready`];
+  if (path in before || path in after) {
+    const reasons = diffContract(def, before[path] ?? null, after[path] ?? null).breaking;
+    out.push(...reasons.slice(0, MAX_CONTRACT_LINES).map((r) => `${ITEM}${oneLine(path)}: ${r}`));
+    if (reasons.length > MAX_CONTRACT_LINES) out.push(`${ITEM}${oneLine(path)}: and ${reasons.length - MAX_CONTRACT_LINES} more. Read it on GitHub`);
+  }
+  return out;
 }
 
 /**

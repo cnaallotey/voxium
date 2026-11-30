@@ -1,3 +1,5 @@
+import { checkInWords } from "@/lib/check-words";
+import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
 import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
@@ -6,13 +8,22 @@ import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestSnapshots } from "@/lib/store";
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
-import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, StateBadge } from "@/components/ui";
+import { Empty, ErrorNotice, PageHeader, RepoTabs, Section, Stat } from "@/components/ui";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   connected: { label: "Not set up", cls: "" },
-  setup_pr_open: { label: "Setup PR open", cls: "warn" },
-  active: { label: "Active", cls: "ok" },
+  setup_pr_open: { label: "Setting up", cls: "warn" },
+  active: { label: "Protected", cls: "ok" },
 };
+
+/** A check's result in words, not only in colour. */
+const RESULT: Record<string, { label: string; cls: string }> = {
+  success: { label: "Passed", cls: "ok" },
+  failure: { label: "Failed", cls: "bad" },
+  error: { label: "Could not check", cls: "bad" },
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +33,7 @@ interface Props {
 }
 
 export default async function RepoPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   // Asks GitHub now. Results name files and rules, so they are only for people who can open the repo.
   const open = await openRepo((await params).id);
   if (!open) notFound();
@@ -43,174 +54,271 @@ export default async function RepoPage({ params, searchParams }: Props) {
   const status = STATUS[repo.status] ?? STATUS.connected;
   const active = repo.status === "active";
   const behind = !!orgSet && !!latest && (latest.orgVersion ?? 0) < orgSet.version;
-  const failing = checks.filter((c) => (JSON.parse(c.summary_json) as StoredOutcome).state !== "success").length;
+  // The checks come newest first, so the first one of each pull request is its latest.
+  const newest = new Map<number | null, StoredOutcome>();
+  for (const c of checks) if (!newest.has(c.pr_number)) newest.set(c.pr_number, JSON.parse(c.summary_json) as StoredOutcome);
+  const failing = [...newest.values()].filter((o) => o.state !== "success").length;
+  const setupPr = repo.setup_pr_url;
+
+  let headline: string;
+  let explain: string;
+  let next: ReactNode;
+  if (active) {
+    headline = failing ? `Protected, but ${plural(failing, "pull request is", "pull requests are")} failing` : "This repository is protected";
+    explain = failing
+      ? "A pull request fails when it breaks your architecture rules."
+      : "Voxium checks every pull request against your architecture rules. No recent pull request is failing.";
+    next = failing ? (
+      <>
+        Open a failing pull request below. It says what broke and how to fix it. <a href="#checks">See the failing pull requests</a>
+      </>
+    ) : (
+      "Nothing to do right now."
+    );
+  } else if (repo.status === "setup_pr_open") {
+    headline = "Almost set up";
+    explain = "Voxium opened a setup pull request. The checks start once it is merged.";
+    next = setupPr ? (
+      <>
+        Merge the setup pull request on GitHub.{" "}
+        <a className="btn" href={setupPr}>
+          Open the setup pull request
+        </a>
+      </>
+    ) : (
+      "Merge the setup pull request on GitHub."
+    );
+  } else {
+    headline = "Not protected yet";
+    explain = "Voxium is not set up here, so no pull request is checked.";
+    next = manager ? (
+      <>
+        Check Voxium&apos;s suggested rules, then open the setup pull request. Nothing changes in your repository until you do.
+      </>
+    ) : (
+      "An Owner or Team Leader with write access sets it up."
+    );
+  }
 
   return (
     <>
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [repo.full_name]]}
         title={repo.full_name}
-        meta={
-          <>
-            <span className={`badge ${status.cls}`}>{status.label}</span>
-            <span>default branch <code>{repo.default_branch}</code></span>
-            {latest && (latest.orgVersion !== null || orgSet) && (
-              <span>
-                Organization rules: {latest.orgVersion === null ? "not taken yet" : `version ${latest.orgVersion}`}
-                {behind && <> <span className="badge warn">behind organization rules v{orgSet!.version}</span></>}
-              </span>
-            )}
-          </>
-        }
+        meta={<span className={`badge ${status.cls}`}>{status.label}</span>}
+        lead="See if this repository is protected, what is failing and what to do next."
         actions={
           active ? (
-            <a className="btn secondary" href={`/repos/${repo.id}/proposals#edit`}>Edit architecture</a>
+            <a className="btn secondary" href={`/repos/${repo.id}/proposals?edit=1#edit`}>Request a change to the rules</a>
           ) : manager ? (
-            <a className="btn" href={`/repos/${repo.id}/setup`}>Review the setup</a>
+            <a className="btn" href={`/repos/${repo.id}/setup`}>Set up this repository</a>
           ) : null
         }
       />
       <RepoTabs id={repo.id} current="overview" active={active} manager={manager} />
       <ErrorNotice error={error} />
 
-      {!active && (
-        <Notice tone="info">
-          Voxium is not set up on this repository yet.{" "}
-          {manager ? "Review the inferred architecture, then open the setup pull request." : "An Owner or Team Leader with write access sets it up."}
-          {repo.setup_pr_url && (
-            <>
-              {" "}Setup pull request: <a href={repo.setup_pr_url}>{repo.setup_pr_url}</a>
-            </>
-          )}
-        </Notice>
-      )}
-      {active && repo.setup_pr_url && (
-        <p className="muted small">
-          Setup pull request: <a href={repo.setup_pr_url}>{repo.setup_pr_url}</a>
+      <section className={`notice ${!active ? "info" : failing ? "error" : "ok"}`} aria-label="Status">
+        <h2>{headline}</h2>
+        <p>{explain}</p>
+        <p>
+          <strong>What to do:</strong> {next}
         </p>
-      )}
+        {behind && (
+          <p className="small">
+            A newer version of the organization rules is available (version {orgSet!.version}). This repository uses{" "}
+            {latest!.orgVersion === null ? "none yet" : `version ${latest!.orgVersion}`}.
+          </p>
+        )}
+        {active && (
+          <p className="muted small">
+            The check only stops merging if GitHub requires it. <a href={`/repos/${repo.id}/settings#protection`}>How to require it</a>
+          </p>
+        )}
+        <details className="small">
+          <summary>Technical details</summary>
+          <p className="muted">
+            Main branch: <code>{repo.default_branch}</code>
+            {latest && (latest.orgVersion !== null || orgSet) && (
+              <> · Organization rules: {latest.orgVersion === null ? "not added yet" : `version ${latest.orgVersion}`}</>
+            )}
+            {setupPr && (
+              <>
+                {" "}· Setup pull request: <a href={setupPr}>{setupPr}</a>
+              </>
+            )}
+          </p>
+        </details>
+      </section>
+
+      <div className="stats">
+        <Stat label="Pull requests failing" value={failing} tone={failing ? "bad" : undefined} />
+        <Stat label="Recent checks" value={checks.length} />
+        <Stat label="Rule changes merged" value={decisions.length} />
+      </div>
 
       {latest && latest.overrides.length > 0 && (
         <div className="card">
-          <h3>Overrides of organization rules</h3>
+          <h3>Exceptions for organization rules</h3>
+          <p className="muted small">An organization rule is switched off or softened here until a date.</p>
           {latest.overrides.map((o) => (
             <div key={o.rule}>
               <code>{o.rule}</code> is {o.action === "disable" ? "off" : "only a warning"} here until {o.expires} (owner {o.owner})
-              {o.expires < today && <> <span className="badge bad">expired: the rule is enforced again</span></>}
+              {o.expires < today && <> <span className="badge bad">Expired: the rule applies again</span></>}
             </div>
           ))}
         </div>
       )}
-
-      <div className="stats">
-        <Stat label="Pull requests checked" value={checks.length} />
-        <Stat label="Checks not passing" value={failing} tone={failing ? "bad" : undefined} />
-        <Stat label="Rule changes merged" value={decisions.length} />
-        {summary ? <Stat label="Inference confidence" value={`${(summary.confidence * 100).toFixed(0)}%`} /> : <Stat label="Status" value={status.label} />}
-      </div>
 
       <div className="repo-grid">
-      <div>
-      {summary && (
-        <>
-          <h2>Inferred architecture</h2>
-          <p className="muted">
-            Confidence {(summary.confidence * 100).toFixed(0)}% · {summary.files} files · {summary.existingViolations} existing violation(s) recorded as baseline
-          </p>
-          <div className="layers">
-            {summary.layers.map((l, i) => (
-              <div className="layer" key={l}>
-                <strong>{i + 1}. {l}</strong> <span className="muted">{(summary.modules[l] ?? []).join(", ")}</span>
+        <div>
+          <h2 id="checks">Recent pull request checks</h2>
+          {checks.length === 0 && (
+            <Empty>
+              {active
+                ? "No checks yet. Voxium checks each new pull request and shows the result here."
+                : "No checks yet. Voxium checks each pull request once setup is done."}
+            </Empty>
+          )}
+          {latestPerPull(checks).map(({ check: c, runs }) => {
+            const o = JSON.parse(c.summary_json) as StoredOutcome;
+            const result = RESULT[o.state] ?? { label: o.state, cls: "bad" };
+            const breaks = o.newViolations.length;
+            return (
+              <div className="card check-card" key={c.id}>
+                <div className="row">
+                  <span>
+                    <a className="item-title" href={`/repos/${repo.id}/pulls/${c.pr_number}`}>Pull request #{c.pr_number}</a>{" "}
+                    <span className={`badge ${result.cls}`}>{result.label}</span>
+                  </span>
+                  <span className="muted small">{c.created_at}</span>
+                </div>
+                <div>{checkInWords(o.state, breaks, o.description)}</div>
+                <details className="small">
+                  <summary>{breaks > 0 ? "Show what broke" : "Technical details"}</summary>
+                  {o.newViolations.map((v, i) => (
+                    <div className="violation" key={i}>
+                      <div>{v.message}</div>
+                      <div className="muted">
+                        <code>{v.ruleId}</code> {v.file}
+                        {v.line ? `:${v.line}` : ""}
+                      </div>
+                    </div>
+                  ))}
+                  <p className="muted">
+                    What Voxium posted on GitHub: {o.description}
+                    {runs > 1 && ` Checked ${runs} times; this is the latest.`}
+                  </p>
+                </details>
               </div>
-            ))}
-          </div>
-          {summary.notes.map((n) => (
-            <p className="muted small" key={n}>Note: {n}</p>
-          ))}
-        </>
-      )}
+            );
+          })}
 
-      <h2>Recent pull request checks</h2>
-      {checks.length === 0 && <Empty>No pull requests checked yet.</Empty>}
-      {checks.map((c) => {
-        const o = JSON.parse(c.summary_json) as StoredOutcome;
-        return (
-          <div className="card check-card" key={c.id}>
-            <div className="row">
-              <span>
-                <a className="item-title" href={`/repos/${repo.id}/pulls/${c.pr_number}`}>PR #{c.pr_number}</a> <StateBadge state={o.state} />
-              </span>
-              <span className="muted small">{c.created_at}</span>
-            </div>
-            <div className="muted">{o.description}</div>
-            {o.newViolations.map((v, i) => (
-              <div className="violation" key={i}>
-                <code>{v.ruleId}</code> {v.file}{v.line ? `:${v.line}` : ""}
-                <div className="muted">{v.message}</div>
+          {summary && (
+            <Section
+              title="Voxium's suggested rules"
+              hint={`${(summary.confidence * 100).toFixed(0)}% sure of the layer order`}
+              open={!active}
+            >
+              <p className="muted">
+                Voxium read {plural(summary.files, "file", "files")} and suggests these layers. Layers go top to bottom; each may only use the ones
+                below it.
+              </p>
+              <div className="layers">
+                {summary.layers.map((l, i) => (
+                  <div className="layer" key={l}>
+                    <strong>
+                      {i + 1}. {l}
+                    </strong>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        );
-      })}
+              <p className="muted small">
+                Known issues found: {summary.existingViolations}. These problems were there before; they don&apos;t block anyone.
+              </p>
+              <details className="small">
+                <summary>Technical details</summary>
+                {summary.layers.map((l) => (
+                  <p className="muted" key={l}>
+                    {l}: {(summary.modules[l] ?? []).join(", ")}
+                  </p>
+                ))}
+                {summary.notes.map((n) => (
+                  <p className="muted" key={n}>
+                    Note: {n}
+                  </p>
+                ))}
+              </details>
+            </Section>
+          )}
+        </div>
+        <div>
+          {manager && (
+            <section className="card row" id="settings">
+              <div>
+                <h3>Settings</h3>
+                <p className="muted small">
+                  The AI review is {repo.advisory_enabled === 1 ? "on" : "off"}. Access tokens and the agent files are there too.
+                </p>
+              </div>
+              <a className="btn secondary" href={`/repos/${repo.id}/settings`}>Open settings</a>
+            </section>
+          )}
 
-      </div>
-      <div>
-      {manager && (
-        <section className="card row" id="settings">
-          <div>
-            <h3>Settings</h3>
-            <p className="muted small">
-              The advisory review is {repo.advisory_enabled === 1 ? "on" : "off"}. Tokens for agents and CI, the generated files and what GitHub has to
-              require are in the settings.
-            </p>
-          </div>
-          <a className="btn secondary" href={`/repos/${repo.id}/settings`}>Open settings</a>
-        </section>
-      )}
-
-      <div className="row">
-        <h2>Decision log</h2>
-        {decisions.length > 0 && manager && (
-          <form method="post" action={`/api/repos/${repo.id}/decisions`}>
-            <button type="submit" className="secondary">Add to the repository</button>
-          </form>
-        )}
-      </div>
-      {decisions.length === 0 && <Empty>No changes to the rules have been merged yet.</Empty>}
-      <ol className="timeline">
-      {decisions.map((d) => (
-        <li key={d.pr_number} className={d.kind === "unapproved" ? "bad" : "ok"}>
-        <div className="card">
           <div className="row">
-            <span>
-              <a className="item-title" href={`https://github.com/${repo.full_name}/pull/${d.pr_number}`}>#{d.pr_number}</a> {d.title}{" "}
-              <span className={`badge ${d.kind === "unapproved" ? "bad" : "ok"}`}>{DECISION_LABEL[d.kind]}</span>
-            </span>
-            <span className="muted small">{d.merged_at}</span>
-          </div>
-          <ul className="changes">
-            {d.changes.map((c, i) => (
-              <li key={i}>{c}</li>
-            ))}
-          </ul>
-          {d.reason && <p className="prewrap">{d.reason}</p>}
-          <div className="muted small">
-            {d.approved_by && `Approved by ${d.approved_by}. `}
-            {d.merged_by && `Merged by ${d.merged_by}.`}
-            {/* After a change to the rules the agent files may tell the old ones until they are regenerated. */}
-            {d.kind !== "setup" && active && manager && (
-              <>
-                {" "}
-                <a href={`/repos/${repo.id}/settings#regenerate`}>Regenerate the generated files</a> if this pull request did not.
-              </>
+            <h2>History of rule changes</h2>
+            {decisions.length > 0 && manager && (
+              <form method="post" action={`/api/repos/${repo.id}/decisions`}>
+                <button type="submit" className="secondary">Save this history in the repository</button>
+              </form>
             )}
           </div>
+          {decisions.length === 0 && <Empty>No rule changes yet. Each merged change to the rules shows up here.</Empty>}
+          <ol className="timeline">
+            {decisions.map((d) => (
+              <li key={d.pr_number} className={d.kind === "unapproved" ? "bad" : "ok"}>
+                <div className="card">
+                  <div className="row">
+                    <span>
+                      <a className="item-title" href={`https://github.com/${repo.full_name}/pull/${d.pr_number}`}>#{d.pr_number}</a> {d.title}{" "}
+                      <span className={`badge ${d.kind === "unapproved" ? "bad" : "ok"}`}>{DECISION_LABEL[d.kind]}</span>
+                    </span>
+                    <span className="muted small">{d.merged_at}</span>
+                  </div>
+                  <ul className="changes">
+                    {d.changes.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                  {d.reason && <p className="prewrap">{d.reason}</p>}
+                  <div className="muted small">
+                    {d.approved_by && `Approved by ${d.approved_by}. `}
+                    {d.merged_by && `Merged by ${d.merged_by}.`}
+                    {/* After a change to the rules the agent files may tell the old ones until they are regenerated. */}
+                    {d.kind !== "setup" && active && manager && (
+                      <>
+                        {" "}
+                        <a href={`/repos/${repo.id}/settings#regenerate`}>Update the agent files</a> if this change did not.
+                      </>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
-        </li>
-      ))}
-      </ol>
-      </div>
       </div>
     </>
   );
+}
+
+/** The newest check of each pull request, with how many times it was checked. Checks come newest first. */
+function latestPerPull<T extends { pr_number: number | null }>(checks: T[]): Array<{ check: T; runs: number }> {
+  const seen = new Map<number | null, { check: T; runs: number }>();
+  for (const c of checks) {
+    const had = seen.get(c.pr_number);
+    if (had) had.runs++;
+    else seen.set(c.pr_number, { check: c, runs: 1 });
+  }
+  return [...seen.values()];
 }

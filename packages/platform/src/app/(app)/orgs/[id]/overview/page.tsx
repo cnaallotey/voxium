@@ -3,7 +3,8 @@ import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { snapshotData } from "@/lib/snapshot-view";
 import { getOrg, getRole, lastCheckAt, listReposForUser, newestSnapshots } from "@/lib/store";
-import { Empty, OrgTabs, PageHeader, Stat, TableWrap } from "@/components/ui";
+import { Empty, Notice, OrgTabs, PageHeader, TableWrap } from "@/components/ui";
+import { HintStat } from "@/components/hint-stat";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +15,20 @@ interface Props {
 /** Exceptions that run out within this many days are shown as expiring. */
 const EXPIRING_DAYS = 14;
 
+/** A repository's setup state, in words. */
+const STATUS: Record<string, { label: string; tone: string }> = {
+  active: { label: "Protected", tone: "ok" },
+  setup_pr_open: { label: "Setting up", tone: "warn" },
+  connected: { label: "Not set up", tone: "" },
+};
+
 /**
  * Debt, exceptions and the last check of each repo of an organization that the person can open. Only the repos they
  * have access to are read, and nothing is added up across repos, so a repo they cannot open leaves no trace here.
  */
 export default async function OverviewPage({ params }: Props) {
   const user = await currentUser();
-  if (!user) redirect("/api/auth/login");
+  if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
   const role = org && (await getRole(env.DB, user.id, org.id));
@@ -46,55 +54,69 @@ export default async function OverviewPage({ params }: Props) {
     }),
   );
 
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const withNew = rows.filter((r) => r.row?.complete === 1 && r.row.new_count > 0).length;
+  const withExpired = rows.filter((r) => r.expired > 0).length;
+  const withExpiring = rows.filter((r) => r.expiring > 0).length;
+  const notSetUp = rows.filter((r) => r.repo.status !== "active").length;
+  const attention = [
+    withNew && `${plural(withNew, "repository has", "repositories have")} new rule breaks`,
+    withExpired && `${plural(withExpired, "repository has", "repositories have")} expired exceptions`,
+    withExpiring && `${plural(withExpiring, "repository has", "repositories have")} exceptions ending within ${EXPIRING_DAYS} days`,
+    notSetUp && `${plural(notSetUp, "repository is", "repositories are")} not set up yet`,
+  ].filter(Boolean) as string[];
+  const summary = attention.length ? `Needs attention: ${attention.join(", ")}.` : "Nothing needs your attention right now.";
+
   return (
     <>
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [org.account_login]]}
         title={org.account_login}
-        lead={`The repositories of ${org.account_login} that you can open, with the debt on their default branch and the exceptions that run out.`}
+        lead="See how each repository in this organization is doing, and what needs attention."
       />
       <OrgTabs id={org.id} current="overview" role={role} />
-      {rows.length > 0 && (
-        <div className="stats">
-          <Stat label="Repositories you can open" value={rows.length} />
-          <Stat label="With new violations" value={rows.filter((r) => r.row?.complete === 1 && r.row.new_count > 0).length} tone={rows.some((r) => r.row?.complete === 1 && r.row.new_count > 0) ? "bad" : "ok"} />
-          <Stat label="With expired exceptions" value={rows.filter((r) => r.expired > 0).length} tone={rows.some((r) => r.expired > 0) ? "bad" : undefined} />
-          <Stat label="Not analysed yet" value={rows.filter((r) => !r.row).length} />
-        </div>
+      {rows.length === 0 && (
+        <Empty>
+          There are no repositories here that you can open yet. <a href="/dashboard">Back to the dashboard</a>
+        </Empty>
       )}
-      {rows.length === 0 && <Empty>There are no repositories here that you can open.</Empty>}
       {rows.length > 0 && (
-        <TableWrap>
-          <table>
-            <thead>
-              <tr><th>Repository</th><th>Debt</th><th>New</th><th>Exceptions</th><th>Last pull request check</th></tr>
-            </thead>
-            <tbody>
-              {rows.map(({ repo, row, expired, expiring, checked }) => (
-                <tr key={repo.id}>
-                  <td><a href={`/repos/${repo.id}/drift`}>{repo.full_name}</a></td>
-                  {row ? (
-                    row.complete === 1 ? (
-                      <>
-                        <td>{row.baseline_count}</td>
-                        <td>{row.new_count}</td>
-                      </>
-                    ) : (
-                      <td colSpan={2}><span className="badge warn">incomplete</span></td>
-                    )
-                  ) : (
-                    <td colSpan={2} className="muted">not analysed yet</td>
-                  )}
-                  <td>
-                    {expired > 0 && <span className="badge bad">{expired} expired</span>} {expiring > 0 && <span className="badge warn">{expiring} expiring</span>}
-                    {!expired && !expiring && <span className="muted">none running out</span>}
-                  </td>
-                  <td className="muted">{checked ?? "never"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <>
+          <Notice tone={attention.length ? "warn" : "ok"}>{summary}</Notice>
+          <div className="stats">
+            <HintStat label="Repositories" value={rows.length} hint="The ones you can open." />
+            <HintStat label="Protected" value={rows.length - notSetUp} hint="Set up, so every pull request is checked." />
+            <HintStat label="With new rule breaks" value={withNew} tone={withNew ? "bad" : "ok"} hint="On the main branch. Someone should fix these." />
+            <HintStat label="With expired exceptions" value={withExpired} tone={withExpired ? "bad" : undefined} hint="An exception switches a rule off for some files until a date." />
+          </div>
+          <TableWrap>
+            <table>
+              <thead>
+                <tr><th>Repository</th><th>Status</th><th>Needs attention</th><th>Known issues</th><th>Last pull request check</th></tr>
+              </thead>
+              <tbody>
+                {rows.map(({ repo, row, expired, expiring, checked }) => {
+                  const notes = [
+                    row?.complete === 1 && row.new_count > 0 && <span key="new" className="badge bad">{plural(row.new_count, "new rule break", "new rule breaks")}</span>,
+                    expired > 0 && <span key="expired" className="badge bad">{plural(expired, "exception expired", "exceptions expired")}</span>,
+                    expiring > 0 && <span key="expiring" className="badge warn">{plural(expiring, "exception ends soon", "exceptions end soon")}</span>,
+                    row && row.complete !== 1 && <span key="incomplete" className="badge warn">Last check could not read all the code</span>,
+                  ].filter(Boolean);
+                  return (
+                    <tr key={repo.id}>
+                      <td><a href={`/repos/${repo.id}/drift`}>{repo.full_name}</a></td>
+                      <td><span className={`badge ${STATUS[repo.status]?.tone ?? ""}`}>{STATUS[repo.status]?.label ?? "Not set up"}</span></td>
+                      <td>{notes.length ? notes : row ? <span className="muted">Nothing</span> : <span className="muted">Not checked yet</span>}</td>
+                      <td>{row?.complete === 1 ? row.baseline_count : <span className="muted">-</span>}</td>
+                      <td className="muted">{checked ?? "Never"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+          <p className="muted small">Known issues are problems that were there before Voxium. They don't block anyone.</p>
+        </>
       )}
     </>
   );

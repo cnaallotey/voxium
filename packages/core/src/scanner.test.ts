@@ -684,7 +684,7 @@ describe("real code", () => {
     expect(compared).toBeGreaterThan(80);
   });
 
-  it("that the main entry needs is without Node, and has one dependency", () => {
+  it("that the main entry needs is without Node, and has two dependencies: the parser, and yaml for contracts", () => {
     const needed = new Set(["index.ts"]);
     const packages = new Set<string>();
     for (const file of needed) {
@@ -693,10 +693,10 @@ describe("real code", () => {
         else packages.add(specifier);
       }
     }
-    expect([...packages]).toEqual(["@babel/parser"]);
+    expect([...packages].sort()).toEqual(["@babel/parser", "yaml"]);
     expect(needed.size).toBeGreaterThan(10);
     expect(needed).not.toContain("node.ts");
-    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8")).dependencies)).toEqual(["@babel/parser"]);
+    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8")).dependencies).sort()).toEqual(["@babel/parser", "yaml"]);
   });
 
   it("of other people is read completely", () => {

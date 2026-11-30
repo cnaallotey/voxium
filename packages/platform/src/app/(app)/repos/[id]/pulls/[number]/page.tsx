@@ -1,16 +1,18 @@
-import { describeRuleChanges } from "@voxium/core";
+import { describeRuleChanges, isContractLabel } from "@voxium/core";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getPull } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
 import { proposalApprovalProblem } from "@/lib/proposals";
-import { findApprover, findRuleChanges, readRules } from "@/lib/repo-job";
+import { contractsInView, findApprover, findRuleChanges, readRules } from "@/lib/repo-job";
 import { MAX_REASON, selfApprovalProblem } from "@/lib/self-approval";
-import { getProposalByPr, getSelfApproval, getPrCheck } from "@/lib/store";
+import { getProposalByPr, getSelfApproval, getPrCheck, type Decision } from "@/lib/store";
+import { listRuleDecisions, ruleHistory } from "@/lib/rule-history";
+import { DECISION_LABEL } from "@/lib/decisions";
 import { agentSummary } from "@/lib/api-tokens";
 import type { StoredOutcome } from "@/lib/analysis-types";
 
-import { ErrorNotice, Notice, PageHeader, StateBadge } from "@/components/ui";
+import { ErrorNotice, Notice, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,7 @@ interface Props {
 }
 
 export default async function PullPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   const { id, number } = await params;
   const open = /^\d{1,10}$/.test(number) ? await openRepo(id) : null;
   if (!open) notFound();
@@ -32,7 +34,7 @@ export default async function PullPage({ params, searchParams }: Props) {
   const commit = { repoId: repo.id, number: pull.number, headSha: pull.head.sha, baseRef: pull.base.ref };
   const rules = pull.state === "open" ? await readRules(token, { fullName: repo.full_name, ...commit }) : null;
   const changed = rules ? await findRuleChanges(token, repo.full_name, rules, pull.head.sha) : [];
-  const changes = rules ? describeRuleChanges(rules.base, rules.head, changed) : [];
+  const changes = rules ? describeRuleChanges(...contractsInView(rules), changed) : [];
   const approval = changed.length
     ? await findApprover(env, token, { fullName: repo.full_name, authorId: pull.user.id, headRef: pull.head.ref, ...commit }, { repo, org }, rules!.head)
     : null;
@@ -52,6 +54,22 @@ export default async function PullPage({ params, searchParams }: Props) {
   const check = await getPrCheck(env.DB, repo.id, pull.number, pull.head.sha);
   const agents = pull.head.ref ? await agentSummary(env.DB, repo.id, { branch: pull.head.ref }) : { sessions: 0, checked: 0 };
   const outcome = check ? (JSON.parse(check.summary_json) as StoredOutcome) : null;
+  // Why each rule this commit breaks exists: its rationale, and the merged change in the decision log that added it.
+  const broken = outcome ? [...new Map(outcome.newViolations.map((v) => [v.ruleId, v])).values()] : [];
+  // Read for these rules, not as the newest page of the log, which an old rule's origin falls out of.
+  const decisions = broken.length ? await listRuleDecisions(env.DB, repo.github_repo_id, broken.map((v) => v.ruleId)) : [];
+  const breaks = outcome?.newViolations.length ?? 0;
+  const short = pull.head.sha.slice(0, 7);
+  // One sentence that says how the check went, in words and not only in colour.
+  const verdict = !outcome
+    ? { cls: "info", badge: "Waiting", text: "Voxium has not checked the latest commit yet. The result shows here once it has." }
+    : outcome.state === "success"
+      ? { cls: "ok", badge: "Passed", text: "This pull request follows your architecture rules." }
+      : outcome.state === "error"
+        ? { cls: "error", badge: "Could not check", text: "Voxium could not finish checking this pull request." }
+        : breaks > 0
+          ? { cls: "error", badge: "Failed", text: `This pull request breaks ${breaks === 1 ? "1 rule" : `${breaks} rules`}.` }
+          : { cls: "error", badge: "Failed", text: "This pull request did not pass the Voxium check." };
 
   return (
     <>
@@ -60,56 +78,131 @@ export default async function PullPage({ params, searchParams }: Props) {
         title={pull.title}
         meta={
           <>
-            <span className={`badge ${pull.state === "open" ? "info" : pull.merged ? "ok" : ""}`}>{pull.state === "open" ? "open" : pull.merged ? "merged" : "closed"}</span>
+            <span className={`badge ${pull.state === "open" ? "info" : pull.merged ? "ok" : ""}`}>{pull.state === "open" ? "Open" : pull.merged ? "Merged" : "Closed"}</span>
             <span>by {pull.user.login}</span>
-            <span>into <code>{pull.base.ref}</code></span>
-            <span>commit <code>{pull.head.sha.slice(0, 7)}</code></span>
           </>
         }
+        lead="See if this pull request follows your architecture rules, and how to fix it if not."
         actions={<a className="btn secondary" href={pull.html_url}>Open on GitHub</a>}
       />
       <ErrorNotice error={error} />
       {proposal && (
         <Notice tone="info">
-          Voxium wrote this pull request for <a href={`/repos/${repo.id}/proposals/${proposal.id}`}>proposal #{proposal.id}</a>, asked for by{" "}
+          Voxium wrote this pull request for <a href={`/repos/${repo.id}/proposals/${proposal.id}`}>change request #{proposal.id}</a>, asked for by{" "}
           {proposal.requester_login}.
         </Notice>
       )}
 
+      <section className={`notice ${verdict.cls}`} aria-label="Result">
+        <h2>
+          <span className={`badge ${verdict.cls === "info" ? "warn" : verdict.cls === "ok" ? "ok" : "bad"}`}>{verdict.badge}</span> {verdict.text}
+        </h2>
+        {outcome && outcome.state !== "success" && /needs .*approval/i.test(outcome.description) && (
+          <p>It also changes the rules, so an Owner or Team Leader has to approve it in Voxium.</p>
+        )}
+        {outcome && (
+          <details className="small">
+            <summary>What Voxium posted on GitHub</summary>
+            <p className="muted">{outcome.description}</p>
+          </details>
+        )}
+        {outcome && outcome.state !== "success" && (
+          <p>
+            <strong>How to fix it:</strong>{" "}
+            {breaks > 0
+              ? "Change the code so it follows each rule below, then push again. If a rule should not apply here, request an exception."
+              : changed.length > 0
+                ? "This pull request changes the rules, so it needs approval. See Approval below."
+                : "Push again to run the check again, or ask an Owner or Team Leader."}
+          </p>
+        )}
+        <details className="small">
+          <summary>Technical details</summary>
+          <p className="muted">
+            Into <code>{pull.base.ref}</code> · commit <code>{short}</code>
+          </p>
+        </details>
+      </section>
+
       {agents.sessions > 0 && (
         <p className="muted">
           {agents.sessions} coding agent session{agents.sessions === 1 ? "" : "s"} reported on <code>{pull.head.ref}</code>,{" "}
-          {agents.checked === agents.sessions ? "all" : agents.checked} of them checked the rules through the Voxium MCP server.
+          {agents.checked === agents.sessions ? "all" : agents.checked} of them checked the rules with Voxium.
         </p>
       )}
 
-      <h2>Check</h2>
-      {!outcome && <p className="muted">Voxium has not checked this commit yet.</p>}
-
-      {outcome && (
+      {breaks > 0 && (
         <div className="card">
-          <StateBadge state={outcome.state} /> {outcome.description}
-          {outcome.newViolations.map((v, i) => (
+          <h3>What broke</h3>
+          {outcome!.newViolations.map((v, i) => (
             <div className="violation" key={i}>
-              <code>{v.ruleId}</code> {v.file}{v.line ? `:${v.line}` : ""}
-              <div className="muted">{v.message}</div>
+              <div>{v.message}</div>
+              <div className="muted small">
+                Rule <code>{v.ruleId}</code> in {v.file}
+                {v.line ? `:${v.line}` : ""}
+              </div>
               {pull.state === "open" && (
                 <a className="small" href={`/repos/${repo.id}/proposals?${new URLSearchParams({ rule: v.ruleId, file: v.file })}#exception`}>
-                  Propose an exception for this
+                  Request an exception for this
                 </a>
               )}
             </div>
           ))}
+          <p className="muted small">An exception switches a rule off for some files until a date.</p>
+        </div>
+      )}
+
+      {broken.length > 0 && (
+        <div className="card" id="why">
+          <h3>Why these rules exist</h3>
+          {broken.map((v) => {
+            const { added, changed } = ruleHistory(decisions, v.ruleId);
+            const link = (d: Decision) => <a href={`https://github.com/${repo.full_name}/pull/${d.pr_number}`}>#{d.pr_number}</a>;
+            return (
+              <div className="why" key={v.ruleId}>
+                <p>
+                  {v.rationale} <span className="muted small">(<code>{v.ruleId}</code>)</span>
+                </p>
+                <p className="muted small">
+                  {added?.kind === "setup" ? (
+                    <>
+                      There since the setup in {link(added)}, merged {added.merged_at.slice(0, 10)}.
+                    </>
+                  ) : added ? (
+                    <>
+                      Added in {link(added)}, {added.approved_by ? `approved by ${added.approved_by}` : DECISION_LABEL[added.kind].toLowerCase()} and merged{" "}
+                      {added.merged_at.slice(0, 10)}
+                      {added.reason ? <>: “{added.reason}”</> : "."}
+                    </>
+                  ) : (
+                    "Not in the history of rule changes: it was added before Voxium kept one."
+                  )}
+                  {changed && (
+                    <>
+                      {" "}Last changed in {link(changed)}
+                      {changed.approved_by && `, approved by ${changed.approved_by}`}.
+                    </>
+                  )}
+                </p>
+              </div>
+            );
+          })}
+          <p className="muted small">
+            If a rule no longer fits, <a href={`/repos/${repo.id}/proposals`}>request a change</a> rather than working around it.
+          </p>
         </div>
       )}
 
       {outcome && (outcome.warnings ?? []).length > 0 && (
         <div className="card">
-          <h3>Warnings, not blocking</h3>
+          <h3>Warnings (these don&apos;t block)</h3>
           {outcome.warnings!.map((v, i) => (
             <div className="violation" key={i}>
-              <code>{v.ruleId}</code> {v.file}{v.line ? `:${v.line}` : ""}
-              <div className="muted">{v.message}</div>
+              <div>{v.message}</div>
+              <div className="muted small">
+                Rule <code>{v.ruleId}</code> in {v.file}
+                {v.line ? `:${v.line}` : ""}
+              </div>
             </div>
           ))}
           {(outcome.warningCount ?? 0) > outcome.warnings!.length && <p className="muted">And {outcome.warningCount! - outcome.warnings!.length} more.</p>}
@@ -118,25 +211,44 @@ export default async function PullPage({ params, searchParams }: Props) {
 
       {outcome?.warningsUnknown && (
         <div className="card">
-          <h3>Warnings, not blocking</h3>
-          <p className="muted">They could not be worked out, because the code where this pull request branched off could not be read.</p>
+          <h3>Warnings (these don&apos;t block)</h3>
+          <p className="muted">Voxium could not list them, because it could not read the code this pull request started from.</p>
         </div>
+      )}
+
+      {/* A branch name can hold characters a shell runs, so the command is only written for plain names. */}
+      {outcome && pull.state === "open" && /^[A-Za-z0-9._/-]{1,200}$/.test(pull.base.ref) && !pull.base.ref.startsWith("-") && (
+        <details className="card local-run">
+          <summary>Run this check on your machine</summary>
+          <p className="muted small">For developers: the same rules, from {pull.base.ref}, against this pull request&apos;s code, before you push again.</p>
+          <pre className="mono">
+            <code>{`git fetch origin pull/${pull.number}/head:voxium-pr-${pull.number} ${pull.base.ref}
+git checkout voxium-pr-${pull.number}
+${env.VOXIUM_CLI_PACKAGE ? `npx --yes ${env.VOXIUM_CLI_PACKAGE}` : "voxium"} check --rules-from refs/remotes/origin/${pull.base.ref}`}</code>
+          </pre>
+          {!env.VOXIUM_CLI_PACKAGE && <p className="muted small">With the Voxium CLI installed. Agents can call the same checks through <a href="/docs/agents">the MCP server</a>.</p>}
+        </details>
       )}
 
       {pull.state === "open" && (
         <>
           <h2>Changes to the rules</h2>
-          {!rules && <p className="muted">Voxium is not set up on {pull.base.ref}.</p>}
-          {rules && changed.length === 0 && <p className="muted">This pull request does not change the rules, so it needs no approval.</p>}
+          {!rules && (
+            <p className="muted">
+              Voxium is not set up on the branch this pull request goes into (<code>{pull.base.ref}</code>).
+            </p>
+          )}
+          {rules && changed.length === 0 && <p className="muted">This pull request does not change the rules or break a contract, so it needs no approval.</p>}
           {changed.length > 0 && (
             <div className="card">
+              <p>{changed.every(isContractLabel) ? "This pull request makes a change other services may not be ready for:" : "This pull request changes the rules:"}</p>
               <ul className="changes">
                 {changes.map((c, i) => (
                   <li key={i}>{c}</li>
                 ))}
               </ul>
-              <p className="muted">
-                Files: {changed.join(", ")}. <a href={`${pull.html_url}/files`}>Read the full change on GitHub</a>
+              <p className="muted small">
+                Files that need approval: {changed.join(", ")}. <a href={`${pull.html_url}/files`}>Read the full change on GitHub</a>
               </p>
             </div>
           )}
@@ -160,12 +272,17 @@ export default async function PullPage({ params, searchParams }: Props) {
             </div>
           ) : proposal ? (
             problem ? (
-              <Notice tone="warn">GitHub reviews do not count for this pull request, because Voxium wrote it. {problem}</Notice>
+              <Notice tone="warn">
+                <span className="badge warn">Needs approval</span> GitHub reviews do not count for this pull request, because Voxium wrote it. {problem}
+              </Notice>
             ) : (
               <form className="card" method="post" action={`/api/repos/${repo.id}/pulls/${pull.number}/approval`}>
                 <p>
-                  GitHub reviews do not count for this pull request, because Voxium wrote it. Approve it here, with a reason that is kept in the
-                  decision log. It covers only commit <code>{pull.head.sha.slice(0, 7)}</code>, so a new push needs a new approval.
+                  <span className="badge warn">Needs approval</span> GitHub reviews do not count for this pull request, because Voxium wrote it. Approve
+                  it here, with a reason for the history of rule changes.
+                </p>
+                <p className="muted small">
+                  Your approval covers only this version (commit <code>{short}</code>). A new push needs a new approval.
                 </p>
                 <input type="hidden" name="action" value="approve" />
                 <input type="hidden" name="sha" value={pull.head.sha} />
@@ -178,14 +295,19 @@ export default async function PullPage({ params, searchParams }: Props) {
               </form>
             )
           ) : !mine ? (
-            <Notice tone="info">An Owner or Team Leader with write access has to approve this commit in a GitHub review.</Notice>
+            <Notice tone="info">
+              <span className="badge warn">Needs approval</span> An Owner or Team Leader with write access has to approve this commit in a GitHub review.
+            </Notice>
           ) : problem ? (
             <Notice tone="warn">{problem}</Notice>
           ) : (
             <form className="card" method="post" action={`/api/repos/${repo.id}/pulls/${pull.number}/approval`}>
               <p>
-                You wrote this pull request, and nobody else can approve it. You can, with a reason that is kept in the decision log. It
-                covers only commit <code>{pull.head.sha.slice(0, 7)}</code>, so a new push needs a new approval.
+                <span className="badge warn">Needs approval</span> You wrote this pull request, and nobody else can approve it. You can, with a reason for
+                the history of rule changes.
+              </p>
+              <p className="muted small">
+                Your approval covers only this version (commit <code>{short}</code>). A new push needs a new approval.
               </p>
               <input type="hidden" name="action" value="approve" />
               <input type="hidden" name="sha" value={pull.head.sha} />

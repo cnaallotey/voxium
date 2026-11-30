@@ -45,16 +45,16 @@ export function Tabs({ label, items }: { label: string; items: Array<{ label: st
 
 export type RepoTab = "overview" | "proposals" | "drift" | "diagram" | "setup" | "settings";
 
-/** The sections of a repository. Drift and the diagram need rules on the default branch; setup is for managers before them. */
+/** The sections of a repository. Trend and Map need rules on the main branch; Setup is for managers before them. */
 export function RepoTabs({ id, current, active, manager }: { id: number; current: RepoTab; active: boolean; manager: boolean }) {
   return (
     <Tabs
       label="Repository"
       items={[
         { label: "Overview", href: `/repos/${id}`, current: current === "overview" },
-        { label: "Proposals", href: `/repos/${id}/proposals`, current: current === "proposals" },
-        { label: "Drift", href: `/repos/${id}/drift`, current: current === "drift", show: active || current === "drift" },
-        { label: "Diagram", href: `/repos/${id}/diagram`, current: current === "diagram", show: active || current === "diagram" },
+        { label: "Change requests", href: `/repos/${id}/proposals`, current: current === "proposals" },
+        { label: "Trend", href: `/repos/${id}/drift`, current: current === "drift", show: active || current === "drift" },
+        { label: "Map", href: `/repos/${id}/diagram`, current: current === "diagram", show: active || current === "diagram" },
         { label: "Setup", href: `/repos/${id}/setup`, current: current === "setup", show: (!active && manager) || current === "setup" },
         { label: "Settings", href: `/repos/${id}/settings`, current: current === "settings" },
       ]}
@@ -62,7 +62,7 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
   );
 }
 
-export type OrgTab = "overview" | "rules" | "people" | "audit" | "settings";
+export type OrgTab = "overview" | "analytics" | "rules" | "people" | "audit" | "settings";
 
 /** The sections of an organization, as far as the person's role on record shows them. Each page checks with GitHub again. */
 export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; role: string | null }) {
@@ -74,7 +74,8 @@ export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; ro
         { label: "Overview", href: `/orgs/${id}/overview`, current: current === "overview" },
         { label: "Organization rules", href: `/orgs/${id}/rules`, current: current === "rules", show: manager || current === "rules" },
         { label: "People", href: `/orgs/${id}`, current: current === "people", show: role === "owner" || current === "people" },
-        { label: "Audit log", href: `/orgs/${id}/audit`, current: current === "audit", show: role === "owner" || current === "audit" },
+        { label: "Insights", href: `/orgs/${id}/analytics`, current: current === "analytics" },
+        { label: "Activity log", href: `/orgs/${id}/audit`, current: current === "audit", show: role === "owner" || current === "audit" },
         { label: "Settings", href: `/orgs/${id}/settings`, current: current === "settings" },
       ]}
     />
@@ -98,20 +99,34 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: "ok" | "bad" }) {
+/** A number with a short plain label and, if useful, a one-line hint below it. */
+export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: "ok" | "bad"; hint?: ReactNode }) {
   return (
     <div className={`stat${tone ? ` ${tone}` : ""}`}>
       <div className="label">{label}</div>
       <div className="value">{value}</div>
+      {hint && <div className="stat-hint">{hint}</div>}
     </div>
   );
 }
 
+const CHECK_LABEL: Record<string, string> = { success: "Passed", failure: "Failed", error: "Could not check", pending: "Waiting" };
+
 /** A check's outcome as a badge, in words and not only in colour. */
 export function StateBadge({ state }: { state: string }) {
   const tone = state === "success" ? "ok" : state === "pending" ? "warn" : "bad";
-  const label = state === "success" ? "passed" : state === "failure" ? "failed" : state === "error" ? "error" : state;
+  const label = CHECK_LABEL[state] ?? state.charAt(0).toUpperCase() + state.slice(1);
   return <span className={`badge ${tone}`}>{label}</span>;
+}
+
+/** Technical detail kept out of the way: a native disclosure, closed until clicked. */
+export function MoreDetails({ summary = "Show details", children }: { summary?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="more">
+      <summary>{summary}</summary>
+      <div className="more-body">{children}</div>
+    </details>
+  );
 }
 
 /** A table that scrolls on its own on a narrow screen instead of the page. */

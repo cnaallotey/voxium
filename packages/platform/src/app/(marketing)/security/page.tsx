@@ -4,9 +4,10 @@ import { CtaBand, Icon, PageHero, SectionHead, type IconName } from "@/component
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Security · Voxium" };
+export const metadata = pageMeta({ title: "Security", description: "How Voxium handles your code and access: code is read in memory for each check and never stored, approvals are per exact commit, and agents can never approve.", path: "/security", image: "security" });
 
 const PERMISSIONS: Array<[string, string, string]> = [
   ["Metadata", "read", "List the repositories the app is installed on."],
@@ -23,6 +24,9 @@ const STORED: Array<[string, string]> = [
   ["Rules and their history", "Setup drafts, proposals with their words, approvals with their reasons, the decision log and organization rule sets."],
   ["Audit log", "Who did what and when, for Owners to read and export."],
   ["Advisory review, if you turn it on", "Off by default, per repository. A pull request's diff goes to Anthropic for the review, and the findings go to the pull request. Voxium keeps neither, only which commit was reviewed."],
+  ["Your password, if you set one", "Only a hash: PBKDF2-SHA256 with 100,000 rounds and a salt of its own. That is the most our host, Cloudflare Workers, allows, and fewer than the 600,000 OWASP advises, so use a long password that you use nowhere else. Reset links work once, within an hour, and sign you out everywhere else."],
+  ["GitLab projects, if you connect one", "The project's path, its access token, encrypted, and a hash of its webhook's secret. Code is read in memory for each check and never kept."],
+  ["Notifications, if you set them up", "An organization's Slack webhook, encrypted, and the address of each person who asked for the weekly email. Slack receives repository, rule and file names, never code."],
   ["A rule drafted from words, when you ask for one", "The sentence you write and the repository's rules (module names, paths and rule descriptions, never code) go to Anthropic, and the draft comes back to your form. Voxium keeps neither, only that a draft was made, for the daily limit."],
 ];
 

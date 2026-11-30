@@ -10,11 +10,11 @@ export default async function GithubAppCreated({ searchParams }: { searchParams:
   const local = /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(getEnv().APP_URL);
   return (
     <>
-      <PageHeader title="GitHub App created" />
+      <PageHeader title="GitHub app created" lead="One last step turns the new app into working keys for Voxium." />
       {safe ? (
         <>
-          <p className="lead">
-            Run this on your machine within one hour. The code works once and turns into the app's credentials.
+          <p>
+            Run this command on your computer within one hour. The code works only once.
           </p>
           <pre>
             node packages/platform/github-app/convert-manifest.mjs {safe}
@@ -22,12 +22,12 @@ export default async function GithubAppCreated({ searchParams }: { searchParams:
           </pre>
           <p className="muted">
             {local
-              ? "It stores everything in .dev.vars. Then restart Voxium and sign in."
-              : "Then follow the steps it prints to store the secrets, and install the app on a repository."}
+              ? "It saves the keys in .dev.vars. Then restart Voxium and sign in."
+              : "Then follow the steps it prints to save the keys, and install the app on a repository."}
           </p>
         </>
       ) : (
-        <Notice tone="error">No valid code in the address. Create the app again from the setup page.</Notice>
+        <Notice tone="error">This link has no valid code. Create the app again from the setup page.</Notice>
       )}
     </>
   );

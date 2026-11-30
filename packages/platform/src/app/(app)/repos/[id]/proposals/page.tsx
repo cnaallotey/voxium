@@ -5,11 +5,13 @@ import { parseArch } from "@/lib/analysis";
 import { currentUser } from "@/lib/auth";
 import { getBranchSha, getFileAtRef } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
-import { PROPOSAL_STATUS, rulesHash } from "@/lib/proposals";
+import { rulesHash } from "@/lib/proposals";
 import { listProposals } from "@/lib/store";
 import { canManage } from "@/lib/access";
 import { ADVISORY_MODEL } from "@/lib/advisory";
 import { checkDraftRule, decodeDraft, MAX_SENTENCE, MIN_SENTENCE } from "@/lib/rule-draft";
+import { draftSubject, readImpact } from "@/lib/impact";
+import { ImpactForm, ImpactResult } from "@/components/impact";
 import { Empty, ErrorNotice, PageHeader, ProposalBadge, RepoTabs, Section } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -18,15 +20,23 @@ interface Props {
   params: Promise<{ id: string }>;
   /** rule and file fill in the exception form, as the page of a failing pull request links to it. */
   /** draft is a rule drafted from words, and sentence what was written, as the draft route sends them back. */
-  searchParams: Promise<{ error?: string; rule?: string; file?: string; draft?: string; sentence?: string }>;
+  searchParams: Promise<{ error?: string; rule?: string; file?: string; draft?: string; sentence?: string; impact?: string; edit?: string }>;
 }
+
+/** A change request's status, in plain words. */
+const STATUS_WORDS: Record<string, string> = {
+  pending: "Waiting for approval",
+  pr_open: "Pull request open",
+  merged: "Merged",
+  rejected: "Rejected",
+};
 
 /** What every proposal says: what should change and why. */
 function Words({ reason, title, summary, rationale }: { reason: string; title?: string; summary?: string; rationale?: string }) {
   return (
     <>
       <label>
-        Title
+        Short title
         <input type="text" name="title" required maxLength={200} defaultValue={title} />
       </label>
       <label>
@@ -41,13 +51,25 @@ function Words({ reason, title, summary, rationale }: { reason: string; title?: 
   );
 }
 
+/** Accepting the rule breaks a change would add, tucked away: most people never need it. */
+function AcceptKnown({ what }: { what: string }) {
+  return (
+    <details className="viz-table">
+      <summary>More options</summary>
+      <label className="check">
+        <input type="checkbox" name="acceptDebt" /> Accept the rule breaks {what} would add as known issues, so they don&apos;t block anyone
+      </label>
+    </details>
+  );
+}
+
 export default async function ProposalsPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   const open = await openRepo((await params).id);
   if (!open) notFound();
   const { env, repo, token, role, level } = open;
   const manager = canManage(role) && level !== "read";
-  const { error, rule: askedRule, file: askedFile, draft: draftParam, sentence: askedSentence } = await searchParams;
+  const { error, rule: askedRule, file: askedFile, draft: draftParam, sentence: askedSentence, impact: askedImpact, edit: askedEdit } = await searchParams;
   const proposals = await listProposals(env.DB, repo.id);
   const archText = await getFileAtRef(token, repo.full_name, ARCH_FILE_PATH, await getBranchSha(token, repo.full_name, repo.default_branch));
   const current = parseArch(archText);
@@ -77,35 +99,33 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
       : [];
   const sentence = draft?.sentence ?? (typeof askedSentence === "string" ? askedSentence.slice(0, MAX_SENTENCE) : "");
   const canDraft = Boolean(env.ANTHROPIC_API_KEY);
+  // What the draft would fail on the default branch: run by an Owner or Team Leader with the form (it reads the whole
+  // branch), and shown here from what that run kept, only to whoever ran it.
+  const impact =
+    manager && draft && typeof draftParam === "string" ? await readImpact(env.DB, askedImpact, repo.id, open.user.id, await draftSubject(draftParam)) : null;
 
-  const open_ = proposals.filter((p) => p.status === "pending" || p.status === "pr_open").length;
+  const waiting = proposals.filter((p) => p.status === "pending").length;
   return (
     <>
       <PageHeader
-        crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Proposals"]]}
-        title="Proposals"
-        meta={proposals.length > 0 && <span>{open_} open of {proposals.length}</span>}
-        lead={
-          <>
-            Anyone who can open the repository can propose a change to the rules. Agents do it with <code>propose_architecture_change</code>, people
-            with <code>voxium propose</code> or the forms below. An Owner or Team Leader turns a proposal into a pull request, and someone other than
-            whoever asked approves it in Voxium.
-          </>
-        }
+        crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Change requests"]]}
+        title="Change requests"
+        meta={proposals.length > 0 && <span>{waiting} waiting for approval · {proposals.length} in all</span>}
+        lead="Ask to change the rules. An Owner or Team Leader approves it."
       />
       <RepoTabs id={repo.id} current="proposals" active={repo.status === "active"} manager={manager} />
       <ErrorNotice error={error} />
       {proposals.length === 0 ? (
-        <Empty>No proposals yet.</Empty>
+        <Empty>No change requests yet. {current ? "Use the form below to request one." : "You can request one once Voxium is set up here."}</Empty>
       ) : (
         <div className="list">
           {proposals.map((p) => (
             <div className="item" key={p.id}>
               <span>
-                <a className="item-title" href={`/repos/${repo.id}/proposals/${p.id}`}>#{p.id} {p.title}</a> <ProposalBadge status={p.status} label={PROPOSAL_STATUS[p.status]} />
+                <a className="item-title" href={`/repos/${repo.id}/proposals/${p.id}`}>{p.title}</a> <ProposalBadge status={p.status} label={STATUS_WORDS[p.status] ?? p.status} />
               </span>
               <span className="muted small">
-                {p.requester_login} · {p.created_at}
+                Asked by {p.requester_login} on {p.created_at} · #{p.id}
               </span>
             </div>
           ))}
@@ -113,15 +133,24 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
       )}
 
       {!current ? (
-        <Empty>Voxium is not set up on {repo.default_branch}, or its rules are invalid, so there is nothing to propose a change to.</Empty>
+        <Empty>
+          Voxium isn&apos;t set up on the main branch yet, or its rule file has a mistake. There are no rules to change until it is.
+          {manager && (
+            <>
+              {" "}
+              <a href={`/repos/${repo.id}/setup`}>Set up this repository</a>
+            </>
+          )}
+        </Empty>
       ) : (
         <>
-          <h2>Propose a change</h2>
-          <Section title="Describe a rule in words" hint="drafted by a model, checked by Voxium, proposed by you" open id="describe">
+          <h2>Request a change</h2>
+          <p className="muted">Pick one way below. Nothing changes until the request is approved.</p>
+          <Section title="Describe a rule in your own words" hint="Voxium's AI drafts it, you check it" open id="describe">
             {canDraft ? (
               <form method="post" action={`/api/repos/${repo.id}/rule-draft`}>
                 <label>
-                  The rule, in a sentence
+                  Your rule, in one sentence
                   <textarea
                     name="sentence"
                     required
@@ -129,22 +158,21 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
                     maxLength={MAX_SENTENCE}
                     rows={2}
                     defaultValue={sentence}
-                    placeholder="Only the data module may use the pg package."
+                    placeholder="Only the data area may use the pg package."
                   />
                 </label>
                 <p className="muted small">
-                  {ADVISORY_MODEL} turns it into a rule using the modules of {repo.default_branch}. Your sentence and the rules (module names, paths and
-                  rule descriptions, never code) are sent to Anthropic; Voxium keeps neither. Nothing changes until you propose the draft and it is
-                  approved. <a href="/docs/rules">The rule types</a>
+                  Your sentence and the names and folders of your rules (never your code) are sent to Anthropic ({ADVISORY_MODEL}). Voxium keeps
+                  neither. <a href="/docs/rules">What rules can do</a>
                 </p>
                 <div className="form-actions">
                   <button type="submit" className={draft ? "secondary" : undefined}>
-                    {draft ? "Draft again" : "Draft the rule"}
+                    {draft ? "Draft it again" : "Draft the rule"}
                   </button>
                 </div>
               </form>
             ) : (
-              <p className="muted">This Voxium has no model key, so rules cannot be drafted from words. Use the editor below.</p>
+              <p className="muted">Drafting from a sentence is off here: this Voxium has no model key. Use the editor below instead.</p>
             )}
             {draft && (
               <form method="post" action={action} className="draft">
@@ -152,10 +180,12 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
                 <input type="hidden" name="against" value={against} />
                 <div className="card">
                   <h3>
-                    Draft: <code>{draft.rule.id}</code> <span className="badge">{draft.rule.type}</span>{" "}
-                    <span className={`badge ${draft.rule.severity === "block" ? "bad" : "warn"}`}>{draft.rule.severity}</span>
+                    Suggested rule{" "}
+                    <span className={`badge ${draft.rule.severity === "block" ? "bad" : "warn"}`}>
+                      {draft.rule.severity === "block" ? "Blocks pull requests" : "Warns only"}
+                    </span>
                   </h3>
-                  {draft.explanation && <p>{draft.explanation}</p>}
+                  <p>{draft.explanation || draft.rule.description}</p>
                   {draftPreview.length > 0 && (
                     <ul className="changes">
                       {draftPreview.map((c, i) => (
@@ -163,52 +193,57 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
                       ))}
                     </ul>
                   )}
-                  <p className="muted small">
-                    Read it before you propose it: a model wrote it and can be wrong. When it is turned into a pull request, Voxium lists what would
-                    newly fail under it.
-                  </p>
+                  <p className="muted small">An AI wrote this draft and can be wrong. Read it before you send it.</p>
                 </div>
-                <label>
-                  The rule (edit it if it is not quite right)
-                  <textarea name="rule" required rows={8} className="mono" spellCheck={false} defaultValue={JSON.stringify(draft.rule, null, 2)} />
-                </label>
+                {impact ? (
+                  <ImpactResult impact={impact} branch={repo.default_branch} />
+                ) : (
+                  manager && typeof draftParam === "string" && <ImpactForm repoId={repo.id} fields={{ draft: draftParam }} branch={repo.default_branch} />
+                )}
                 <Words
-                  reason="Why the rule should be added"
+                  reason="Why should this rule be added?"
                   title={`Add rule ${draft.rule.id}`}
                   summary={draft.explanation || draft.rule.description}
                   rationale={draft.rule.rationale}
                 />
-                <label className="check">
-                  <input type="checkbox" name="acceptDebt" /> Accept as debt the violations this rule would make new
-                </label>
+                <details className="viz-table">
+                  <summary>Technical details</summary>
+                  <p className="muted small">
+                    Rule <code>{draft.rule.id}</code>, type <code>{draft.rule.type}</code>, {draft.rule.severity}.
+                  </p>
+                  <label>
+                    The rule as JSON (edit it if it is not quite right)
+                    <textarea name="rule" required rows={8} className="mono" spellCheck={false} defaultValue={JSON.stringify(draft.rule, null, 2)} />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" name="acceptDebt" /> Accept the rule breaks this rule would add as known issues, so they don&apos;t block anyone
+                  </label>
+                </details>
                 <div className="form-actions">
-                  <button type="submit">Propose this rule</button>
+                  <button type="submit">Request this rule</button>
                 </div>
               </form>
             )}
           </Section>
 
-          <Section title="Edit the architecture" hint="modules, layers and rules, with the editor" open={!draft} id="edit">
+          <Section title="Change areas, layers and rules" hint="with the editor" open={!draft && askedEdit === "1"} id="edit">
             <form method="post" action={action}>
               <input type="hidden" name="kind" value="edits" />
               <input type="hidden" name="against" value={against} />
-              <Words reason="Why the rules should change" />
+              <Words reason="Why should the rules change?" />
               <ArchitectureEditor arch={current} />
-              <label className="check">
-                <input type="checkbox" name="acceptDebt" /> Accept as debt the violations these rules would make new
-              </label>
+              <AcceptKnown what="these rules" />
               <div className="form-actions">
-                <button type="submit">Propose</button>
+                <button type="submit">Request this change</button>
               </div>
             </form>
           </Section>
 
-          <Section title="Propose an exception" hint="one rule, some files, until a date" open={prefill !== null} id="exception">
+          <Section title="Ask for an exception" hint="switch a rule off for some files until a date" open={prefill !== null} id="exception">
             <form method="post" action={action}>
               <input type="hidden" name="kind" value="exception" />
-              <Words reason="Why it is needed (kept as the reason of the exception)" />
               <label>
-                Rule
+                Which rule
                 <select name="rule" required defaultValue={prefill?.rule}>
                   {current.rules.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -218,50 +253,55 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
                 </select>
               </label>
               <label>
-                Files it covers (a glob, such as src/legacy/**)
+                Which files (a folder or pattern, like src/legacy/**)
                 <input type="text" name="file" required maxLength={300} defaultValue={prefill?.file} />
               </label>
               <label>
-                Runs out on
+                Until
                 <input type="date" name="expires" required defaultValue={prefill?.expires} />
               </label>
+              <Words reason="Why is it needed? (kept as the reason for the exception)" />
               <div className="form-actions">
-                <button type="submit">Propose</button>
+                <button type="submit">Request this exception</button>
               </div>
             </form>
           </Section>
 
-          <Section title="Accept the current violations as debt" hint="only later ones fail">
-            <form method="post" action={action}>
-              <input type="hidden" name="kind" value="debt" />
-              <p className="muted">
-                Adds to voxium/baseline.json exactly the violations on {repo.default_branch} that are not accepted yet, so that only later ones fail.
-                The pull request lists each of them.
-              </p>
-              <Words reason="Why they should be accepted" />
-              <div className="form-actions">
-                <button type="submit">Propose</button>
-              </div>
-            </form>
-          </Section>
+          <details className="viz-table">
+            <summary>More ways to request a change (technical)</summary>
+            <Section title="Accept today's rule breaks as known issues" hint="only new ones will fail">
+              <form method="post" action={action}>
+                <input type="hidden" name="kind" value="debt" />
+                <p className="muted">
+                  Every rule break on the main branch that isn&apos;t a known issue yet becomes one. The pull request lists each of them.
+                </p>
+                <Words reason="Why should they be accepted?" />
+                <div className="form-actions">
+                  <button type="submit">Request to accept them</button>
+                </div>
+              </form>
+            </Section>
 
-          <Section title="Change the architecture as JSON" hint="the whole voxium/architecture.json">
-            <form method="post" action={action}>
-              <input type="hidden" name="kind" value="architecture" />
-              <input type="hidden" name="against" value={against} />
-              <Words reason="Why the rules should change" />
-              <label>
-                voxium/architecture.json as it should be
-                <textarea name="architecture" required rows={16} defaultValue={JSON.stringify(current, null, 2)} className="mono" spellCheck={false} />
-              </label>
-              <label className="check">
-                <input type="checkbox" name="acceptDebt" /> Accept as debt the violations these rules would make new
-              </label>
-              <div className="form-actions">
-                <button type="submit">Propose</button>
-              </div>
-            </form>
-          </Section>
+            <Section title="Edit the rules as JSON" hint="the whole voxium/architecture.json">
+              <form method="post" action={action}>
+                <input type="hidden" name="kind" value="architecture" />
+                <input type="hidden" name="against" value={against} />
+                <Words reason="Why should the rules change?" />
+                <label>
+                  voxium/architecture.json as it should be
+                  <textarea name="architecture" required rows={16} defaultValue={JSON.stringify(current, null, 2)} className="mono" spellCheck={false} />
+                </label>
+                <AcceptKnown what="these rules" />
+                <div className="form-actions">
+                  <button type="submit">Request this change</button>
+                </div>
+              </form>
+            </Section>
+            <p className="muted small">
+              Coding agents can request changes with <code>propose_architecture_change</code>, and people with <code>voxium propose</code> on the
+              command line. Someone other than whoever asked approves the pull request in Voxium.
+            </p>
+          </details>
         </>
       )}
     </>

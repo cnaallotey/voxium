@@ -76,10 +76,13 @@ export function prepareChange(
   for (const p of REGENERATED) if (treePaths.includes(p) && !Object.hasOwn(files, p)) throw new Error(`${p} could not be read.`);
 
   const unread = unreadPaths(treePaths, files);
-  const graph = graphWithUnread(files, unread, treePaths, arch.aliases);
+  const graph = graphWithUnread(files, unread, treePaths, arch);
   const unchecked = uncheckedPaths(graph, [...unread, ...graph.unparsed.map((u) => u.file)], arch.ignore);
   const debtOnly = newArch === null;
-  const sameAliases = JSON.stringify(current.aliases ?? null) === JSON.stringify(arch.aliases ?? null);
+  // The graph depends on the aliases and, for stray Go files, on the modules, so it is reused only when both match.
+  const sameAliases =
+    JSON.stringify(current.aliases ?? null) === JSON.stringify(arch.aliases ?? null) &&
+    JSON.stringify(current.modules ?? null) === JSON.stringify(arch.modules ?? null);
   if (unchecked.length) return { files: {}, changes: [], newViolations: [], preexisting: [], accepted: [], debtOnly, expired: 0, unchecked };
 
   // Debt accepted under a rule means a violation of that rule. When the change gives the rule's id another type, the same
@@ -93,7 +96,7 @@ export function prepareChange(
   };
   const result = evaluate(arch, graph, kept);
   const fresh = failing(result);
-  const was = debtOnly ? null : evaluate(current, sameAliases ? graph : graphWithUnread(files, unread, treePaths, current.aliases), baseline);
+  const was = debtOnly ? null : evaluate(current, sameAliases ? graph : graphWithUnread(files, unread, treePaths, current), baseline);
   const before = new Set(was ? failing(was).flatMap((v) => tracesOf(v, current, was)) : []);
   const isOld = (v: Violation) => tracesOf(v, arch, result).some((t) => before.has(t));
   const made = fresh.filter((v) => !isOld(v));

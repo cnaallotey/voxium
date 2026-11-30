@@ -8,6 +8,7 @@ import { namingProblem, styleName } from "./conventions.js";
 import { compileGlobs, matchesGlob } from "./glob.js";
 import { buildGraphFromFiles, isSourcePath, type FileMap } from "./graph.js";
 import { resolvePython } from "./python.js";
+import { goContext, goModuleOf, isGoModPath, resolveGo, type GoContext } from "./go.js";
 import { EVERY_MODULE, exceptionErrors, validateArchitecture } from "./schema.js";
 import type { Architecture, Exception, Violation } from "./types.js";
 
@@ -106,22 +107,74 @@ function pythonTarget(ctx: ToolContext, fromPath: string, target: string): strin
   return found.files[0] ?? (m[1] ? target : (m[2] ?? target).split(".")[0]);
 }
 
+/** The Go context of a file map, with what it was worked out from, so that it is reused while the map holds the same. */
+const goContexts = new WeakMap<FileMap, { goFiles: Set<string>; mods: Array<[string, string]>; ctx: GoContext }>();
+
+/** The Go files by folder and the go.mod and go.work files of a file map, worked out again only when they changed. */
+function goContextOf(files: FileMap): GoContext {
+  const keys = Object.keys(files);
+  const kept = goContexts.get(files);
+  if (kept) {
+    // The map may have been changed in place since: the same Go files and go.mod and go.work contents, or work it out again.
+    let goFiles = 0;
+    let mods = 0;
+    let same = true;
+    for (const p of keys) {
+      if (p.endsWith(".go")) {
+        goFiles++;
+        if (!kept.goFiles.has(p)) same = false;
+      } else if (isGoModPath(p)) mods++;
+      if (!same) break;
+    }
+    if (same && goFiles === kept.goFiles.size && mods === kept.mods.length && kept.mods.every(([p, text]) => files[p] === text)) return kept.ctx;
+  }
+  const ctx = goContext(keys, (p) => (Object.hasOwn(files, p) ? files[p] : undefined));
+  goContexts.set(files, { goFiles: new Set(keys.filter((p) => p.endsWith(".go"))), mods: keys.filter(isGoModPath).map((p): [string, string] => [p, files[p]]), ctx });
+  return ctx;
+}
+
+type GoTarget = { problem: string } | { files: string[]; dir?: string; pkgs: string[] };
+
+/**
+ * For a Go file, an import path as the files of the tree it loads and the packages it is, or why it cannot be resolved,
+ * as the check would make the file unparsed. Null for a file that is not Go.
+ */
+function goTarget(ctx: ToolContext, fromPath: string, target: string): GoTarget | null {
+  if (!fromPath.endsWith(".go")) return null;
+  const go = goContextOf(ctx.files);
+  const mod = goModuleOf(go, fromPath);
+  if ("problem" in mod) return { problem: mod.problem };
+  const r = resolveGo(go, mod, target);
+  if (r.problem) return { problem: r.problem };
+  return { files: r.files.filter((f) => f !== fromPath), ...(r.dir !== undefined ? { dir: r.dir } : {}), pkgs: [r.pkg, r.also].filter((p): p is string => !!p) };
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
 export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
-  const target = pythonTarget(ctx, fromPath, asked);
-  const isPackage = !target.includes("/") || target.startsWith("@");
+  const go = goTarget(ctx, fromPath, asked);
+  if (go && "problem" in go) {
+    // As in the check: what the file imports is not known, so the answer is no, with the reason.
+    return { allowed: false, fromModule: assignModules(ctx.arch, [fromPath]).get(fromPath) ?? null, toModule: null, problems: [], unparsed: [{ file: fromPath, reason: go.problem }] };
+  }
+  const target = go ? (go.files[0] ?? go.pkgs[0] ?? asked) : pythonTarget(ctx, fromPath, asked);
+  const isPackage = go ? !go.files.length : !target.includes("/") || target.startsWith("@");
   const toPath = isPackage ? undefined : target;
-  const files = isPackage ? [fromPath] : [fromPath, target];
-  const planned = isPackage ? { from: fromPath, pkg: target, specifier: target } : { from: fromPath, to: toPath, specifier: target };
+  const targets = go ? go.files : isPackage ? [] : [target];
+  const files = [fromPath, ...targets];
+  type Planned = { from: string; to?: string; pkg?: string; specifier: string; goPackage?: string };
+  const planned: Planned[] = go
+    ? [...go.files.map((to) => ({ from: fromPath, to, specifier: asked, goPackage: go.dir ?? "" })), ...go.pkgs.map((pkg) => ({ from: fromPath, pkg, specifier: asked }))]
+    : [isPackage ? { from: fromPath, pkg: target, specifier: target } : { from: fromPath, to: toPath, specifier: target }];
   // A target outside every module stands for whatever it leads to, so include the existing code around it.
-  const project = !isPackage && !assignModules(ctx.arch, [target]).size ? buildGraphFromFiles(ctx.files, { aliases: ctx.arch.aliases }) : null;
+  const assignedTargets = assignModules(ctx.arch, targets);
+  const project = targets.some((t) => !assignedTargets.has(t)) ? buildGraphFromFiles(ctx.files, { aliases: ctx.arch.aliases, modules: ctx.arch.modules }) : null;
   const projectFiles = project ? [...new Set([...project.files, ...files])] : files;
   const assigned = assignModules(ctx.arch, projectFiles);
   const graph = {
     root: ".",
     files: projectFiles,
     lines: {},
-    edges: [planned, ...(project?.edges.filter((e) => !assigned.has(e.from)) ?? [])],
+    edges: [...planned, ...(project?.edges.filter((e) => !assigned.has(e.from)) ?? [])],
     opaque: [],
     unparsed: [],
   };
@@ -162,7 +215,7 @@ export interface ChangedFile {
 
 /** Check a set of proposed file changes and report only the violations they would introduce. */
 export function checkChange(ctx: ToolContext, changes: ChangedFile[]) {
-  const graphOf = (files: FileMap, configBefore?: FileMap) => buildGraphFromFiles(files, { aliases: ctx.arch.aliases, configBefore });
+  const graphOf = (files: FileMap, configBefore?: FileMap) => buildGraphFromFiles(files, { aliases: ctx.arch.aliases, configBefore, modules: ctx.arch.modules });
   const before = graphOf(ctx.files);
   const afterFiles: FileMap = { ...ctx.files };
   for (const c of changes) {

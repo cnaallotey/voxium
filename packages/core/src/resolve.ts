@@ -6,9 +6,14 @@
 import { compileGlobs } from "./glob.js";
 import { aliasNameOk, aliasTargetOk, MAX_ALIAS_TARGETS, MAX_ALIASES } from "./schema.js";
 import type { UnparsedFile } from "./types.js";
+import { isGoModPath } from "./go.js";
 
-/** Files that say how module names resolve. They are read along with the code, but they are not code. */
+/**
+ * Files that say how module names resolve. They are read along with the code, but they are not code. go.mod and go.work
+ * count, so the versions of the commit a change started from apply too (see BuildGraphOptions.configBefore).
+ */
 export function isConfigPath(p: string): boolean {
+  if (isGoModPath(p)) return true;
   const parts = p.split("/");
   for (let i = 0; i < parts.length - 1; i++) if (parts[i] === "node_modules" || parts[i] === ".git") return false;
   const name = parts[parts.length - 1];
@@ -381,7 +386,8 @@ export class Resolver {
     }
     this.readPackages(configs);
     if (shared) return; // the earlier commit: its tree is not known, and it was checked when it was made
-    if (input.paths) for (const p of input.paths) if (isConfigPath(p) && !Object.hasOwn(input.files, p)) this.broken.set(p, "could not be read");
+    // A go.mod or go.work that cannot be read is for the Go files below it to say.
+    if (input.paths) for (const p of input.paths) if (isConfigPath(p) && !isGoModPath(p) && !Object.hasOwn(input.files, p)) this.broken.set(p, "could not be read");
     if (input.before) {
       const configsBefore = Object.fromEntries(Object.entries(input.before).filter(([p]) => isConfigPath(p)));
       this.earlier = new Resolver({ files: configsBefore, fileSet: input.fileSet, paths: input.paths, hidden: input.hidden }, this.shared);

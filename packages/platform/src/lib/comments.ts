@@ -72,9 +72,12 @@ export interface SummaryInput {
   ruleChanges: string[];
   /** The pull request's page in Voxium, when other people can open it. */
   pageUrl: string | null;
+  /** For a GitLab merge request: the project's web address, for links to files and GitLab's own wording. */
+  gitlab?: { web: string };
 }
 
-export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl }: SummaryInput): string {
+export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl, gitlab }: SummaryInput): string {
+  const pr = gitlab ? "merge request" : "pull request";
   const n = outcome.newViolations.length;
   const warnings = outcome.warnings ?? [];
   const warningCount = outcome.warningCount ?? warnings.length;
@@ -104,7 +107,9 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
       "",
       ...ruleChanges.map((c) => `* ${plain(c)}`),
       "",
-      `An Owner or Team Leader with write access has to approve this commit in a GitHub review. Someone who works alone can approve their own change on ${page}.`,
+      gitlab
+        ? "A Maintainer of the project other than its author has to approve this merge request in GitLab. The approval counts for the commit it has at that moment: a new push needs a new approval."
+        : `An Owner or Team Leader with write access has to approve this commit in a GitHub review. Someone who works alone can approve their own change on ${page}.`,
       "",
     );
   } else if (outcome.approvedBy) {
@@ -113,7 +118,8 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
 
   const link = (v: NewViolation) => {
     const at = `${v.file}${v.line ? `:${v.line}` : ""}`;
-    return `[${code(at)}](https://github.com/${fullName}/blob/${headSha}/${urlPath(v.file)}${v.line ? `#L${v.line}` : ""})`;
+    const base = gitlab ? `${gitlab.web}/-/blob` : `https://github.com/${fullName}/blob`;
+    return `[${code(at)}](${base}/${headSha}/${urlPath(v.file)}${v.line ? `#L${v.line}` : ""})`;
   };
   let listed = 0;
   for (const v of outcome.newViolations.slice(0, MAX_LISTED)) {
@@ -135,7 +141,7 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
     if (warningCount > shown) out.push(`* And ${warningCount - shown} more.`);
     out.push("");
   } else if (outcome.warningsUnknown) {
-    out.push("#### Warnings, not blocking", "", "They could not be worked out, because the code where this pull request branched off could not be read.", "");
+    out.push("#### Warnings, not blocking", "", `They could not be worked out, because the code where this ${pr} branched off could not be read.`, "");
   }
   if (outcome.expiring.length) {
     out.push("#### Exceptions expiring soon", "", ...outcome.expiring.slice(0, 20).map((e) => `* ${plain(e.rule)} for ${code(e.file)} on ${plain(e.expires)} (${plain(e.owner)})`), "");

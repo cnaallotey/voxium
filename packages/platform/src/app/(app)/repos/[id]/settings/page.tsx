@@ -10,7 +10,7 @@ import { ErrorNotice, Notice, PageHeader, RepoTabs, TableWrap } from "@/componen
 
 export const dynamic = "force-dynamic";
 
-const STATUS: Record<string, string> = { connected: "Not set up", setup_pr_open: "Setup pull request open", active: "Active" };
+const STATUS: Record<string, string> = { connected: "Not set up", setup_pr_open: "Setting up", active: "Protected" };
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -23,7 +23,7 @@ interface Props {
  * GitHub again; what this page shows to whom only follows the role on record.
  */
 export default async function RepoSettingsPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   const open = await openRepo((await params).id);
   if (!open) notFound();
   const { env, repo, role, level } = open;
@@ -39,11 +39,15 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
 
   return (
     <>
-      <PageHeader crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Settings"]]} title="Settings" />
+      <PageHeader
+        crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Settings"]]}
+        title="Settings"
+        lead="Choose how Voxium works on this repository."
+      />
       <RepoTabs id={repo.id} current="settings" active={active} manager={manager} />
       <ErrorNotice error={error} />
       {!manager && (
-        <Notice tone="info">These settings are changed by an Owner or Team Leader with write access. You see what is set.</Notice>
+        <Notice tone="info">Only an Owner or Team Leader with write access can change these. You can see what is set.</Notice>
       )}
 
       <section className="card settings-card" id="details">
@@ -55,7 +59,7 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
           </dd>
           <dt>Visibility</dt>
           <dd>{repo.is_private ? "Private" : "Public"}</dd>
-          <dt>Default branch</dt>
+          <dt>Main branch</dt>
           <dd>
             <code>{repo.default_branch}</code>
           </dd>
@@ -71,8 +75,10 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
           </dd>
           <dt>Organization rules</dt>
           <dd>
-            {latest?.orgVersion != null ? `version ${latest.orgVersion}` : orgSet ? "not taken yet" : "none for this organization"}
-            {orgSet && latest?.orgVersion != null && latest.orgVersion < orgSet.version && <> <span className="badge warn">behind v{orgSet.version}</span></>}
+            {latest?.orgVersion != null ? `version ${latest.orgVersion}` : orgSet ? "not added yet" : "none for this organization"}
+            {orgSet && latest?.orgVersion != null && latest.orgVersion < orgSet.version && (
+              <> <span className="badge warn">newer version {orgSet.version} available</span></>
+            )}
           </dd>
           <dt>Your access</dt>
           <dd>
@@ -82,15 +88,18 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
       </section>
 
       <section className="card settings-card" id="protection">
-        <h3>Make the check binding</h3>
-        <p className="muted small">Voxium cannot change these for you. In GitHub, under the branch protection of {repo.default_branch}:</p>
+        <h3>Make GitHub require the Voxium check</h3>
+        <p className="muted small">Without this, a failing check warns but does not stop merging. Voxium cannot turn it on for you.</p>
         <ol className="steps-list">
           <li>
-            Require the <code>voxium/rules</code> status, <strong>with the Voxium app as its source</strong>, so nobody who can push can post it.
+            In GitHub, open the branch protection for <code>{repo.default_branch}</code>.
+          </li>
+          <li>
+            Require the Voxium check (<code>voxium/rules</code>) <strong>with the Voxium app as its source</strong>, so nobody can fake it.
           </li>
           <li>Require branches to be up to date before merging.</li>
           <li>
-            Copy <code>voxium/CODEOWNERS.suggested</code> into <code>.github/CODEOWNERS</code> and require review from code owners.
+            Require review from code owners: copy <code>voxium/CODEOWNERS.suggested</code> to <code>.github/CODEOWNERS</code>.
           </li>
         </ol>
         {manager && (
@@ -102,16 +111,16 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
 
       <section className="card settings-card" id="advisory">
         <div className="row">
-          <h3>Advisory review</h3>
-          <span className={`badge ${advisoryOn ? "ok" : ""}`}>{advisoryOn ? "on" : "off"}</span>
+          <h3>Advisory review (AI)</h3>
+          <span className={`badge ${advisoryOn ? "ok" : ""}`}>{advisoryOn ? "On" : "Off"}</span>
         </div>
         <p className="muted small">
-          Rules of type <code>advisory</code>, written in words, are checked by {ADVISORY_MODEL} on each pull request into {repo.default_branch}. It
-          reports as the <code>voxium/advisory</code> status and a comment, never blocks, and never changes <code>voxium/rules</code>. Turning it on
-          sends each pull request's diff (at most 60,000 characters) to Anthropic, the model's provider. Voxium stores none of it, and at most 50 pull
-          request commits are reviewed a day. <a href="/docs/advisory-review">How it works</a>
+          An AI reads each pull request against the rules you wrote in words. It comments but never blocks.
         </p>
-        {!env.ANTHROPIC_API_KEY && <p className="muted small">This Voxium has no model key yet, so no review runs whatever is set here.</p>}
+        <p className="muted small">
+          Turning it on sends each pull request&apos;s changes (up to 60,000 characters) to Anthropic, the AI provider. Voxium stores none of it.
+        </p>
+        {!env.ANTHROPIC_API_KEY && <p className="muted small">This Voxium has no AI key yet, so no review runs, whatever is set here.</p>}
         {manager && (
           <form method="post" action={`/api/repos/${repo.id}/advisory`}>
             <input type="hidden" name="action" value={advisoryOn ? "off" : "on"} />
@@ -120,14 +129,21 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
             </button>
           </form>
         )}
+        <details className="small">
+          <summary>Technical details</summary>
+          <p className="muted">
+            Rules of type <code>advisory</code> are checked by {ADVISORY_MODEL} on each pull request into {repo.default_branch}. It reports as the{" "}
+            <code>voxium/advisory</code> status and a comment, and never changes <code>voxium/rules</code>. At most 50 pull request commits are
+            reviewed a day. <a href="/docs/advisory-review">How it works</a>
+          </p>
+        </details>
       </section>
 
       {manager && (
         <section className="card settings-card" id="tokens">
-          <h3>Tokens for agents and CI</h3>
+          <h3>Access tokens for agents and CI</h3>
           <p className="muted small">
-            A token lets <code>voxium report</code> send what coding agents did through the Voxium MCP server: which tools a session called, never files
-            or code. It cannot read code, change rules or approve anything, and it runs out. <a href="/docs/agents#report">How to use one</a>
+            A token lets coding agents report what they did. It cannot read code, change rules or approve anything, and it expires.
           </p>
           {tokens.length > 0 && (
             <TableWrap>
@@ -136,9 +152,10 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
                   <tr>
                     <th>Name</th>
                     <th>Token</th>
-                    <th>Made by</th>
+                    <th>Allows</th>
+                    <th>Created by</th>
                     <th>Last used</th>
-                    <th>Runs out</th>
+                    <th>Expires</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -151,10 +168,11 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
                         <td>
                           <code>{t.prefix}…</code>
                         </td>
+                        <td className="muted">{t.mcp === 1 ? "report, MCP" : "report"}</td>
                         <td className="muted">{t.login ?? "someone who left"}</td>
                         <td className="muted">{t.last_used_at ?? "never"}</td>
                         <td>
-                          {t.revoked_at ? <span className="badge">revoked</span> : dead ? <span className="badge bad">expired</span> : t.expires_at.slice(0, 10)}
+                          {t.revoked_at ? <span className="badge">Revoked</span> : dead ? <span className="badge bad">Expired</span> : t.expires_at.slice(0, 10)}
                         </td>
                         <td>
                           {!dead && (
@@ -177,28 +195,49 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
           <form method="post" action={`/api/repos/${repo.id}/tokens`} className="form-actions">
             <input type="hidden" name="action" value="create" />
             <input type="text" name="name" required minLength={2} maxLength={60} placeholder="Name, such as GitHub Actions" aria-label="Token name" />
-            <select name="days" defaultValue="90" aria-label="Runs out after">
+            <select name="days" defaultValue="90" aria-label="Expires after">
               <option value="30">30 days</option>
               <option value="90">90 days</option>
               <option value="365">1 year</option>
             </select>
+            <label className="check">
+              <input type="checkbox" name="mcp" /> Also let cloud agents read the rules (hosted MCP server)
+            </label>
             <button type="submit">Create token</button>
           </form>
+          <details className="small">
+            <summary>Technical details</summary>
+            <p className="muted">
+              A token lets <code>voxium report</code> send what coding agents did through the Voxium MCP server: which tools a session called, never
+              files or code. <a href="/docs/agents#report">How to use one</a>
+            </p>
+            <p className="muted">
+              With <strong>the hosted MCP server</strong>, a cloud agent can also use it at <code>{`${env.APP_URL}/api/mcp`}</code> to read the rules
+              and check imports and planned changes against {repo.default_branch}. It answers with rules, module names and rule breaks, never with code,
+              and it still cannot write anything. <a href="/docs/agents#hosted">How to connect</a>
+            </p>
+          </details>
         </section>
       )}
 
       {active && manager && (
         <section className="card settings-card row" id="regenerate">
           <div>
-            <h3>Generated files</h3>
+            <h3>Agent files</h3>
             <p className="muted small">
-              CLAUDE.md, AGENTS.md, the Cursor rules and the other generated files follow the rules on the default branch through a pull request on{" "}
-              <code>voxium/sync</code>. It never rewrites the architecture or the baseline.
+              These files tell coding agents your rules. Voxium updates them through a pull request. It never changes the rules or the known issues.
             </p>
+            <details className="small">
+              <summary>Technical details</summary>
+              <p className="muted">
+                CLAUDE.md, AGENTS.md, the Cursor rules and the other generated files follow the rules on {repo.default_branch}, through a pull request
+                on <code>voxium/sync</code>.
+              </p>
+            </details>
           </div>
           <form method="post" action={`/api/repos/${repo.id}/regenerate`}>
             <button type="submit" className="secondary">
-              Regenerate files
+              Update the agent files
             </button>
           </form>
         </section>

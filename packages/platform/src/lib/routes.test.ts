@@ -310,7 +310,7 @@ describe("setup review page", () => {
 
   it("shows modules, order, rules and ignore with confidence, violations and notes as a form without scripts", async () => {
     state.tree.push("public/huge.min.js");
-    expect(await render()).toContain("Infer the architecture");
+    expect(await render()).toContain("Suggest rules for this repository");
     await makeDraft();
     const html = await render();
     for (const text of ['name="m0.keep"', 'name="l1.pos"', 'name="r0.severity"', 'name="ignore"', "public/huge.min.js", "violation(s) in the current code", "%</span>", `value="${await draftHash(draftRow!)}"`]) {
@@ -327,7 +327,7 @@ describe("setup review page", () => {
 
   it("sends someone who is not signed in to sign in", async () => {
     state.user = null;
-    await expect(SetupPage(page)).rejects.toThrow("REDIRECT /api/auth/login");
+    await expect(SetupPage(page)).rejects.toThrow("REDIRECT /signin");
   });
 
   it("escapes names from the repository", async () => {
@@ -533,8 +533,8 @@ describe("repo page", () => {
     analyses = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, kind: "pr_check", pr_number: i, created_at: "x", summary_json: JSON.stringify({ state: "success", description: "ok", newViolations: [] }) }));
     inference = { id: 1, kind: "inference", summary_json: JSON.stringify({ confidence: 0.9, layers: ["ui"], modules: { ui: ["src/ui/**"] }, notes: [], existingViolations: 0, files: 2 }) };
     const html = renderToStaticMarkup(await RepoPage(page));
-    expect(html).toContain("Inferred architecture");
-    expect(html).toContain("Review the setup");
+    expect(html).toContain("suggested rules");
+    expect(html).toContain("Set up this repository");
   });
 });
 
@@ -554,9 +554,9 @@ describe("dashboard", () => {
   it("says when access could not be read instead of asking to install the app again", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const page = async () => renderToStaticMarkup(await Dashboard({ searchParams: Promise.resolve({}) }));
-    expect(await page()).toContain("Install the GitHub App");
+    expect(await page()).toContain("Install the GitHub app");
     memberships = [{ org_id: 9, account_login: "acme", role: "member", state: "error" }];
     expect(await page()).toContain("could not read your access to acme");
-    expect(await page()).not.toContain("Install the GitHub App");
+    expect(await page()).not.toContain("Install the GitHub app");
   });
 });

@@ -1,3 +1,4 @@
+import { CONTRACT_UNREADABLE, MAX_CONTRACT_BYTES } from "@voxium/core";
 import { b64urlEncode } from "./crypto";
 
 const API = "https://api.github.com";
@@ -149,6 +150,28 @@ export async function getFileAtRef(token: string, fullName: string, path: string
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GitHub contents failed: ${res.status}`);
   return res.text();
+}
+
+/**
+ * A contract file at a commit: its text, or CONTRACT_UNREADABLE and its blob hash when it is larger than GitHub sends
+ * inline (1 MB), is not a plain file or is not UTF-8. Null when there is no such file. GitHub follows a link inside the
+ * repository, so the hash is that of what the link points to.
+ */
+export async function getContractAtRef(token: string, fullName: string, path: string, ref: string): Promise<string | null> {
+  const res = await gh(token, `/repos/${fullName}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`);
+  if (res.status === 404) return null;
+  const data = await ok<{ type?: string; sha?: string; encoding?: string; content?: string } | unknown[]>(res, "read contract");
+  if (Array.isArray(data)) return `${CONTRACT_UNREADABLE}directory`;
+  const sha = typeof data.sha === "string" ? data.sha : "unknown";
+  if (data.type !== "file" || data.encoding !== "base64" || typeof data.content !== "string") return `${CONTRACT_UNREADABLE}${sha}`;
+  try {
+    const bin = atob(data.content.replace(/\s+/g, ""));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    if (bytes.length > MAX_CONTRACT_BYTES) return `${CONTRACT_UNREADABLE}${sha}`;
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return `${CONTRACT_UNREADABLE}${sha}`;
+  }
 }
 
 /** Commit a branch points at. Uses the full branch ref, so a tag with the same name cannot stand in for it. */

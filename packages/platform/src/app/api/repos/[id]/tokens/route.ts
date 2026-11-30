@@ -58,9 +58,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (name.length < 2 || name.length > 60) return back(page, "Name the token in 2 to 60 characters, such as where it is used.");
     const days = Number(value("days"));
     if (![30, 90, 365].includes(days) || days > MAX_TOKEN_DAYS) return back(page, "Choose how long the token lives.");
-    const made = await createToken(env.DB, { repo_id: repo.id, name, days, created_by: user.id });
+    const mcp = value("mcp") === "on";
+    const made = await createToken(env.DB, { repo_id: repo.id, name, days, created_by: user.id, mcp });
     if (!made) return back(page, `This repository has ${MAX_TOKENS} tokens already. Revoke one first.`);
-    await audit(env.DB, org.id, user.id, "token_created", `${repo.full_name}: ${name} (${made.row.prefix}…)`);
+    await audit(env.DB, org.id, user.id, "token_created", `${repo.full_name}: ${name} (${made.row.prefix}…)${mcp ? ", with the hosted MCP server" : ""}`);
     return shown(made.token, repo.full_name, `/repos/${repo.id}/settings#tokens`, made.row.expires_at.slice(0, 10));
   }
   if (value("action") === "revoke") {

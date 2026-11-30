@@ -1,6 +1,6 @@
 # Voxium Product Spec
 
-Status: Draft v0.3 (platform centered, open questions resolved)
+Status: Draft v0.4 (adds the system design proposal in section 21)
 Owner: Charles Allotey
 Date: 2026 11 24
 
@@ -192,6 +192,11 @@ Phase 4: Expansion
 * GitLab CI, Python support through import linter, then other languages.
 * Audit log exports, SSO and enterprise controls.
 
+Phase 5: System design (proposed, see section 21)
+* Protected contract files with breaking-change detection.
+* Service dependency and communication rules, first in one monorepo, then across repositories.
+* Data ownership, then infrastructure guardrails.
+
 ## 15. Business model
 
 * Free and open source CLI and MCP server for single repos, working fully offline.
@@ -232,9 +237,135 @@ Phase 4: Expansion
 
 * Exact plan tiers and price points.
 * Whether per repo Team Leader scoping is needed after v1 for larger orgs.
+* The system design questions in section 21.13.
 
 ## 20. Next steps
 
 1. Validate inference on three real repos (a Nuxt app, a Next app, a Node API).
 2. Build the shared analysis core, then the CLI commands and the GitHub App setup PR flow on top of it.
 3. Dogfood on an existing project, then talk to five developers who use agents daily and watch where drift hurts them most.
+
+## 21. System design (proposed extension)
+
+Status: proposal. Nothing in this section is built yet.
+
+### 21.1 Why
+
+Today Voxium governs the design inside one repository: which folders may import which. Agents also drift one level up. They add a direct call into another team's service or database because it is the shortest path, change an API that other services depend on, or publish to a topic another service owns. Diagrams of the intended system live in wikis and slide decks, so they rot the same way architecture docs do.
+
+System design in Voxium means the same loop (define, feed agents, enforce, evolve) applied across services:
+
+* which services may call which, and how (HTTP, gRPC, events)
+* which service owns which data (tables, topics, buckets)
+* which contracts (OpenAPI, protobuf, event schemas) other services depend on, and when a change to one needs approval
+
+### 21.2 Non goals
+
+* Runtime tracing or monitoring of deployed traffic. Detection stays static, from repository content, so checks remain deterministic and work offline.
+* Judging whether a system design is good. Voxium enforces the design a team approved.
+* Replacing a service catalog (Backstage) or a diagram tool (Structurizr). Voxium can read from them later, but its job is enforcement.
+
+### 21.3 The system map
+
+The organization keeps one file, `voxium/system.json`, in a repository it chooses (for example a platform or architecture repository). It holds:
+
+* `services`: name, owning team, and where the code lives (repository plus path globs, so one monorepo can hold several services).
+* `interfaces`: contract files and the service that owns each one (OpenAPI, protobuf, JSON schema or AsyncAPI files).
+* `data`: tables, topics and buckets, each with exactly one owning service.
+* `dependencies`: allowed calls between services, with the channel (`http`, `grpc`, `event`).
+* `rules`: each with an id, plain description, rationale and severity (block or warn), as in section 9.
+* `exceptions`: scoped, owned and expiring, as today.
+* `meta`: version, last approved by, link to the decision log.
+
+The repo stays the source of truth (section 6.2). The platform copies each service's slice of the map (its identity, what it may call, what it owns, which contracts it serves or consumes) into that repository's `voxium/architecture.json` through an approved pull request. This works the way organization rule sets already reach repositories. Each repository's check then reads only its own file, so CI and the CLI keep working without the platform.
+
+### 21.4 New rule types
+
+* `service_dependency`: a service may only call the services listed for it, over the listed channel. Example: "checkout may call payments over HTTP; nothing may call admin."
+* `data_ownership`: only the owning service may write a table, publish to a topic or write to a bucket. Others may read only when the map allows it.
+* `communication`: limits on how domains talk. Example: "between business domains, only through events, never direct calls."
+* `contract_change`: a breaking change to a contract file fails until a Team Leader approves that exact commit. Additive changes pass.
+* `no_opaque_service_calls`: optional. Reports calls whose target Voxium cannot work out, so they are not silently ignored.
+* Later, `infra`: guardrails on infrastructure code, for example "every Terraform resource names an owning service" or "no public bucket without approval".
+
+### 21.5 How Voxium sees a service call
+
+Detection is static and deterministic. It uses signals already in the repository:
+
+* imports of generated API clients, SDKs and protobuf stubs, through the existing import graph
+* service base URLs and service names in config and environment variable names
+* docker-compose and Kubernetes manifests that link services
+* topic and queue names passed to known messaging clients
+* table names in migrations, ORM models and SQL strings
+* contract files owned by each service
+
+A call whose target cannot be resolved (for example a URL built at runtime) is reported as opaque, the same way unclear imports are today. It is never counted as a pass. The first versions favour fewer, reliable signals over broad, noisy ones.
+
+### 21.6 Contract changes
+
+Contract files listed in the system map become protected files, like `voxium/architecture.json` today. On a pull request that changes one:
+
+* Voxium compares it with the main branch and classifies the change: additive (new endpoint, new optional field) or breaking (removed endpoint or field, a field made required, a type changed, an event renamed).
+* A breaking change fails the check until a Team Leader approves that exact commit. The summary names the consuming services from the map, so the approver knows who is affected.
+* Additive changes pass and are recorded in the history.
+
+### 21.7 What teams see on the platform
+
+* **System map page:** services, data stores and their links, drawn from the approved map, with the observed links from the latest analyses laid over it. Links that break a rule are highlighted, in words and not only in colour.
+* **Design change requests:** "add a service", "add a dependency", "move data ownership" and "approve a contract break" become change requests with a reason, an approver and a permanent entry in the decision log. This makes architecture decision records enforced rather than written and forgotten.
+* **Impact preview:** before approving, see which services and repositories a change would affect and what would newly fail.
+* **Drift and Insights:** new cross-service calls, new writers to a table and contract changes over time, per service and across the organization.
+
+### 21.8 Agents
+
+* The agent files (CLAUDE.md, AGENTS.md, Cursor rules) gain a short block: which service this code belongs to, what it may call, which data it owns, and which contracts it must not break.
+* New MCP tools: `get_system_context` (which service owns this data, which API to call for it) and `check_service_call` (is this call allowed, and if not, what to use instead).
+* Agents can propose design changes, as today. They can never approve them.
+
+### 21.9 Inference
+
+Setup drafts a first system map, with a confidence score per item, from:
+
+* monorepo package boundaries and existing Voxium modules
+* docker-compose and Kubernetes manifests
+* contract files and their locations
+* environment variable names and config
+* migrations and ORM models
+
+Nothing is enforced until a person reviews and approves the draft. Cross-service calls that exist on day one are recorded in the baseline as known issues, so the first check is green and only new calls fail (section 10).
+
+### 21.10 Roles
+
+* Team Leaders approve system design changes and contract breaks for the whole organization, consistent with section 7b.
+* Each service names an owning team. In the first version this is information only (shown in summaries and used to notify), not a separate approval scope.
+
+### 21.11 Phasing
+
+* **S1, contract changes:** protected contract files with breaking-change detection for OpenAPI and protobuf. Smallest step, and it builds on the existing protected-file approval. *Built:* `contracts` in `voxium/architecture.json`, OpenAPI, protobuf and JSON Schema, on GitHub, GitLab and the CLI (see the README section "Contracts").
+* **S2, service dependencies in one monorepo:** services as groups of modules, with `service_dependency` and `communication` rules from imports, clients and manifests.
+* **S3, across repositories:** the organization system map, embedded into each repository through approved pull requests, using the organization rule set mechanism.
+* **S4, data ownership:** tables, topics and buckets with owners and the `data_ownership` rule.
+* **S5, infrastructure:** guardrails on Terraform and Kubernetes code.
+
+### 21.12 Success metrics
+
+* Share of inferred services and dependencies accepted without edit.
+* Breaking contract changes caught before merge, per month.
+* New cross-service calls blocked or approved, per month.
+* Share of agent sessions that call `get_system_context` or `check_service_call` before writing a cross-service call.
+* Number of approved design change requests per organization per month.
+
+### 21.13 Risks and open questions
+
+* **Detection accuracy:** service calls are fuzzier than imports. Too many false positives would erode trust (section 17). Start with signals that can be resolved exactly, and keep the rest as warnings until proven.
+* **Where the map lives** for polyrepo organizations, and how a new repository gets its slice.
+* **Monorepo first or polyrepo first:** monorepos keep checks simple (the whole system is in one pull request); polyrepos are where cross-team drift hurts most.
+* **Per-service approvers:** whether larger organizations need service owners to approve changes to their own contracts, beyond the organization-wide Team Leader role.
+* **Contract formats** beyond OpenAPI and protobuf (GraphQL schemas, AsyncAPI, plain JSON schema) and how deep breaking-change detection should go for each.
+
+### 21.14 Competitive position
+
+* Backstage catalogues services and owners but does not enforce anything.
+* Structurizr and C4 tooling draw the intended design but do not check code against it.
+* Pact and similar contract testing check that two sides of an API agree, but not who may depend on whom or who owns which data.
+* Voxium would enforce the approved system design on every pull request, agents included, and make changing it an approved, recorded act. That extends differentiator 4 (section 13) from one repository to the whole system.

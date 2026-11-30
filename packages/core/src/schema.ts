@@ -1,3 +1,4 @@
+import { CONTRACT_KINDS, contractPathOk, MAX_CONTRACTS, plainLine } from "./contracts.js";
 import { MAX_ORG_RULES, ORG_RULE_TYPES, overrideErrors } from "./org.js";
 import type { Architecture } from "./types.js";
 
@@ -143,8 +144,32 @@ export function validateArchitecture(input: unknown): ValidationResult {
   }
 
   if (a.aliases !== undefined) errors.push(...aliasErrors(a.aliases));
+  if (a.contracts !== undefined) errors.push(...contractErrors(a.contracts, a.modules));
 
   return { ok: errors.length === 0, errors };
+}
+
+const MAX_CONSUMERS = 20;
+
+function contractErrors(contracts: unknown, modules: unknown): string[] {
+  if (!Array.isArray(contracts)) return ["contracts must be an array."];
+  if (contracts.length > MAX_CONTRACTS) return [`at most ${MAX_CONTRACTS} contracts are allowed, there are ${contracts.length}.`];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  contracts.forEach((c, i) => {
+    const at = `contract ${i + 1}`;
+    if (!c || typeof c !== "object" || Array.isArray(c)) return void errors.push(`${at} must be an object with a path.`);
+    const def = c as Record<string, unknown>;
+    if (!contractPathOk(def.path)) return void errors.push(`${at} needs a repo relative path of at most 300 characters, without "..".`);
+    if (seen.has(def.path)) errors.push(`contract ${def.path} is listed twice.`);
+    seen.add(def.path);
+    if (def.kind !== undefined && !CONTRACT_KINDS.includes(def.kind as never)) errors.push(`contract ${def.path} kind must be one of ${CONTRACT_KINDS.join(", ")}.`);
+    if (def.owner !== undefined && !isModule(modules, def.owner)) errors.push(`contract ${def.path} owner must be a module.`);
+    if (def.consumers !== undefined && (!Array.isArray(def.consumers) || def.consumers.length > MAX_CONSUMERS || !def.consumers.every((x) => plainLine(x, 100)))) {
+      errors.push(`contract ${def.path} consumers must be up to ${MAX_CONSUMERS} names of at most 100 characters.`);
+    }
+  });
+  return errors;
 }
 
 /**

@@ -1,14 +1,41 @@
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { getEnv } from "@/lib/env";
+import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 // The header shows who is signed in, so every route, the built in 404 page too, is rendered for its request.
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Voxium",
-  description: "Keep developers and coding agents inside your architecture.",
-};
+/** The site's address for every absolute link a crawler reads (images, canonical URLs), from APP_URL. */
+export async function generateMetadata(): Promise<Metadata> {
+  let base = "http://localhost:3000";
+  try {
+    base = getEnv().APP_URL || base;
+  } catch {
+    // Outside the Workers runtime, such as at build time: the local address will do.
+  }
+  return {
+    metadataBase: new URL(base),
+    title: { default: `${SITE_NAME}: architecture guardrails for coding agents`, template: `%s` },
+    description: SITE_DESCRIPTION,
+    applicationName: SITE_NAME,
+    openGraph: { type: "website", siteName: SITE_NAME, images: [{ url: "/og/default.png", width: 1200, height: 630, alt: SITE_NAME }] },
+    twitter: { card: "summary_large_image", images: ["/og/default.png"] },
+    icons: {
+      icon: [
+        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      ],
+      shortcut: "/favicon.ico",
+      apple: [{ url: "/apple-icon.png", sizes: "180x180" }],
+    },
+    manifest: "/manifest.webmanifest",
+  };
+}
+
+export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };
 
 // Downloaded at build time and served from Voxium itself, so a page view never reaches Google.
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });

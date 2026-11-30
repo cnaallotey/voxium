@@ -31,7 +31,7 @@ vi.mock("./advisory", async (original) => ({
 }));
 vi.mock("@/lib/auth", () => ({ currentUser: async () => me }));
 vi.mock("@/lib/env", () => ({
-  getEnv: () => ({ DB: db, APP_URL: "https://vx.test", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY: key, GITHUB_WEBHOOK_SECRET: "hook-secret", ANTHROPIC_API_KEY: modelKey }),
+  getEnv: () => ({ DB: db, APP_URL: "https://vx.test", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY: key, GITHUB_WEBHOOK_SECRET: "hook-secret", ANTHROPIC_API_KEY: modelKey, SESSION_SECRET: "session-secret" }),
   waitUntil: (p: Promise<unknown>) => void pending.push(p),
 }));
 
@@ -63,6 +63,15 @@ const { default: GuidePage } = await import("../app/(marketing)/docs/[slug]/page
 const { GUIDES } = await import("../components/docs");
 const { POST: ruleDraftPost } = await import("../app/api/repos/[id]/rule-draft/route");
 const { encodeDraft } = await import("./rule-draft");
+const { POST: fixImportsPost } = await import("../app/api/repos/[id]/fix-imports/route");
+const { POST: notificationsPost } = await import("../app/api/orgs/[id]/notifications/route");
+const { POST: emailPost } = await import("../app/api/settings/notifications/route");
+const { POST: cronPost } = await import("../app/api/cron/route");
+const { cronToken } = await import("./cron");
+const { sendReminders } = await import("./digest");
+const { POST: mcpPost } = await import("../app/api/mcp/route");
+const { clearMcpCache } = await import("./hosted-mcp");
+const { GET: driftCsv } = await import("../app/api/repos/[id]/drift-csv/route");
 const { POST: agentReport } = await import("../app/api/v1/agent-report/route");
 const { default: DiagramPage } = await import("../app/(app)/repos/[id]/diagram/page");
 const { default: OverviewPage } = await import("../app/(app)/orgs/[id]/overview/page");
@@ -71,6 +80,7 @@ const { default: ProposalPage } = await import("../app/(app)/repos/[id]/proposal
 const { default: ProposalsPage } = await import("../app/(app)/repos/[id]/proposals/page");
 const { default: PullPage } = await import("../app/(app)/repos/[id]/pulls/[number]/page");
 const { POST: advisoryPost } = await import("../app/api/repos/[id]/advisory/route");
+const { POST: impactPost } = await import("../app/api/repos/[id]/impact/route");
 type Files = Record<string, string>;
 const ARCH = "voxium/architecture.json";
 const arch: Architecture = {
@@ -163,10 +173,16 @@ function openPull(number: number, login: string, change: Files, ref = `feature-$
   });
 }
 
+/** What was posted to Slack webhooks. */
+let slack: Array<{ url: string; text: string }> = [];
 function github() {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : null;
+    if (url.startsWith("https://hooks.slack.com/")) {
+      slack.push({ url, text: body.text });
+      return new Response("ok");
+    }
     const json = (d: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(d), { status });
     const p = decodeURIComponent(url.replace("https://api.github.com", ""));
     let m: RegExpMatchArray | null;
@@ -273,6 +289,7 @@ beforeEach(async () => {
   pending = [];
   w = { commits: { m1: main }, parents: {}, branches: { main: "m1" }, pulls: {}, reviews: {}, org: { boss: "admin", lead: "member", dev: "member" }, perms: { boss: "admin", lead: "write", dev: "write", eve: "read" }, links: [], statuses: [], files: {}, comments: {}, authors: {}, next: 10 };
   modelKey = undefined;
+  slack = [];
   asked = [];
   answer = () => ({ text: '{"findings":[]}', refused: false });
   github();
@@ -1056,7 +1073,7 @@ describe("drift history", () => {
     as("dev");
     const drift = await page(DriftPage);
     expect(drift).toContain("<polyline");
-    expect(drift).toContain("new violations from 1 to 2, over 2 analyses");
+    expect(drift).toContain("new rule breaks from 1 to 2, over 2 analyses");
   });
 
   it("lists on the dashboard what runs out soon, only for repositories the person can open", async () => {
@@ -1157,9 +1174,9 @@ describe("drift history", () => {
     const unescape = (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
     expect(rows.map(unescape).sort()).toEqual(data.edges.map((e: any) => `${e.from}>${e.to}:${e.imports}`).sort());
     expect(diagram).toContain("✕ 1");
-    expect(diagram).toMatch(/<title id="diagram-title">\d+ modules and \d+ imports/);
+    expect(diagram).toMatch(/<title id="diagram-title">\d+ areas of code and \d+ links between them/);
     const focused = await page(DiagramPage, { module: "data" });
-    expect(focused).toContain("Showing the imports of <code>data</code>");
+    expect(focused).toContain("Showing only <code>data</code> and the areas it links with");
     expect(focused).not.toMatch(/<code>services<\/code><\/a><\/td><td><a [^>]*><code>ui</);
   });
 
@@ -1174,13 +1191,13 @@ describe("drift history", () => {
     expect(all.split(href).length - 1).toBe(2);
     expect(all).toContain(`/repos/${repoId}/diagram?from=%3Cb%3Ex%3C%2Fb%3E&amp;to=ui#imports`);
     const listed = await page(DiagramPage, { from: "data", to: "ui" });
-    expect(listed).toMatch(/<section id="imports"><h2>Imports from <code>data<\/code> into <code>ui<\/code><\/h2>/);
+    expect(listed).toMatch(/<section id="imports"><h2>Files in <code>data<\/code> that use <code>ui<\/code><\/h2>/);
     expect(listed).toContain("<code>src/data/up.ts:2</code>");
-    expect(listed).toContain('<span class="badge bad">forbidden</span>');
-    expect(listed).toContain("All 1.");
+    expect(listed).toContain('<span class="badge bad">rule break</span>');
+    expect(listed).toContain("Showing all 1.");
     // Only an edge the snapshot has is listed.
     expect(await page(DiagramPage, { from: "data", to: "nowhere" })).not.toContain('id="imports"');
-    expect(await page(DiagramPage, { from: "<b>x</b>", to: "ui" })).toContain("Imports from <code>&lt;b&gt;x&lt;/b&gt;</code>");
+    expect(await page(DiagramPage, { from: "<b>x</b>", to: "ui" })).toContain("Files in <code>&lt;b&gt;x&lt;/b&gt;</code>");
   });
 
   it("shows nothing of a repo to someone who cannot open it, in any page, count or export", async () => {
@@ -1220,7 +1237,8 @@ describe("drift history", () => {
     expect(audits().filter((a) => a === "audit_exported")).toHaveLength(1);
     const audit = await html(AuditPage({ params: Promise.resolve({ id: String(orgId) }), searchParams: Promise.resolve({ action: "proposal_created" }) }));
     expect(audit).toContain("=HYPERLINK");
-    expect(audit).not.toContain("audit_exported</code>");
+    expect(audit).not.toContain('title="audit_exported"');
+    expect(audit).toContain('title="proposal_created"');
     // A cross-site form exports nothing.
     expect((await post(auditExport, { id: String(orgId) }, { format: "csv" }, "https://evil.test")).pathname).toBe("/dashboard");
   });
@@ -1556,23 +1574,24 @@ describe("advisory rules, reviewed by a model on pull requests", () => {
     expect((asked[0].schema as any).properties.findings.items.properties.rule.enum).toEqual(["A1"]);
   });
 
-  it("says so, as an error and never a failure, when the model declines or answers what cannot be read", async () => {
+  it("says so in a passing status, never an error or a failure, when the model declines or answers what cannot be read", async () => {
+    // GitHub counts "error" as a failure on a required check, so a review that could not run passes and says it did not review.
     answer = () => ({ text: null, refused: true });
     const a = pullWithDiff(5);
     await check(a);
-    expect(advisory(a.head.sha).at(-1)).toMatchObject({ state: "error", description: "The model declined to review this diff." });
+    expect(advisory(a.head.sha).at(-1)).toMatchObject({ state: "success", description: "Not reviewed: The model declined to review this diff." });
     expect(advisoryComments(5)[0].body).toContain("declined");
     answer = () => ({ text: "not json {", refused: false });
     const b = pullWithDiff(6);
     await check(b);
-    expect(advisory(b.head.sha).at(-1)).toMatchObject({ state: "error" });
+    expect(advisory(b.head.sha).at(-1)).toMatchObject({ state: "success", description: expect.stringMatching(/^Not reviewed: /) });
     answer = () => {
       throw new Error("overloaded");
     };
     const c = pullWithDiff(7);
     await check(c);
-    expect(advisory(c.head.sha).at(-1)).toMatchObject({ state: "error" });
-    expect(w.statuses.filter((x) => x.context === "voxium/advisory" && x.state === "failure")).toEqual([]);
+    expect(advisory(c.head.sha).at(-1)).toMatchObject({ state: "success", description: expect.stringMatching(/^Not reviewed: /) });
+    expect(w.statuses.filter((x) => x.context === "voxium/advisory" && (x.state === "failure" || x.state === "error"))).toEqual([]);
     for (const p of [a, b, c]) expect(rules(p.head.sha)).toMatchObject({ state: "success" });
   });
 
@@ -1652,7 +1671,7 @@ describe("advisory rules, reviewed by a model on pull requests", () => {
     expect(member).toContain("Advisory review");
     expect(member).not.toContain("Turn the advisory review");
     expect(member).not.toContain('id="tokens"');
-    expect(member).not.toContain("Regenerate files");
+    expect(member).not.toContain("Update the agent files");
   });
 });
 
@@ -1674,7 +1693,7 @@ describe("settings pages", () => {
     // The overview no longer holds the forms.
     const overview = await html(RepoPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) } as never));
     expect(overview).not.toContain('id="tokens"');
-    expect(overview).not.toContain("Regenerate files");
+    expect(overview).not.toContain("Update the agent files");
     expect(overview).toContain(`href="/repos/${repoId}/settings"`);
   });
 
@@ -1698,14 +1717,15 @@ describe("settings pages", () => {
 
   it("show your account, your organizations and roles, and the ways out", async () => {
     as("lead");
-    const page = await html(AccountSettingsPage());
+    const page = await html(AccountSettingsPage({ searchParams: Promise.resolve({}) }));
     expect(page).toContain("https://github.com/lead");
     expect(page).toContain("Team Leader");
     expect(page).toContain(`/orgs/${await orgId()}/settings`);
-    expect(page).toContain('href="/api/auth/logout"');
+    expect(page).toContain('action="/api/auth/logout" method="post"');
+    expect(page).not.toContain('href="/api/auth/logout"');
     expect(page).toContain("https://github.com/settings/connections/applications/");
     as(null);
-    await expect(html(AccountSettingsPage())).rejects.toThrow(/REDIRECT/);
+    await expect(html(AccountSettingsPage({ searchParams: Promise.resolve({}) }))).rejects.toThrow(/REDIRECT/);
   });
 });
 
@@ -1749,7 +1769,7 @@ describe("rules drafted from words", () => {
     expect(asked[0].user).toContain(SENTENCE);
     expect(asked[0].user).toContain("src/data/**");
     const page = await proposalsPage({ draft: draftOf(back)! });
-    expect(page).toContain("Propose this rule");
+    expect(page).toContain("Request this rule");
     expect(page).toContain("EXPL-8d1");
     expect(page).toContain("&quot;packages&quot;");
     expect(page).toContain("Anthropic");
@@ -1796,8 +1816,8 @@ describe("rules drafted from words", () => {
   it("shows only a draft that holds, so a link can only fill in the form, and checks the proposed rule again", async () => {
     as("dev");
     const bad = encodeDraft({ rule: { ...pgRule, module: "billing", except: undefined } as never, explanation: "x", sentence: "s" });
-    expect(await proposalsPage({ draft: bad })).not.toContain("Propose this rule");
-    expect(await proposalsPage({ draft: "garbage" })).not.toContain("Propose this rule");
+    expect(await proposalsPage({ draft: bad })).not.toContain("Request this rule");
+    expect(await proposalsPage({ draft: "garbage" })).not.toContain("Request this rule");
     const page = await proposalsPage({});
     const against = /name="against" value="([^"]+)"/.exec(page)![1];
     const refuse = (rule: string, a = against) => post(proposePost, { id: String(repoId) }, { kind: "rule", against: a, rule, title: "t", summary: "s", rationale: "r" });
@@ -1805,5 +1825,340 @@ describe("rules drafted from words", () => {
     expect((await refuse("{nope")).searchParams.get("error")).toBe("The rule is not valid JSON.");
     expect((await refuse(JSON.stringify(pgRule), "stale")).searchParams.get("error")).toMatch(/rules changed/);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM proposals").all()).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("what a change would fail", () => {
+  const uiOffServices = { id: "DEP01", type: "deny_dependency", from: "ui", to: "services", severity: "block", description: "UI never calls services.", rationale: "r" };
+  const page = (search: Record<string, string>) => html(ProposalsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve(search) } as never));
+
+  const runs = () => (raw.prepare("SELECT COUNT(*) AS n FROM impact_runs").all()[0] as { n: number }).n;
+
+  it("is worked out for a draft only with a form an Owner or Team Leader sends, by the rules of the default branch", async () => {
+    as("lead");
+    const draft = encodeDraft({ rule: uiOffServices as never, explanation: "x", sentence: "s" });
+    const plain = await page({ draft });
+    expect(plain).toContain(`action="/api/repos/${repoId}/impact"`);
+    expect(plain).toContain("Check what this would break");
+    // A plain GET, even with the old link's parameter, runs nothing.
+    expect(await page({ draft, impact: "1" })).not.toContain("new rule break");
+    expect(runs()).toBe(0);
+    const ran = await post(impactPost, { id: String(repoId) }, { draft });
+    expect(ran.pathname).toBe(`/repos/${repoId}/proposals`);
+    expect(ran.hash).toBe("#impact");
+    expect(ran.searchParams.get("draft")).toBe(draft);
+    expect(runs()).toBe(1);
+    const checked = await page(Object.fromEntries(ran.searchParams));
+    expect(checked).toContain("1 new rule break");
+    expect(checked).toContain("src/ui/Page.ts");
+    expect(checked).toContain("DEP01");
+    // The result belongs to who ran it, and to that draft.
+    as("boss");
+    expect(await page(Object.fromEntries(ran.searchParams))).not.toContain("new rule break");
+    as("lead");
+    const other = encodeDraft({ rule: { ...uiOffServices, id: "DEP02", from: "data", to: "ui" } as never, explanation: "x", sentence: "s" });
+    expect(await page({ draft: other, impact: ran.searchParams.get("impact")! })).not.toContain("new rule break");
+    // Already failing under the current rules: the layer rule's debt is not new.
+    const fine = await post(impactPost, { id: String(repoId) }, { draft: other });
+    expect(await page(Object.fromEntries(fine.searchParams))).toContain("nothing new would fail");
+  });
+
+  it("is refused to people who cannot manage, and to forms from elsewhere", async () => {
+    const draft = encodeDraft({ rule: uiOffServices as never, explanation: "x", sentence: "s" });
+    as("dev");
+    expect(await page({ draft })).not.toContain(`action="/api/repos/${repoId}/impact"`);
+    expect((await post(impactPost, { id: String(repoId) }, { draft })).searchParams.get("error")).toMatch(/Only an Owner or Team Leader/);
+    as("lead");
+    expect((await post(impactPost, { id: String(repoId) }, { draft }, "https://evil.test")).searchParams.get("error")).toMatch(/did not come from Voxium/);
+    expect(runs()).toBe(0);
+  });
+
+  it("is worked out for a pending proposal, and capped per person", async () => {
+    as("dev");
+    const against = /name="against" value="([^"]+)"/.exec(await page({}))![1];
+    const made = await post(proposePost, { id: String(repoId) }, { kind: "rule", against, rule: JSON.stringify(uiOffServices), title: "t", summary: "s", rationale: "r" });
+    const pid = made.pathname.split("/").pop()!;
+    const detail = (search: Record<string, string>) => html(ProposalPage({ params: Promise.resolve({ id: String(repoId), pid }), searchParams: Promise.resolve(search) } as never));
+    expect(await detail({})).not.toContain(`/api/repos/${repoId}/impact`);
+    expect((await post(impactPost, { id: String(repoId) }, { proposal: pid })).searchParams.get("error")).toMatch(/Only an Owner or Team Leader/);
+    as("lead");
+    expect(await detail({})).toContain(`action="/api/repos/${repoId}/impact"`);
+    expect(await detail({ impact: "1" })).not.toContain("new rule break");
+    const ran = await post(impactPost, { id: String(repoId) }, { proposal: pid });
+    expect(ran.pathname).toBe(`/repos/${repoId}/proposals/${pid}`);
+    expect(await detail(Object.fromEntries(ran.searchParams))).toContain("1 new rule break");
+    for (let i = 0; i < 20; i++) raw.prepare("INSERT INTO impact_runs (repo_id, user_id) VALUES (?, ?)").run(repoId, users.lead.id);
+    expect((await post(impactPost, { id: String(repoId) }, { proposal: pid })).searchParams.get("error")).toMatch(/as many impact checks as can be run for now/);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM proposals").all()).toEqual([{ n: 1 }]);
+  });
+});
+
+describe("names in Slack", () => {
+  it("never carry an email address, only the name or the part before the @", async () => {
+    as("boss");
+    const orgId = (await store.getOrgByInstallation(db, 3))!.id;
+    await post(notificationsPost, { id: String(orgId) }, { action: "save", slack: "https://hooks.slack.com/services/T0001ABCD/B0001ABCD/" + "abcdefghijklmnopqrstuvwx", proposal: "on" });
+    slack = [];
+    // An account whose login is its email address, which GitHub knows as dev.
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => base(String(url).replace(encodeURIComponent("dev.person@example.com"), "dev").replace("dev.person@example.com", "dev"), init));
+    me = { ...users.dev, login: "dev.person@example.com", name: null };
+    await post(proposePost, { id: String(repoId) }, { kind: "debt", title: "accept it", summary: "s", rationale: "r" });
+    me = { ...users.dev, login: "dev.person@example.com", name: "Dev Person" };
+    await post(proposePost, { id: String(repoId) }, { kind: "debt", title: "accept it again", summary: "s", rationale: "r" });
+    await settle();
+    expect(slack).toHaveLength(2);
+    expect(slack[0].text).toContain("asked for by dev.person.");
+    expect(slack[1].text).toContain("asked for by Dev Person.");
+    expect(JSON.stringify(slack)).not.toContain("example.com");
+  });
+});
+
+describe("why a broken rule exists", () => {
+  it("shows the rationale and the change that added the rule, on the pull request's page", async () => {
+    await store.saveDecision(db, {
+      github_repo_id: 77, pr_number: 2, kind: "approved", title: "Layers", changes: ["Adds rule L1 [block]: Layers point down."],
+      reason: "Agreed in the architecture review. REASON-61f", approved_by: "lead", merged_by: "boss", head_sha: "x", merged_at: "2026-10-01 09:00:00",
+    });
+    const pull = openPull(4, "dev", { "src/data/up.ts": `import "../ui/Page";` });
+    await check(pull);
+    expect(last(pull.head.sha)).toMatchObject({ state: "failure" });
+    as("dev");
+    const page = await html(PullPage({ params: Promise.resolve({ id: String(repoId), number: "4" }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Why these rules exist");
+    expect(page).toContain("https://github.com/o/r/pull/2");
+    expect(page).toContain("approved by lead");
+    expect(page).toContain("REASON-61f");
+  });
+});
+
+describe("the pull request that fixes imports", () => {
+  it("rewrites the imports that skip an entry, for a manager, on a branch of its own", async () => {
+    const withApi: Architecture = {
+      ...arch,
+      rules: [...arch.rules, { id: "API01", type: "public_api", module: "data", entries: ["src/data/index.ts"], severity: "block", description: "d", rationale: "r" }],
+    };
+    const files = buildSetupFiles({ arch: withApi, baseline: ["API01:src/services/s.ts->src/data/d.ts"] });
+    w.commits.m1 = { ...main, [ARCH]: files[ARCH], "voxium/baseline.json": files["voxium/baseline.json"], "src/data/index.ts": `export * from "./d";` };
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(repoId);
+    as("dev");
+    expect((await post(fixImportsPost, { id: String(repoId) }, {})).searchParams.get("error")).toMatch(/Only an Owner or Team Leader/);
+    expect((await post(fixImportsPost, { id: String(repoId) }, {}, "https://evil.test")).pathname).toBe("/dashboard");
+    as("lead");
+    const to = await post(fixImportsPost, { id: String(repoId) }, {});
+    expect(to.href).toMatch(/^https:\/\/gh\/o\/r\/pull\/\d+$/);
+    const pull = Object.values(w.pulls).find((p) => p.head.ref === "voxium/fix-imports")!;
+    expect(pull.title).toBe("Import through module entries (1)");
+    expect(w.commits[pull.head.sha]["src/services/s.ts"]).toBe(`import "../data/index";`);
+    expect(w.commits[pull.head.sha][ARCH]).toBe(files[ARCH]);
+    expect(audits()).toContain("fix_imports_pr");
+    // Nothing left to point at an entry once that is merged.
+    w.commits.m1 = { ...w.commits.m1, "src/services/s.ts": `import "../data/index";` };
+    expect((await post(fixImportsPost, { id: String(repoId) }, {})).searchParams.get("error")).toBe("No import can be pointed at an entry automatically.");
+  });
+});
+
+describe("notifications", () => {
+  const HOOK = "https://hooks.slack.com/services/T0001ABCD/B0001ABCD/" + "abcdefghijklmnopqrstuvwx";
+  const orgId = async () => (await store.getOrgByInstallation(db, 3))!.id;
+  const setSlack = async (form: Record<string, string>) => post(notificationsPost, { id: String(await orgId()) }, form);
+  const env = async () => (await import("./env")).getEnv();
+  const cron = async (token: string, query = "") =>
+    (cronPost as unknown as (r: Request) => Promise<Response>)(
+      Object.assign(new Request(`https://vx.test/api/cron${query}`, { method: "POST", headers: { "x-voxium-cron": token } }), { nextUrl: new URL(`https://vx.test/api/cron${query}`) }),
+    );
+
+  it("are set up by an Owner only, kept sealed, and tested", async () => {
+    as("lead");
+    expect((await setSlack({ action: "save", slack: HOOK, proposal: "on" })).searchParams.get("error")).toMatch(/Only an Owner/);
+    as("boss");
+    expect((await setSlack({ action: "save", slack: "https://evil.test/hook", proposal: "on" })).searchParams.get("error")).toMatch(/not a Slack incoming webhook/);
+    expect((await setSlack({ action: "save", slack: HOOK, proposal: "on" }, )).searchParams.get("error")).toBeNull();
+    expect(JSON.stringify(raw.prepare("SELECT * FROM org_notifications").all())).not.toContain("hooks.slack.com");
+    expect((await setSlack({ action: "test", proposal: "on" })).searchParams.get("sent")).toBe("1");
+    expect(slack).toHaveLength(1);
+    expect(slack[0].url).toBe(HOOK);
+    const page = await html(OrgSettingsPage({ params: Promise.resolve({ id: String(await orgId()) }), searchParams: Promise.resolve({}) } as never));
+    expect(page).toContain("on …uvwx");
+    expect(page).not.toContain(HOOK);
+    expect(audits()).toContain("notifications_changed");
+    // Saving the events again keeps the webhook; removing it stops the messages.
+    await setSlack({ action: "save", slack: "", proposal: "on", violation: "on" });
+    expect((await setSlack({ action: "test", proposal: "on" })).searchParams.get("sent")).toBe("1");
+    await setSlack({ action: "remove" });
+    expect((await setSlack({ action: "test" })).searchParams.get("error")).toMatch(/did not take/);
+  });
+
+  it("tell Slack of a new proposal and of new violations on the default branch, escaped", async () => {
+    as("boss");
+    await setSlack({ action: "save", slack: HOOK, proposal: "on", violation: "on", expiring: "on" });
+    slack = [];
+    as("dev");
+    await post(proposePost, { id: String(repoId) }, { kind: "debt", title: "<!channel> accept it", summary: "s", rationale: "r" });
+    await settle();
+    expect(slack).toHaveLength(1);
+    expect(slack[0].text).toContain("New proposal in o/r");
+    expect(slack[0].text).toContain("&lt;!channel&gt;");
+    expect(slack[0].text).not.toContain("<!channel>");
+    w.commits.m1 = { ...main, "src/data/up.ts": `import "../ui/Page";` };
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    expect(slack.at(-1)!.text).toMatch(/^\d+ new violations? on o\/r main/);
+    // Not again for the same count.
+    const told = slack.length;
+    raw.prepare("UPDATE snapshot_runs SET started_at = '2000-01-01 00:00:00'").run();
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    expect(slack).toHaveLength(told);
+  });
+
+  it("remind of what runs out once, and send each person who asked one digest a week, through the signed daily run", async () => {
+    as("boss");
+    await setSlack({ action: "save", slack: HOOK, expiring: "on" });
+    slack = [];
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const withException = { ...arch, exceptions: [{ rule: "L1", file: "src/services/s.ts", owner: "dana", reason: "later", expires: soon }] };
+    const files = buildSetupFiles({ arch: withException, baseline: [] });
+    w.commits.m1 = { ...main, [ARCH]: files[ARCH], "voxium/baseline.json": files["voxium/baseline.json"] };
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(repoId);
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    slack = [];
+    expect(await sendReminders(await env())).toBe(1);
+    expect(slack[0].text).toContain(`The exception to L1 for src/services/s.ts`);
+    expect(slack[0].text).toContain(`runs out on ${soon}`);
+    expect(await sendReminders(await env())).toBe(0);
+
+    // What dev may open, as signing in records it.
+    raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.dev.id, repoId);
+    as("dev");
+    // Only to the account's own verified address.
+    expect((await post(emailPost, {}, { action: "save", email: "dev@example.com" })).searchParams.get("error")).toMatch(/Verify your account's email address first/);
+    raw.prepare("UPDATE users SET email = 'dev@example.com', email_verified = 1 WHERE id = ?").run(users.dev.id);
+    expect((await post(emailPost, {}, { action: "save", email: "dev@example.com\r\nBcc: x@y.z" })).searchParams.get("error")).toMatch(/does not look like/);
+    expect((await post(emailPost, {}, { action: "save", email: "someone@else.test" })).searchParams.get("error")).toMatch(/only to your account's verified address/);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM notify_emails").all()).toEqual([{ n: 0 }]);
+    expect((await post(emailPost, {}, { action: "save", email: "Dev@Example.com" })).searchParams.get("error")).toBeNull();
+    expect((await cron("wrong", "?weekly=1")).status).toBe(404);
+    const res = await cron(await cronToken("session-secret"), "?weekly=1");
+    const { emails } = (await res.json()) as { emails: Array<{ to: string; subject: string; text: string; key: string }> };
+    expect(emails).toHaveLength(1);
+    expect(emails[0].to).toBe("dev@example.com");
+    expect(emails[0].text).toContain("o/r:");
+    expect(emails[0].text).toContain("running out by");
+    // Counted as sent once the scheduled handler says its email binding sent it; one a week, however often it runs.
+    const told = (cronPost as unknown as (r: Request) => Promise<Response>)(
+      Object.assign(new Request("https://vx.test/api/cron", { method: "POST", headers: { "x-voxium-cron": await cronToken("session-secret") }, body: JSON.stringify({ sent: [emails[0].key] }) }), {
+        nextUrl: new URL("https://vx.test/api/cron"),
+      }),
+    );
+    expect(await (await told).json()).toEqual({ claimed: 1 });
+    raw.exec("UPDATE notify_sent SET created_at = datetime('now', '-2 hours') WHERE key LIKE 'digest-try:%'");
+    expect(((await (await cron(await cronToken("session-secret"), "?weekly=1")).json()) as { emails: unknown[] }).emails).toHaveLength(0);
+    await post(emailPost, {}, { action: "stop" });
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM notify_emails").all()).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("the hosted MCP server", () => {
+  async function token(mcp: boolean): Promise<string> {
+    as("lead");
+    const body = new URLSearchParams({ action: "create", name: mcp ? "cloud agent" : "ci", days: "30", ...(mcp ? { mcp: "on" } : {}) }).toString();
+    const req = new Request("https://vx.test/api", { method: "POST", headers: { origin: "https://vx.test", "content-type": "application/x-www-form-urlencoded" }, body });
+    const res = await (tokensPost as unknown as Handler)(req as never, { params: Promise.resolve({ id: String(repoId) }) } as never);
+    return /vxr_[A-Za-z0-9_-]{43}/.exec(await res.text())![0];
+  }
+  let n = 0;
+  const rpc = async (t: string | null, method: string, params: object = {}, headers: Record<string, string> = {}, id: number | null = ++n) => {
+    const res = await (mcpPost as unknown as (r: Request) => Promise<Response>)(
+      new Request("https://vx.test/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(t ? { authorization: `Bearer ${t}` } : {}), ...headers },
+        body: JSON.stringify({ jsonrpc: "2.0", method, params, ...(id === null ? {} : { id }) }),
+      }),
+    );
+    return { status: res.status, body: res.status === 202 ? null : ((await res.json()) as any) };
+  };
+  const call = async (t: string, name: string, args: object) => (await rpc(t, "tools/call", { name, arguments: args })).body.result;
+  const loads = () => (raw.prepare("SELECT COUNT(*) AS n FROM mcp_loads").all() as Array<{ n: number }>)[0].n;
+  beforeEach(() => clearMcpCache());
+
+  it("answers an agent with a token that allows it, with the tools of voxium mcp but proposing", async () => {
+    const t = await token(true);
+    const init = await rpc(t, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    expect(init.body.result.protocolVersion).toBe("2025-03-26");
+    expect(init.body.result.instructions).toContain("o/r");
+    expect((await rpc(t, "notifications/initialized", {}, {}, null)).status).toBe(202);
+    const tools = (await rpc(t, "tools/list")).body.result.tools.map((x: { name: string }) => x.name);
+    expect(tools).toEqual(["get_architecture", "get_rules_for_path", "check_import", "check_change"]);
+    expect((await call(t, "get_architecture", {})).structuredContent.layers).toEqual(["ui", "services", "data"]);
+    expect((await call(t, "get_rules_for_path", { path: "src/data/new.ts" })).structuredContent.module).toBe("data");
+    const up = await call(t, "check_import", { from: "src/data/d.ts", target: "src/ui/Page.ts" });
+    expect(up.structuredContent.allowed).toBe(false);
+    expect((await call(t, "check_import", { from: "src/ui/Page.ts", target: "src/services/s.ts" })).structuredContent.allowed).toBe(true);
+    const change = await call(t, "check_change", { changes: [{ path: "src/data/up.ts", content: `import "../ui/Page";` }] });
+    expect(JSON.stringify(change.structuredContent)).toContain("L1");
+    // One download of main answered all three checks.
+    expect(loads()).toBe(1);
+    expect((await call(t, "propose_architecture_change", {})).isError).toBe(true);
+    expect((await call(t, "get_rules_for_path", { path: "../etc/passwd" })).content[0].text).toMatch(/not a repo relative path/);
+  });
+
+  it("refuses a token that does not allow it, no token, another site's page, and more downloads than the cap", async () => {
+    const plain = await token(false);
+    expect((await rpc(plain, "tools/list")).status).toBe(403);
+    expect((await rpc(null, "tools/list")).status).toBe(401);
+    const t = await token(true);
+    expect((await rpc(t, "tools/list", {}, { origin: "https://evil.test" })).status).toBe(403);
+    expect((await rpc(t, "resources/list")).body.error.code).toBe(-32601);
+    const id = (raw.prepare("SELECT id FROM api_tokens WHERE mcp = 1").all() as Array<{ id: number }>)[0].id;
+    for (let i = 0; i < 30; i++) raw.prepare("INSERT INTO mcp_loads (token_id, repo_id) VALUES (?, ?)").run(id, repoId);
+    const capped = await call(t, "check_import", { from: "src/data/d.ts", target: "src/ui/Page.ts" });
+    expect(capped.isError).toBe(true);
+    expect(capped.content[0].text).toMatch(/as many checks/);
+    // The rules alone need no download.
+    expect((await call(t, "get_architecture", {})).isError).toBeUndefined();
+  });
+});
+
+describe("smaller things", () => {
+  it("filter the dashboard by name and status, from the address", async () => {
+    const org = (await store.getOrgByInstallation(db, 3))!;
+    await store.upsertRepos(db, org.id, Array.from({ length: 6 }, (_, i) => ({ id: 200 + i, full_name: `o/extra-${i}`, default_branch: "main", private: true })));
+    for (const r of raw.prepare("SELECT id FROM repos").all() as Array<{ id: number }>) raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.dev.id, r.id);
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(repoId);
+    as("dev");
+    const page = (search: Record<string, string>) => html(DashboardPage({ searchParams: Promise.resolve(search) } as never));
+    expect(await page({})).toContain('role="search"');
+    const found = await page({ q: "EXTRA-3" });
+    expect(found).toContain("o/extra-3");
+    expect(found).not.toContain("extra-4");
+    expect(found).toContain("1 of 8");
+    const active = await page({ status: "active" });
+    expect(active).toContain("o/r");
+    expect(active).not.toContain("extra-1");
+    expect(await page({ status: "bogus" })).toContain("extra-1");
+  });
+
+  it("export the drift history as CSV, counts only, safe for spreadsheets", async () => {
+    raw.prepare("INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at) VALUES (?, '=cmd|x', 1, 2, 5, 1, 0, 'null', '2026-11-01 10:00:00')").run(repoId);
+    raw.prepare("INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at) VALUES (?, 'abc', 0, 0, 0, 0, 0, 'null', '2026-11-02 10:00:00')").run(repoId);
+    as("dev");
+    const res = await (driftCsv as unknown as Handler)(new Request("https://vx.test/x") as never, { params: Promise.resolve({ id: String(repoId) }) } as never);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe('"analysed_at","commit","complete","new_violations","accepted_debt","excepted","warnings"');
+    expect(text).toContain(`"2026-11-02 10:00:00","abc","no","","","",""`);
+    expect(text).toContain(`"'=cmd|x","yes","2","5","1","0"`);
+    as("eve");
+    expect((await (driftCsv as unknown as Handler)(new Request("https://vx.test/x") as never, { params: Promise.resolve({ id: String(repoId) }) } as never)).status).toBe(404);
+  });
+
+  it("show how to run a pull request's check locally, only for a plain branch name", async () => {
+    const pull = openPull(4, "dev", { "src/ui/Other.ts": "export {};" });
+    await check(pull);
+    as("dev");
+    const page = () => html(PullPage({ params: Promise.resolve({ id: String(repoId), number: "4" }), searchParams: Promise.resolve({}) }));
+    expect(await page()).toContain("voxium check --rules-from refs/remotes/origin/main");
+    w.branches["main;$(curl evil)"] = w.branches.main;
+    pull.base.ref = "main;$(curl evil)";
+    expect(await page()).not.toContain("Run this check on your machine");
   });
 });

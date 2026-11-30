@@ -10,7 +10,7 @@ import type { Env } from "./env";
 import { githubRepoLevel, githubStanding, resolveRole } from "./access";
 import { syncAccess } from "./sign-in";
 import { database, migrations } from "./test-db";
-import { beginCheck, getSelfApproval, listDecisions, listPeople, saveDecision, saveSelfApproval, setTeamLeader, syncMembership, withdrawSelfApproval, removeRepos, type Decision, getRole, getStoredRole, isLatestCheck, listMemberships, listOrgsForUser, listReposForUser, upsertOrg, upsertRepos, upsertUser, type UserRow } from "./store";
+import { beginCheck, getSelfApproval, listDecisions, listPeople, saveDecision, saveSelfApproval, setTeamLeader, syncMembership, withdrawSelfApproval, removeRepos, type Decision, getRole, getRoleByGithubUser, getStoredRole, isLatestCheck, listMemberships, listOrgsForUser, listReposForUser, upsertOrg, upsertRepos, upsertUser, type UserRow } from "./store";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const key = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -163,6 +163,21 @@ describe("repo visibility", () => {
     expect(await listOrgsForUser(db, user.id)).toEqual([]);
   });
 
+  it("revokes a repo's tokens when it moves to another installation", async () => {
+    await upsertRepos(db, await orgId(), [repo(1, "web"), repo(2, "api")]);
+    const repoId = (n: number) => (raw.prepare("SELECT id FROM repos WHERE github_repo_id = ?").all(n)[0] as { id: number }).id;
+    for (const n of [1, 2]) raw.prepare("INSERT INTO api_tokens (repo_id, name, token_hash, prefix, scope, expires_at) VALUES (?, 't', ?, 'p', 'report', '2999-01-01')").run(repoId(n), `h${n}`);
+    // Seen again in the same installation: nothing changes.
+    await upsertRepos(db, await orgId(), [repo(1, "web"), repo(2, "api")]);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM api_tokens WHERE revoked_at IS NULL").all()).toEqual([{ n: 2 }]);
+    const other = await upsertOrg(db, { installation_id: 11, account_id: 501, account_login: "evil", account_type: "Organization" });
+    await upsertRepos(db, other.id, [repo(1, "web")]);
+    expect(raw.prepare("SELECT r.github_repo_id AS repo, t.revoked_at IS NOT NULL AS revoked FROM api_tokens t JOIN repos r ON r.id = t.repo_id ORDER BY r.github_repo_id").all()).toEqual([
+      { repo: 1, revoked: 1 },
+      { repo: 2, revoked: 0 },
+    ]);
+  });
+
   it("handles more repos than one batch holds", async () => {
     const many = Array.from({ length: 120 }, (_, i) => repo(i + 1, `r${i}`));
     many.push(many[0]); // repeated across pages
@@ -215,6 +230,30 @@ describe("temporary loss of access", () => {
     github(w);
     await syncAccess(env, user, "u");
     expect(await getRole(db, user.id, await orgId())).toBe("team_leader");
+  });
+
+  it("ends the Team Leader role when the organization drops out because the person left it", async () => {
+    await setMembership(db, user.id, await orgId(), "team_leader");
+    github(w);
+    await syncAccess(env, user, "u");
+    // Out of the sign in, and GitHub (asked with the app's token) says they are not a member.
+    github({ ...w, installations: [], members: {} });
+    await syncAccess(env, user, "u");
+    expect(await getStoredRole(db, user.id, await orgId())).toBe("member");
+    expect(await listMemberships(db, user.id)).toMatchObject([{ state: "gone", role: "member" }]);
+    // Back in the organization later: no Team Leader role comes back with them.
+    github(w);
+    await syncAccess(env, user, "u");
+    expect(await getRole(db, user.id, await orgId())).toBe("member");
+  });
+
+  it("counts only active memberships for approvals", async () => {
+    await setMembership(db, user.id, await orgId(), "team_leader");
+    expect(await getRoleByGithubUser(db, 1, await orgId())).toBe("team_leader");
+    for (const state of ["gone", "error"]) {
+      raw.prepare("UPDATE memberships SET state = ? WHERE user_id = ?").run(state, user.id);
+      expect(await getRoleByGithubUser(db, 1, await orgId())).toBeNull();
+    }
   });
 
   it("does not give it back when the person left meanwhile", async () => {

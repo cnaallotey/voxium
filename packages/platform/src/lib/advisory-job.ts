@@ -34,7 +34,7 @@ export async function runAdvisory(
   if (!rules.length) return null;
   if (!(await claimReview(env.DB, repo.id, ev.headSha))) return null;
   // No "pending" first: a review the Worker cuts short would leave it pending for good. Nothing is shown until it is done.
-  const status = (state: "success" | "error", text: string) => setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, state, text).catch(() => {});
+  const status = (text: string) => setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, "success", text).catch(() => {});
   let result: Review;
   try {
     result = await review(rules, await pullFiles(), call);
@@ -43,9 +43,10 @@ export async function runAdvisory(
     result = { ok: false, reason: "The review could not be completed. It runs again on the next push." };
   }
   await postComment(env, token, ev, renderAdvisory(result, ev.headSha, rules));
-  // Never "failure": an advisory review informs, it does not block, even where someone requires every status.
-  if (!result.ok) await status("error", result.reason);
-  else await status("success", result.findings.length ? `${result.findings.length} advisory concern(s), not blocking. See the comment.` : "No advisory concerns.");
+  // Always "success": an advisory review informs, it never blocks, even where someone made voxium/advisory a required
+  // check. GitHub treats "error" as a failure there, so a review that could not run says so in its text, as on GitLab.
+  if (!result.ok) await status(`Not reviewed: ${result.reason}`);
+  else await status(result.findings.length ? `${result.findings.length} advisory concern(s), not blocking. See the comment.` : "No advisory concerns.");
   return result;
 }
 

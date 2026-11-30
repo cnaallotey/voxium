@@ -1,7 +1,9 @@
 import { validateArchitecture, type Architecture, type Rule } from "@voxium/core";
 import type { CallModel } from "./advisory";
-import { b64urlDecode, b64urlEncode } from "./crypto";
+import { createHmac } from "node:crypto";
+import { b64urlDecode, b64urlEncode, safeEqual } from "./crypto";
 import type { D1Database } from "./d1";
+import { getEnv } from "./env";
 
 /**
  * Rules drafted from a sentence: a model turns what someone wrote into one rule of the architecture, which Voxium then
@@ -136,14 +138,26 @@ export async function draftRule(arch: Architecture, sentence: string, call: Call
   return checked.ok ? { ok: true, rule: checked.rule, explanation } : { ok: false, reason: `The model drafted a rule Voxium cannot take. ${checked.reason}` };
 }
 
-/** A draft in the address of the proposals page, and back. Base64url of JSON, so it survives being a query value. */
-export function encodeDraft(d: { rule: Rule; explanation: string; sentence: string }): string {
-  return b64urlEncode(JSON.stringify(d));
+/**
+ * A draft in the address of the proposals page, and back: base64url of JSON, so it survives being a query value, and a
+ * signature over it made from SESSION_SECRET. The rule is checked again whatever the link says, but the explanation and
+ * the sentence are shown as they are, so only a draft Voxium itself made is taken: anyone could otherwise send a link
+ * that puts their own words on the page under Voxium's name.
+ */
+const DRAFT_LABEL = "voxium-rule-draft|";
+const draftSignature = (secret: string, payload: string) => b64urlEncode(new Uint8Array(createHmac("sha256", secret).update(DRAFT_LABEL).update(payload).digest()));
+
+export function encodeDraft(d: { rule: Rule; explanation: string; sentence: string }, secret: string = getEnv().SESSION_SECRET): string {
+  if (!secret) throw new Error("SESSION_SECRET is not set.");
+  const payload = b64urlEncode(JSON.stringify(d));
+  return `${payload}.${draftSignature(secret, payload)}`;
 }
-export function decodeDraft(value: string | undefined): { rule: unknown; explanation: string; sentence: string } | null {
-  if (!value || value.length > 8000) return null;
+export function decodeDraft(value: string | undefined, secret: string = getEnv().SESSION_SECRET): { rule: unknown; explanation: string; sentence: string } | null {
+  if (!value || value.length > 8000 || !secret) return null;
+  const [payload, signature, ...rest] = value.split(".");
+  if (!payload || !signature || rest.length || !safeEqual(signature, draftSignature(secret, payload))) return null;
   try {
-    const d = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b64urlDecode(value))) as Record<string, unknown>;
+    const d = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b64urlDecode(payload))) as Record<string, unknown>;
     return {
       rule: d.rule,
       explanation: typeof d.explanation === "string" ? oneLine(d.explanation, MAX_EXPLANATION) : "",

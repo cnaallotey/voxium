@@ -1,7 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "voxium-platform",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
+  // Once a day: Slack reminders, and on Mondays the email digests (see worker.ts). For email, add a send_email binding
+  // named EMAIL with your verified addresses, and the var EMAIL_FROM: Cloudflare Email Routing sends to verified ones only.
+  "triggers": { "crons": ["0 * * * *"] },
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },

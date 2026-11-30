@@ -48,7 +48,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.redirect(url, 303);
     }
     const url = new URL(`${page}#describe`, env.APP_URL);
-    url.searchParams.set("draft", encodeDraft({ rule: draft.rule, explanation: draft.explanation, sentence }));
+    url.searchParams.set("draft", encodeDraft({ rule: draft.rule, explanation: draft.explanation, sentence }, env.SESSION_SECRET));
     return NextResponse.redirect(url, 303);
   } catch (err) {
     console.error("rule draft failed", repo.full_name, (err as Error).message);

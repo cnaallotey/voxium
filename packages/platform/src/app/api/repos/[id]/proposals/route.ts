@@ -1,7 +1,9 @@
 import { applyEdits, ARCH_FILE_PATH, createProposal, isSourcePath } from "@voxium/core";
+import { publicName } from "@/lib/accounts";
 import { NextResponse, type NextRequest } from "next/server";
 import { parseArch } from "@/lib/analysis";
-import { getEnv } from "@/lib/env";
+import { getEnv, waitUntil } from "@/lib/env";
+import { notifyOrg, slackLink, slackText } from "@/lib/notify";
 import { getBranchSha, getFileAtRef, listTree } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
 import { rulesHash } from "@/lib/proposals";
@@ -110,6 +112,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       change_json: JSON.stringify({ ...p.change, ...(architecture ? { against } : {}) }),
     });
     await audit(env.DB, org.id, user.id, "proposal_created", `${repo.full_name} #${id}`);
+    waitUntil(notifyOrg(env, org.id, "proposal", `New proposal in ${slackText(repo.full_name)}: ${slackLink(`${env.APP_URL}/repos/${repo.id}/proposals/${id}`, `#${id} ${p.title}`)}, asked for by ${slackText(publicName(user))}. It waits for an Owner or Team Leader.`));
     return back(`/repos/${repo.id}/proposals/${id}`);
   } catch (err) {
     console.error("proposal failed", repo.full_name, err);

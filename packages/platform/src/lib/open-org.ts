@@ -4,6 +4,9 @@ import { getEnv, type Env } from "./env";
 import { getInstallationToken } from "./github";
 import { getOrg, getRole, type OrgRow, type UserRow } from "./store";
 
+/** An organization of Voxium's own, without a GitHub installation. */
+export const isWorkspace = (org: Pick<OrgRow, "account_type">) => org.account_type === "Workspace";
+
 export interface OwnedOrg {
   env: Env;
   user: UserRow;
@@ -16,7 +19,10 @@ export async function openOwnedOrg(id: string): Promise<OwnedOrg | null> {
   const env = getEnv();
   const user = await currentUser();
   const org = user && (await getOrg(env.DB, Number(id)));
-  if (!user || !org || !(await getRole(env.DB, user.id, org.id))) return null;
+  const stored = user && org ? await getRole(env.DB, user.id, org.id) : null;
+  if (!user || !org || !stored) return null;
+  // A workspace has no GitHub to ask: Voxium keeps its roles.
+  if (isWorkspace(org)) return stored === "owner" ? { env, user, org, token: "" } : null;
   try {
     const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, org.installation_id);
     return (await githubStanding(token, org, user)) === "owner" ? { env, user, org, token } : null;
@@ -40,12 +46,43 @@ export async function openManagedOrg(id: string): Promise<ManagedOrg | null> {
   const org = user && (await getOrg(env.DB, Number(id)));
   const stored = user && org ? await getRole(env.DB, user.id, org.id) : null;
   if (!user || !org || !stored) return null;
+  if (isWorkspace(org)) return stored === "owner" || stored === "team_leader" ? { env, user, org, token: "", role: stored } : null;
   try {
     const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, org.installation_id);
     const role = resolveRole(await githubStanding(token, org, user), stored);
     return role === "owner" || role === "team_leader" ? { env, user, org, token, role } : null;
   } catch (err) {
     console.error("role check failed", org.account_login, err);
+    return null;
+  }
+}
+
+export interface MemberOrg extends OwnedOrg {
+  /** The role GitHub confirms right now: an outside collaborator has none. */
+  role: "owner" | "team_leader" | "member";
+}
+
+/**
+ * The org, for someone GitHub confirms right now is one of its people: an Owner, or a member of the organization. An
+ * outside collaborator of some of its repositories is refused, whatever the role on record says, as is everyone when
+ * GitHub cannot say. What belongs to the whole organization rather than to one repository, such as its GitLab
+ * projects, is shown only through this.
+ */
+export async function openMemberOrg(id: string | number): Promise<MemberOrg | null> {
+  const env = getEnv();
+  const user = await currentUser();
+  const org = user && (await getOrg(env.DB, Number(id)));
+  const stored = user && org ? await getRole(env.DB, user.id, org.id) : null;
+  if (!user || !org || !stored) return null;
+  // A workspace has no GitHub to ask and no outside collaborators: Voxium keeps its roles.
+  if (isWorkspace(org)) return { env, user, org, token: "", role: stored };
+  try {
+    const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, org.installation_id);
+    const standing = await githubStanding(token, org, user);
+    if (standing === "outside") return null;
+    return { env, user, org, token, role: resolveRole(standing, stored) };
+  } catch (err) {
+    console.error("member check failed", org.account_login, err);
     return null;
   }
 }

@@ -3,9 +3,10 @@ import { TableWrap } from "@/components/ui";
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Cookie Notice · Voxium" };
+export const metadata = pageMeta({ title: "Cookie Notice", description: "The cookies Voxium sets, and why each one is needed.", path: "/legal/cookies", image: "default" });
 
 const SECTIONS: Array<[string, string]> = [
   ["what", "The cookies we set"],

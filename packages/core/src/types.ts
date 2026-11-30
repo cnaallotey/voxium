@@ -1,4 +1,5 @@
 import type { OpaqueImport } from "./imports.js";
+import type { ContractDef } from "./contracts.js";
 
 export type Severity = "block" | "warn";
 
@@ -113,6 +114,11 @@ export interface Architecture {
   aliases?: Record<string, string[]>;
   /** Overrides of organization rules, approved like any change to the rules. */
   overrides?: Override[];
+  /**
+   * API and message definitions other services depend on. Read from the base branch: a pull request that changes one in a
+   * way that can break those services needs approval of that exact commit.
+   */
+  contracts?: ContractDef[];
   meta?: { approvedBy?: string; updated?: string; /** The organization rule set the org rules come from. */ orgRules?: { org: string; version: number } };
 }
 
@@ -125,6 +131,11 @@ export interface ImportEdge {
   specifier: string;
   /** Line of the import in the file, counting from 1. */
   line?: number;
+  /**
+   * For an import of a Go package, the package folder ("" for the root). The import has an edge to each Go file of the
+   * folder, and the rules judge it once, by the folder, so that a file added to the package is no new violation.
+   */
+  goPackage?: string;
 }
 
 /** A place where a file loads something that cannot be told from its code. */

@@ -6,8 +6,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { buildGraphFromFiles, expandSymlinks, IGNORE_DIRS, isSourcePath, type BuildGraphOptions, type FileMap } from "./graph.js";
+import { buildGraphFromFiles, compiledAsLinked, expandSymlinks, IGNORE_DIRS, isSourcePath, type BuildGraphOptions, type FileMap } from "./graph.js";
 import { isConfigPath } from "./resolve.js";
+import { isGoModPath } from "./go.js";
 import { ARCH_FILE_PATH, BASELINE_FILE_PATH, PROTECTED_FILES, parseBaseline, type ProtectedContents } from "./protect.js";
 import { validateArchitecture } from "./schema.js";
 import type { Proposal } from "./tools.js";
@@ -33,7 +34,7 @@ function walk(root: string, dir: string, acc: FileMap, links: Record<string, str
 }
 
 /** Source files, and the config files that say what their imports stand for. */
-const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel);
+const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel) || isGoModPath(rel);
 
 /** No fsmonitor command, which a repository's config could name, runs while Voxium reads it. */
 const SAFE_GIT = ["-c", "core.fsmonitor=false"];
@@ -68,6 +69,43 @@ interface Tree {
   links: Record<string, string>;
   /** Source paths that are symlinks leading out of the project or nowhere, whose contents are not known. */
   outside: string[];
+  /** Go and Python files that are symlinks to a file of the project that could not be read, or to nothing in it. */
+  unknown?: string[];
+}
+
+/**
+ * The Go and Python files that are symlinks to a file that was not read because it is no source or config file, with
+ * that file. Go and Python compile such a link as what it leads to, so it has to be read. A link to a folder is not one.
+ */
+function linksToRead(files: FileMap, links: Record<string, string>, paths: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let sorted: string[] | undefined;
+  for (const [link, first] of Object.entries(links)) {
+    if (!compiledAsLinked(link) || Object.hasOwn(files, link)) continue;
+    let target = first;
+    for (let hops = 0; hops < 40 && Object.hasOwn(links, target); hops++) target = links[target];
+    if (Object.hasOwn(files, target) || isSourcePath(target)) continue;
+    sorted ??= [...paths].sort();
+    const i = lowerBound(sorted, `${target}/`);
+    if (i < sorted.length && sorted[i].startsWith(`${target}/`)) continue;
+    out.set(link, target);
+  }
+  return out;
+}
+
+/**
+ * Read what the Go and Python links lead to, with `read` for the files of the project that are not links (null for one
+ * that cannot be read), and expand the links. Those whose target could not be read are unknown.
+ */
+function expandWithTargets(files: FileMap, links: Record<string, string>, paths: string[], read: (targets: string[]) => Record<string, string | null>): Pick<Tree, "files" | "unknown"> {
+  const wanted = linksToRead(files, links, paths);
+  const listed = new Set(paths);
+  const readable = [...new Set(wanted.values())].filter((t) => listed.has(t) && !Object.hasOwn(links, t)).sort();
+  const got = readable.length ? read(readable) : {};
+  const targets: FileMap = {};
+  for (const [t, text] of Object.entries(got)) if (text !== null) targets[t] = text;
+  const unknown = [...wanted].filter(([, t]) => !Object.hasOwn(targets, t)).map(([link]) => link).sort();
+  return { files: expandSymlinks(files, links, targets), unknown };
 }
 
 /** The source files, and the paths of all files, source or not. */
@@ -78,7 +116,17 @@ function readProject(root: string): Tree {
   const paths: string[] = [];
   const outside: string[] = [];
   collect(abs, abs, files, links, paths, outside);
-  return { files: expandSymlinks(files, links), ...linkedPaths(paths, links), outside };
+  const read = (targets: string[]) =>
+    Object.fromEntries(
+      targets.map((t) => {
+        try {
+          return [t, fs.readFileSync(path.join(abs, t), "utf8")];
+        } catch {
+          return [t, null];
+        }
+      }),
+    );
+  return { ...expandWithTargets(files, links, paths, read), ...linkedPaths(paths, links), outside };
 }
 
 /**
@@ -102,17 +150,26 @@ function addLink(root: string, p: string, links: Record<string, string>, paths: 
  * The graph with the source paths that are symlinks leading out of the project as files that could not be read, as the
  * platform counts them: what they import is not known, so a check that skipped them would prove nothing.
  */
-function withOutside(graph: ProjectGraph, outside: string[]): ProjectGraph {
+function withOutside(graph: ProjectGraph, outside: string[], unknown: string[] = []): ProjectGraph {
   for (const file of outside) {
     if (!graph.files.includes(file)) graph.files.push(file);
     graph.unparsed.push({ file, reason: "is a symlink that leads outside the project, so what it holds is not known" });
+  }
+  if (unknown.length) {
+    // Read as code that cannot be read; said here as what it is.
+    const set = new Set(unknown);
+    graph.unparsed = graph.unparsed.filter((u) => !set.has(u.file));
+    for (const file of unknown) {
+      if (!graph.files.includes(file)) graph.files.push(file);
+      graph.unparsed.push({ file, reason: "is a symlink to a file that could not be read or is not in the project, so what it holds is not known" });
+    }
   }
   return graph;
 }
 
 /** The graph of a tree read from disk or from git. */
-export function graphOfTree(tree: Pick<Tree, "files" | "paths" | "links" | "outside">, opts: BuildGraphOptions = {}, root?: string): ProjectGraph {
-  return withOutside(buildGraphFromFiles(tree.files, { paths: tree.paths, links: tree.links, ...opts }, root), tree.outside);
+export function graphOfTree(tree: Pick<Tree, "files" | "paths" | "links" | "outside" | "unknown">, opts: BuildGraphOptions = {}, root?: string): ProjectGraph {
+  return withOutside(buildGraphFromFiles(tree.files, { paths: tree.paths, links: tree.links, ...opts }, root), tree.outside, tree.unknown);
 }
 
 /**
@@ -225,12 +282,14 @@ interface Blob {
 function readFilesAtCommit(root: string, sha: string, want: (rel: string) => boolean = wanted): Tree {
   const blobs: Blob[] = [];
   const paths: string[] = [];
+  const ids = new Map<string, string>();
   for (const entry of git(root, ["ls-tree", "-r", "-z", sha]).split("\0")) {
     const m = /^(\d+) blob (\S+)\t([^]+)$/.exec(entry);
     if (m) paths.push(m[3]);
+    if (m && m[1] !== "120000") ids.set(m[3], m[2]);
     if (m && (m[1] === "120000" || want(m[3]))) blobs.push({ rel: m[3], link: m[1] === "120000", id: m[2] });
   }
-  return readBlobs(root, blobs, paths);
+  return readBlobs(root, blobs, paths, ids);
 }
 
 /**
@@ -241,6 +300,7 @@ export function readStaged(root: string, extra: readonly string[] = []): Tree & 
   const blobs: Blob[] = [];
   const paths: string[] = [];
   const more: Blob[] = [];
+  const ids = new Map<string, string>();
   for (const entry of git(root, ["ls-files", "-s", "-z"]).split("\0")) {
     if (!entry) continue;
     const m = /^(\d+) (\S+) (\d)\t([^]+)$/.exec(entry);
@@ -249,10 +309,11 @@ export function readStaged(root: string, extra: readonly string[] = []): Tree & 
     if (m[1] === "160000") continue; // a submodule
     paths.push(m[4]);
     const blob = { rel: m[4], link: m[1] === "120000", id: m[2] };
+    if (!blob.link) ids.set(blob.rel, blob.id);
     if (blob.link || wanted(blob.rel)) blobs.push(blob);
     if (!blob.link && extra.includes(blob.rel)) more.push(blob);
   }
-  const tree = readBlobs(root, blobs, paths);
+  const tree = readBlobs(root, blobs, paths, ids);
   const texts = readBlobs(root, more, []).files;
   return { ...tree, extra: Object.fromEntries(extra.map((p) => [p, Object.hasOwn(texts, p) ? texts[p] : null])) };
 }
@@ -268,12 +329,34 @@ export function changedSince(root: string, ref: string): string[] {
   return [...new Set(`${diff}\0${untracked}`.split("\0").filter(Boolean))].sort();
 }
 
-/** The blobs read at once, as files or, for symlinks, as where they lead. */
-function readBlobs(root: string, blobs: Blob[], paths: string[]): Tree {
+/**
+ * The blobs read at once, as files or, for symlinks, as where they lead. With the blob of each file that is not a link,
+ * what a Go or Python link leads to is read too.
+ */
+function readBlobs(root: string, blobs: Blob[], paths: string[], ids?: ReadonlyMap<string, string>): Tree {
   const files: FileMap = {};
   const links: Record<string, string> = {};
   const outside: string[] = [];
   if (!blobs.length) return { files, ...linkedPaths(paths, links), outside };
+  for (const { rel, text, link } of catBlobs(root, blobs)) {
+    if (link) {
+      const to = path.posix.normalize(path.posix.join(path.posix.dirname(rel), text));
+      if (!to.startsWith("..") && !text.startsWith("/")) links[rel] = to;
+      else if (isSourcePath(rel)) outside.push(rel);
+    } else files[rel] = text;
+  }
+  const read = (targets: string[]) => {
+    const found = targets.flatMap((rel) => (ids?.has(rel) ? [{ rel, link: false, id: ids.get(rel)! }] : []));
+    const texts: Record<string, string | null> = Object.fromEntries(targets.map((t) => [t, null]));
+    for (const b of found.length ? catBlobs(root, found) : []) texts[b.rel] = b.text;
+    return texts;
+  };
+  return { ...expandWithTargets(files, links, paths, read), ...linkedPaths(paths, links), outside };
+}
+
+/** The contents of blobs, read at once. */
+function catBlobs(root: string, blobs: Blob[]): Array<{ rel: string; link: boolean; text: string }> {
+  const read: Array<{ rel: string; link: boolean; text: string }> = [];
   const out = execFileSync("git", [...SAFE_GIT, "cat-file", "--batch"], {
     cwd: root,
     input: blobs.map((b) => `${b.id}\n`).join(""),
@@ -287,13 +370,9 @@ function readBlobs(root: string, blobs: Blob[], paths: string[]): Tree {
     if (id !== b.id || type !== "blob" || !Number.isInteger(size)) throw new Error("git cannot read the commit");
     const text = out.toString("utf8", end + 1, end + 1 + size);
     at = end + 1 + size + 1;
-    if (b.link) {
-      const to = path.posix.normalize(path.posix.join(path.posix.dirname(b.rel), text));
-      if (!to.startsWith("..") && !text.startsWith("/")) links[b.rel] = to;
-      else if (isSourcePath(b.rel)) outside.push(b.rel);
-    } else files[b.rel] = text;
+    read.push({ rel: b.rel, link: b.link, text });
   }
-  return { files: expandSymlinks(files, links), ...linkedPaths(paths, links), outside };
+  return read;
 }
 
 /**

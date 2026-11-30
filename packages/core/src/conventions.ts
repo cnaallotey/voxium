@@ -3,6 +3,14 @@ import { EVERY_MODULE } from "./schema.js";
 import type { Architecture, NamingStyle, Rule, Violation } from "./types.js";
 import type { Dependency } from "./check.js";
 
+/** A Go package folder as violation ids and messages name it, ending in "/" so that it is never taken for a file. */
+export const goFolder = (dir: string) => (dir ? `${dir}/` : "./");
+
+/** What a direct import is of, in a violation id: the file, or the folder of a Go package. */
+export const importTarget = (d: Pick<Dependency, "to" | "goPackage">) => (d.goPackage !== undefined ? goFolder(d.goPackage) : d.to!);
+/** What an indirect dependency goes through, in a violation id: the file outside every module, or the folder of a Go package. */
+export const throughTarget = (d: Pick<Dependency, "via" | "goPackage">) => (d.goPackage !== undefined ? goFolder(d.goPackage) : d.via!);
+
 type Naming = Extract<Rule, { type: "naming" }>;
 type Placement = Extract<Rule, { type: "placement" }>;
 type PublicApi = Extract<Rule, { type: "public_api" }>;
@@ -172,24 +180,25 @@ function publicApi(rules: PublicApi[], deps: Dependency[], out: Found[]): void {
     const imports = new Map<string, Dependency>();
     for (const d of deps) {
       if (d.toMod !== r.module || !d.to) continue;
-      if (!d.via && isEntry(d.to)) continue;
+      // A Go package is imported as a folder: through any entry of it.
+      if (!d.via && (d.goPackage !== undefined ? (d.reached ?? [d.to]).some(isEntry) : isEntry(d.to))) continue;
       // A path cannot hold "\0", so a direct import and one through another file never share a key.
-      const key = d.via ? `${d.from}\0${d.via}` : `${d.from}->${d.to}`;
+      const key = d.via ? `${d.from}\0${throughTarget(d)}` : `${d.from}->${importTarget(d)}`;
       const old = imports.get(key);
       if (old && (old.line ?? Infinity) <= (d.line ?? Infinity)) continue;
       imports.set(key, d);
     }
     const fix = (d: Dependency) =>
-      `Import it through ${r.entries.length > 1 ? "one of the entries" : "the entry"} of "${r.module}": ${r.entries.join(", ")}.${d.via ? ` Or assign ${d.via} to a module so its own imports are checked.` : ""}`;
+      `Import it through ${r.entries.length > 1 ? "one of the entries" : "the entry"} of "${r.module}": ${r.entries.join(", ")}.${d.via ? ` Or assign ${throughTarget(d)} to a module so its own imports are checked.` : ""}`;
     for (const d of imports.values()) {
       const base = { ruleId: r.id, severity: r.severity, file: d.from, line: d.line, fix: fix(d), rationale: r.rationale };
       if (!d.via) {
-        out.push({ ...base, key: `${d.from}->${d.to}`, message: `${d.from} (${d.fromMod}) imports ${d.to}. It is not a public entry of module "${r.module}".` });
+        out.push({ ...base, key: `${d.from}->${importTarget(d)}`, message: `${d.from} (${d.fromMod}) imports ${importTarget(d)}. ${d.goPackage !== undefined ? "None of its files is" : "It is not"} a public entry of module "${r.module}".` });
         continue;
       }
       const files = notEntries(d.reached ?? [d.to!]);
-      const through = ` through ${d.via}, which is outside every module`;
-      const whole = `${d.from}->${d.via}=>${r.module}`;
+      const through = ` through ${throughTarget(d)}, which is outside every module`;
+      const whole = `${d.from}->${throughTarget(d)}=>${r.module}`;
       if (files.length > MAX_REACHED) {
         out.push({
           ...base,
@@ -199,7 +208,7 @@ function publicApi(rules: PublicApi[], deps: Dependency[], out: Found[]): void {
         continue;
       }
       for (const to of files) {
-        out.push({ ...base, key: `${d.from}->${d.via}=>${to}`, acceptedAs: `${r.id}:${whole}`, message: `${d.from} (${d.fromMod}) reaches ${to}${through}. It is not a public entry of module "${r.module}".` });
+        out.push({ ...base, key: `${d.from}->${throughTarget(d)}=>${to}`, acceptedAs: `${r.id}:${whole}`, message: `${d.from} (${d.fromMod}) reaches ${to}${through}. It is not a public entry of module "${r.module}".` });
       }
     }
   }

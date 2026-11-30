@@ -12,9 +12,48 @@ interface Props {
   searchParams: Promise<{ before?: string; action?: string; error?: string }>;
 }
 
+/** Each action the log records, in plain words. The raw name stays visible, small, next to it. */
+const ACTION: Record<string, string> = {
+  access_removed: "Lost access",
+  advisory_disabled: "Turned off the advisory review",
+  advisory_enabled: "Turned on the advisory review",
+  audit_exported: "Downloaded the activity log",
+  decisions_pr: "Opened pull request for the history of rule changes",
+  fix_imports_pr: "Opened pull request with suggested fixes",
+  gitlab_connected: "Connected a GitLab project",
+  gitlab_disconnected: "Disconnected a GitLab project",
+  invite_revoked: "Cancelled an invitation",
+  member_invited: "Invited someone",
+  member_joined: "Joined",
+  member_removed: "Removed someone",
+  notifications_changed: "Changed Slack notifications",
+  org_rules_saved: "Saved organization rules",
+  org_update_proposed: "Requested an organization rules update",
+  proposal_approved: "Approved a change request",
+  proposal_created: "Requested a rule change",
+  proposal_imported: "Picked up a change request from a pull request",
+  proposal_pr: "Opened pull request for a change request",
+  proposal_rejected: "Rejected a change request",
+  regenerate_pr: "Opened pull request to update the agent files",
+  role_changed: "Role changed",
+  rule_drafted: "Drafted a rule from plain words",
+  self_approval_withdrawn: "Took back own approval",
+  self_approved: "Approved own rule change",
+  setup_drafted: "Drafted the setup",
+  setup_pr: "Opened setup pull request",
+  setup_reviewed: "Reviewed the suggested setup",
+  sign_in: "Signed in",
+  snapshot_run: "Checked the main branch",
+  token_created: "Created an access token",
+  token_revoked: "Revoked an access token",
+  workspace_created: "Created the workspace",
+};
+
+const label = (action: string) => ACTION[action] ?? `${action.charAt(0).toUpperCase()}${action.slice(1).replace(/_/g, " ")}`;
+
 /** Who did what and when in an organization. For its Owners only, as GitHub confirms them now. */
 export default async function AuditPage({ params, searchParams }: Props) {
-  if (!(await currentUser())) redirect("/api/auth/login");
+  if (!(await currentUser())) redirect("/signin");
   const open = await openOwnedOrg((await params).id);
   if (!open) notFound();
   const { env, org } = open;
@@ -28,41 +67,57 @@ export default async function AuditPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <PageHeader crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Audit log"]]} title="Audit log" lead="Who did what, and when, newest first." />
+      <PageHeader
+        crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Activity log"]]}
+        title="Activity log"
+        lead="See who did what in this organization, and when. Newest first."
+      />
       <OrgTabs id={org.id} current="audit" role="owner" />
       <ErrorNotice error={q.error} />
       <div className="row">
         <form method="get" className="form-actions">
-          <select name="action" defaultValue={action ?? ""} aria-label="Action">
-            <option value="">Every action</option>
+          <select name="action" defaultValue={action ?? ""} aria-label="Show one kind of activity">
+            <option value="">All activity</option>
             {actions.map((a) => (
-              <option key={a} value={a}>{a}</option>
+              <option key={a} value={a}>{label(a)}</option>
             ))}
           </select>
-          <button type="submit" className="secondary">Filter</button>
+          <button type="submit" className="secondary">Show</button>
         </form>
         <form method="post" action={`/api/orgs/${org.id}/audit`} className="form-actions">
           {action && <input type="hidden" name="action" value={action} />}
-          <button type="submit" name="format" value="csv" className="secondary">Export CSV</button>
-          <button type="submit" name="format" value="json" className="secondary">Export JSON</button>
+          <button type="submit" name="format" value="csv" className="secondary">Download as CSV</button>
+          <button type="submit" name="format" value="json" className="secondary">Download as JSON</button>
         </form>
       </div>
       <TableWrap>
         <table>
-          <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
+          <thead><tr><th>When</th><th>Who</th><th>What happened</th><th>Details</th></tr></thead>
           <tbody>
             {page.map((r) => (
               <tr key={r.id}>
                 <td className="muted">{r.created_at}</td>
                 <td>{r.login ?? <span className="muted">Voxium</span>}</td>
-                <td><code>{r.action}</code></td>
-                <td>{r.detail}</td>
+                <td>
+                  <span title={r.action}>{label(r.action)}</span>
+                </td>
+                <td className="muted small">{r.detail}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </TableWrap>
-      {page.length === 0 && <Empty>Nothing logged{action ? " for this action" : ""}.</Empty>}
+      {page.length === 0 && (
+        <Empty>
+          {action ? (
+            <>
+              Nothing of this kind logged yet. <a href={`/orgs/${org.id}/audit`}>Show all activity</a>
+            </>
+          ) : (
+            "Nothing logged yet. Sign-ins, rule changes and approvals appear here as they happen."
+          )}
+        </Empty>
+      )}
       {more && <p><a className="btn secondary" href={more}>Older entries</a></p>}
     </>
   );

@@ -63,8 +63,7 @@ export function MkNav({ signedIn }: { signedIn: boolean }) {
   const cta = signedIn ? (
     <a className="mk-btn mk-btn-light mk-btn-sm" href="/dashboard">Dashboard</a>
   ) : (
-    <a className="mk-btn mk-btn-light mk-btn-sm" href="/api/auth/login">
-      <Icon name="github" size={16} />
+    <a className="mk-btn mk-btn-light mk-btn-sm" href="/signin">
       Sign in
     </a>
   );
@@ -161,16 +160,16 @@ export function PageHero({ label, title, sub, children }: { label: string; title
 }
 
 /** Sign in, or open the dashboard for someone who already has. */
-export function PrimaryCta({ signedIn, label = "Sign in with GitHub" }: { signedIn?: boolean; label?: string }) {
+export function PrimaryCta({ signedIn, label = "Get started free" }: { signedIn?: boolean; label?: string }) {
   return signedIn ? (
     <a className="mk-btn mk-btn-light" href="/dashboard">
       Open dashboard
       <Icon name="arrow" size={18} />
     </a>
   ) : (
-    <a className="mk-btn mk-btn-light" href="/api/auth/login">
-      <Icon name="github" size={18} />
+    <a className="mk-btn mk-btn-light" href="/signup">
       {label}
+      <Icon name="arrow" size={18} />
     </a>
   );
 }
@@ -179,7 +178,7 @@ export function PrimaryCta({ signedIn, label = "Sign in with GitHub" }: { signed
 export function CtaBand({
   eyebrow = "Less drift. More shipping.",
   title = "Your architecture. Already enforced.",
-  sub = "Sign in with GitHub, install the app on a repository and review what Voxium infers. Nothing is written until you open the setup pull request.",
+  sub = "Create an account, connect GitHub or GitLab, and review what Voxium infers. Nothing is written until you open the setup pull request.",
   signedIn,
 }: {
   eyebrow?: string;

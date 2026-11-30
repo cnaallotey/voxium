@@ -8,5 +8,7 @@ export async function currentUser(): Promise<UserRow | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = await readSessionToken(env.SESSION_SECRET, token);
   if (!session) return null;
-  return getUser(env.DB, session.uid);
+  const user = await getUser(env.DB, session.uid);
+  // A session from before the password changed no longer counts.
+  return user && !user.suspended_at && (session.sv ?? 0) === (user.session_version ?? 0) ? user : null;
 }

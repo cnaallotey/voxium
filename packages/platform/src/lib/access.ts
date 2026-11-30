@@ -23,6 +23,8 @@ export type Standing = "owner" | "member" | "outside";
  * because a login can be renamed and taken over by someone else.
  */
 export async function githubStanding(token: string, account: Account, user: GithubUser): Promise<Standing> {
+  // Without GitHub linked, nobody is anyone on GitHub, whatever their login says.
+  if (user.github_id <= 0) return "outside";
   if (account.account_type !== "Organization") {
     return account.account_id !== null && account.account_id === user.github_id ? "owner" : "outside";
   }
@@ -45,6 +47,7 @@ export function canManage(role: Role | null): boolean {
 
 /** What the person can do in a repo right now, according to GitHub. Null means no access. */
 export async function githubRepoLevel(token: string, fullName: string, user: GithubUser): Promise<AccessLevel | null> {
+  if (user.github_id <= 0) return null;
   const res = await gh(token, `/repos/${fullName}/collaborators/${encodeURIComponent(user.login)}/permission`);
   if (res.status === 404) return null;
   const p = await ok<{ permission: string; user: { id: number } | null }>(res, "read permission");

@@ -4,9 +4,10 @@ import { ProductMock, RuleMini } from "@/components/marketing-art";
 import { ShaderCanvas } from "@/components/shader-canvas";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "How it works · Voxium" };
+export const metadata = pageMeta({ title: "How it works", description: "Voxium infers your architecture, puts the rules where coding agents read them, checks every pull request against the rules of its base branch, and changes them only through approved proposals.", path: "/how-it-works", image: "how-it-works" });
 
 const LOOP: Array<[IconName, string, string]> = [
   ["spark", "Define", "Voxium scans the import graph, detects folders, layers and frameworks, and proposes modules, a layer order and rules, each with how sure it is. Keep, rename, re-path or reorder what it found, or start from a template."],
@@ -36,8 +37,12 @@ const MORE: Array<[IconName, string, string]> = [
   ["lock", "Exceptions", "Scoped to a rule and some files, with an owner, a reason and an expiry date. An expired exception fails the check."],
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
+  ["branch", "API contracts", "List your OpenAPI, protobuf or JSON Schema files. A change that adds passes; one that can break the services using them needs approval of that exact commit, with what breaks spelled out."],
   ["chart", "A visual layer editor", "Drag layers into order, or move them from the keyboard, and see which modules sit where before anything is written."],
-  ["terminal", "Python too", "Packages, relative imports, src/ layouts and projects in a sub folder, by the same rules as TypeScript, JavaScript and Vue."],
+  ["terminal", "Python and Go too", "Python packages and relative imports, Go modules through go.mod and go.work, by the same rules as TypeScript, JavaScript and Vue."],
+  ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
+  ["cycle", "Fix and preview in bulk", "See what a proposed rule would fail before it is proposed, and point every import that skips a module's entry at it in one pull request."],
+  ["shield", "Rules for cloud agents", "A hosted MCP server, so agents that run without the CLI check imports and changes against your rules too."],
 ];
 
 export default async function HowItWorks() {

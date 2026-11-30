@@ -1,4 +1,4 @@
-import { conventionViolations } from "./conventions.js";
+import { conventionViolations, importTarget, throughTarget } from "./conventions.js";
 import { connection, locateCycle, moduleGraph } from "./cycles.js";
 import { compileGlob, compileGlobs } from "./glob.js";
 import { effectiveRules } from "./org.js";
@@ -64,10 +64,17 @@ export interface Dependency {
   line?: number;
   /**
    * From fileDependencies only, for an indirect dependency on one of the modules it was asked about: every file of that
-   * module the dependency reaches, sorted. `to` is the first of them.
+   * module the dependency reaches, sorted. `to` is the first of them. For a direct import of a Go package, always: the
+   * files of the package in that module, sorted.
    */
   reached?: readonly string[];
+  /**
+   * For an import of a Go package: its folder, the target when direct, or the folder outside every module it goes
+   * through. One Dependency stands for every file of the package, and ids name the folder. See goFolder.
+   */
+  goPackage?: string;
 }
+
 
 const TEST_FILE = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[^/]+$/;
 
@@ -129,6 +136,18 @@ function dependencies(graph: ProjectGraph, modOf: Map<string, string>, everyFile
   };
 
   const out: Dependency[] = [];
+  // An import of a Go package has an edge to each of its files, and is one Dependency for each module or package it
+  // reaches: the files it reaches are gathered, the lowest line kept, and `to` and `via` are the first files in path order.
+  const go = new Map<string, { dep: Dependency; files: Set<string>; vias: Set<string> }>();
+  const goDep = (key: string, dep: Dependency, files: Iterable<string>, via?: string) => {
+    let hit = go.get(key);
+    if (!hit) {
+      go.set(key, (hit = { dep, files: new Set(), vias: new Set() }));
+      out.push(dep);
+    } else if ((dep.line ?? Infinity) < (hit.dep.line ?? Infinity)) hit.dep.line = dep.line;
+    for (const f of files) hit.files.add(f);
+    if (via !== undefined) hit.vias.add(via);
+  };
   for (const e of graph.edges) {
     const { from, line } = e;
     const fromMod = modOf.get(from);
@@ -138,15 +157,22 @@ function dependencies(graph: ProjectGraph, modOf: Map<string, string>, everyFile
       continue;
     }
     if (!e.to) continue;
+    const dir = e.goPackage;
     const toMod = modOf.get(e.to);
     if (toMod) {
-      if (toMod !== fromMod) out.push({ from, fromMod, to: e.to, toMod, line });
+      if (toMod === fromMod) continue;
+      if (dir === undefined) out.push({ from, fromMod, to: e.to, toMod, line });
+      else goDep(`${from}\0${dir}\0${toMod}`, { from, fromMod, to: e.to, toMod, line, goPackage: dir }, [e.to]);
       continue;
     }
     if (TEST_FILE.test(from) && !imported.has(from)) continue;
     const r = reach(e.to);
     for (const [mod, files] of r.modules) {
       if (mod === fromMod) continue;
+      if (dir !== undefined) {
+        goDep(`${from}\0${dir}\0\0${mod}`, { from, fromMod, to: e.to, toMod: mod, via: e.to, line, goPackage: dir }, files, e.to);
+        continue;
+      }
       if (!everyFile.has(mod)) {
         for (const file of files) out.push({ from, fromMod, to: file, toMod: mod, via: e.to, line });
         continue;
@@ -156,7 +182,18 @@ function dependencies(graph: ProjectGraph, modOf: Map<string, string>, everyFile
       if (!reached) r.sorted.set(mod, (reached = [...files].sort()));
       out.push({ from, fromMod, to: reached[0], toMod: mod, via: e.to, line, reached });
     }
-    for (const pkg of r.pkgs) out.push({ from, fromMod, pkg, via: e.to, line });
+    for (const pkg of r.pkgs) {
+      if (dir !== undefined) goDep(`${from}\0${dir}\0\0\0${pkg}`, { from, fromMod, pkg, via: e.to, line, goPackage: dir }, [], e.to);
+      else out.push({ from, fromMod, pkg, via: e.to, line });
+    }
+  }
+  for (const { dep, files, vias } of go.values()) {
+    if (vias.size) dep.via = [...vias].sort()[0];
+    if (!files.size) continue;
+    const sorted = [...files].sort();
+    dep.to = sorted[0];
+    // Direct, or on a module asked about: every file. Otherwise one, as for any other import through a file.
+    if (!dep.via || everyFile.has(dep.toMod!)) dep.reached = sorted;
   }
   return out;
 }
@@ -333,19 +370,20 @@ export function checkArchitecture(
   const between: CycleImport[] = [];
 
   for (const d of moduleDependencies(graph, modOf)) {
-    const through = d.via ? ` through ${d.via}, which is outside every module` : "";
-    const viaFix = d.via ? ` Or assign ${d.via} to a module so its own imports are checked.` : "";
+    const through = d.via ? ` through ${throughTarget(d)}, which is outside every module` : "";
+    const viaFix = d.via ? ` Or assign ${throughTarget(d)} to a module so its own imports are checked.` : "";
 
     if (d.pkg) {
       for (const r of denyExt) {
         const applies = r.module === EVERY_MODULE ? !r.except?.includes(d.fromMod) : r.module === d.fromMod;
-        if (applies && r.packages.some((p) => samePackage(p, d.pkg!))) {
+        // A Go import path is under the module a rule names, as github.com/aws/aws-sdk-go/service/s3 is under github.com/aws/aws-sdk-go.
+        if (applies && r.packages.some((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)))) {
           add({
             ruleId: r.id,
             severity: r.severity,
             file: d.from,
           line: d.line,
-            key: d.via ? `${d.from}->${d.via}=>${d.pkg}` : `${d.from}->${d.pkg}`,
+            key: d.via ? `${d.from}->${throughTarget(d)}=>${d.pkg}` : `${d.from}->${d.pkg}`,
             message: `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, which module "${d.fromMod}" must not use.`,
             fix: `Move this usage into the module that is allowed to use "${d.pkg}" and call it from there.${viaFix}`,
             rationale: r.rationale,
@@ -358,8 +396,9 @@ export function checkArchitecture(
     if (!d.to || !d.toMod) continue;
     const { fromMod, toMod } = d;
     // Indirect dependencies are identified per target module, so unrelated edits do not change the id.
-    const key = d.via ? `${d.from}->${d.via}=>${toMod}` : `${d.from}->${d.to}`;
+    const key = d.via ? `${d.from}->${throughTarget(d)}=>${toMod}` : `${d.from}->${importTarget(d)}`;
     const verb = d.via ? "reaches" : "imports";
+    const shown = d.via ? d.to : importTarget(d);
 
     const a = layerIndex.get(fromMod);
     const b = layerIndex.get(toMod);
@@ -382,7 +421,7 @@ export function checkArchitecture(
         file: d.from,
         line: d.line,
         key,
-        message: `${d.from} (${fromMod}) ${verb} ${d.to} (${toMod})${through}. Layer order puts ${toMod} above ${fromMod}.`,
+        message: `${d.from} (${fromMod}) ${verb} ${shown} (${toMod})${through}. Layer order puts ${toMod} above ${fromMod}.`,
         fix: `Invert the dependency: have ${toMod} pass the data in, or move the shared code into a lower layer such as "${arch.layers[arch.layers.length - 1]}".${viaFix}`,
         rationale: layersRule.rationale,
       });
@@ -396,7 +435,7 @@ export function checkArchitecture(
           file: d.from,
           line: d.line,
           key,
-          message: `${d.from} ${verb} ${d.to}${through}. Module "${fromMod}" must not depend on "${toMod}".`,
+          message: `${d.from} ${verb} ${shown}${through}. Module "${fromMod}" must not depend on "${toMod}".`,
           fix: `Go through an allowed module instead of importing "${toMod}" directly.${viaFix}`,
           rationale: r.rationale,
         });

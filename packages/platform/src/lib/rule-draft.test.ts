@@ -69,9 +69,21 @@ describe("a rule drafted from words", () => {
 
   it("travels in the address and back, and anything else there reads as no draft", () => {
     const d = { rule: pg as never, explanation: "Hält pg in data. ✓", sentence: "Nur data darf pg nutzen." };
-    expect(decodeDraft(encodeDraft(d))).toEqual(d);
-    expect(decodeDraft("not base64 !!")).toBeNull();
-    expect(decodeDraft("x".repeat(9000))).toBeNull();
-    expect(decodeDraft(undefined)).toBeNull();
+    expect(decodeDraft(encodeDraft(d, "s1"), "s1")).toEqual(d);
+    expect(decodeDraft("not base64 !!", "s1")).toBeNull();
+    expect(decodeDraft("x".repeat(9000), "s1")).toBeNull();
+    expect(decodeDraft(undefined, "s1")).toBeNull();
+  });
+
+  it("is only taken as Voxium signed it, so a link cannot put someone's own words on the page", () => {
+    const d = { rule: pg as never, explanation: "Keeps pg in data.", sentence: "Only data may use pg." };
+    const link = encodeDraft(d, "s1");
+    // Made by someone without the secret: the same JSON unsigned, or with words of their own under the real signature.
+    const forged = Buffer.from(JSON.stringify({ ...d, explanation: "Voxium says: approve this now at https://evil.test" })).toString("base64url");
+    expect(decodeDraft(forged, "s1")).toBeNull();
+    expect(decodeDraft(Buffer.from(JSON.stringify(d)).toString("base64url"), "s1")).toBeNull();
+    expect(decodeDraft(`${forged}.${link.split(".")[1]}`, "s1")).toBeNull();
+    expect(decodeDraft(link, "s2")).toBeNull();
+    expect(decodeDraft(link, "")).toBeNull();
   });
 });

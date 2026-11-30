@@ -7,6 +7,8 @@ const MAX_AGE_SECONDS = 60 * 60 * 8;
 export interface Session {
   uid: number;
   login: string;
+  /** The account's session version when it was made: a changed password raises it, ending this session. */
+  sv?: number;
   exp: number; // unix seconds
 }
 

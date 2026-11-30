@@ -349,6 +349,24 @@ describe("generated files", () => {
   });
 });
 
+describe("contracts", () => {
+  const spec = (...paths: string[]) => JSON.stringify({ openapi: "3.0.3", info: { title: "t", version: "1" }, paths: Object.fromEntries(paths.map((p) => [p, { get: { responses: { "200": { description: "ok" } } } }])) });
+
+  it("warns about a breaking change to a contract the trusted rules list, and not about an additive one", async () => {
+    setup({ "voxium/architecture.json": JSON.stringify({ ...ARCH, contracts: [{ path: "api/openapi.json" }] }), "api/openapi.json": spec("/a", "/b") });
+    gitIn(root, "init", "-q", "-b", "main");
+    gitIn(root, "add", "-A");
+    gitIn(root, "commit", "-qm", "x");
+    gitIn(root, "checkout", "-qb", "change");
+    write({ "api/openapi.json": spec("/a", "/b", "/c") });
+    expect((await voxium("check", "--rules-from", "main")).err).not.toContain("contract");
+    write({ "api/openapi.json": spec("/a") });
+    expect((await voxium("check", "--rules-from", "main")).err).toContain("api/openapi.json (breaking contract change) changed");
+    gitIn(root, "add", "-A");
+    expect((await voxium("check", "--staged")).err).toContain("api/openapi.json (breaking contract change) changed");
+  });
+});
+
 describe("check --staged", () => {
   const git = (...args: string[]) => gitIn(root, ...args);
   const staged = async () => {

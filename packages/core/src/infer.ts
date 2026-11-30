@@ -27,6 +27,11 @@ function pickSourceRoot(files: string[]): string {
     if (parts[0] === "src" && parts.length >= 3) subs.add(parts[1]);
   }
   if (subs.size >= 2) return "src";
+  // A Go project keeps its packages under internal/ or pkg/, next to cmd/: their sub folders are the modules.
+  for (const base of ["internal", "pkg"]) {
+    const kids = new Set(files.filter((f) => f.endsWith(".go") && f.startsWith(`${base}/`) && f.split("/").length >= 3).map((f) => f.split("/")[1]));
+    if (kids.size >= 2) return base;
+  }
   // A Python project keeps its code in one package, at the root or under src/: its sub folders are the modules.
   const fileSet = new Set(files);
   const packages = new Map<string, Set<string>>();

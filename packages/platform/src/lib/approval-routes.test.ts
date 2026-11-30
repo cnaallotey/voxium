@@ -64,6 +64,7 @@ vi.mock("@/lib/repo-job", () => ({
   findRuleChanges: async (_t: string, _r: string, rules: { base: ProtectedContents; mergeBase: ProtectedContents; head: ProtectedContents }) =>
     (await import("@voxium/core")).findProtectedChanges(rules.base, rules.mergeBase, rules.head),
   runPullRequestCheck: async (ev: object) => void checks.push(ev),
+  contractsInView: (rules: { base: ProtectedContents; head: ProtectedContents }) => [rules.base, rules.head],
 }));
 vi.mock("@/lib/store", () => ({
   getRepo: async () => ({ id: 5, org_id: 9, github_repo_id: 77, full_name: "acme/secret", default_branch: "main" }),

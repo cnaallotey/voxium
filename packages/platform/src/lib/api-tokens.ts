@@ -16,6 +16,8 @@ export interface ApiTokenRow {
   token_hash: string;
   prefix: string;
   scope: "report";
+  /** 1 when the token may also use the hosted MCP server: read the rules and check changes, never write. */
+  mcp?: number;
   created_by: number | null;
   created_at: string;
   expires_at: string;
@@ -39,16 +41,16 @@ export function newToken(): string {
 const sqlTime = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
 
 /** Create a token for a repository, or null when it has MAX_TOKENS already. Returns the token, which is shown once. */
-export async function createToken(db: D1Database, t: { repo_id: number; name: string; days: number; created_by: number }, now = new Date()): Promise<{ token: string; row: Pick<ApiTokenRow, "id" | "prefix" | "expires_at"> } | null> {
+export async function createToken(db: D1Database, t: { repo_id: number; name: string; days: number; created_by: number; mcp?: boolean }, now = new Date()): Promise<{ token: string; row: Pick<ApiTokenRow, "id" | "prefix" | "expires_at"> } | null> {
   const token = newToken();
   const expires = sqlTime(new Date(now.getTime() + Math.min(MAX_TOKEN_DAYS, Math.max(1, t.days)) * 86_400_000));
   const row = await db
     .prepare(
-      `INSERT INTO api_tokens (repo_id, name, token_hash, prefix, scope, created_by, expires_at)
-       SELECT ?, ?, ?, ?, 'report', ?, ? WHERE (SELECT COUNT(*) FROM api_tokens WHERE repo_id = ? AND revoked_at IS NULL) < ?
+      `INSERT INTO api_tokens (repo_id, name, token_hash, prefix, scope, mcp, created_by, expires_at)
+       SELECT ?, ?, ?, ?, 'report', ?, ?, ? WHERE (SELECT COUNT(*) FROM api_tokens WHERE repo_id = ? AND revoked_at IS NULL) < ?
        RETURNING id, prefix, expires_at`,
     )
-    .bind(t.repo_id, t.name, await hashToken(token), token.slice(0, TOKEN_PREFIX.length + 6), t.created_by, expires, t.repo_id, MAX_TOKENS)
+    .bind(t.repo_id, t.name, await hashToken(token), token.slice(0, TOKEN_PREFIX.length + 6), t.mcp ? 1 : 0, t.created_by, expires, t.repo_id, MAX_TOKENS)
     .first<Pick<ApiTokenRow, "id" | "prefix" | "expires_at">>();
   return row ? { token, row } : null;
 }

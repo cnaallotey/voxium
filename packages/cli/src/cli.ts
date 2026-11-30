@@ -14,6 +14,8 @@ import {
   buildSetupFiles,
   changedBlocks,
   blocksToCompare,
+  contractsOf,
+  findContractChanges,
   cliPackageInWorkflow,
   expectedBlock,
   findProtectedChanges,
@@ -317,7 +319,8 @@ function stagedTree(root: string, staged: ReturnType<typeof readStaged>): Source
 /** Check a tree, with a look at the code from before the change when a smaller cycle depends on it. */
 function checkTree(source: Source, arch: Architecture, baseline: string[]): TreeCheck & { graph: ProjectGraph } {
   // Aliases come from the rules, so from the trusted ref when there is one.
-  const graph = source.graph({ aliases: arch.aliases, configBefore: source.configBefore ?? undefined });
+  // The modules let a stray Go file that no module covers stay out of the check instead of making it fail.
+  const graph = source.graph({ aliases: arch.aliases, modules: arch.modules, configBefore: source.configBefore ?? undefined });
   const result = checkArchitecture(arch, graph, { baseline });
   const before = needsConnections(result) ? source.before({ aliases: arch.aliases }) : null;
   return {
@@ -350,6 +353,7 @@ function checkTrusted(
   own: ProtectedContents,
   ownAgents: ProtectedContents,
   earlierAgents: (paths: string[]) => ProtectedContents,
+  contractsAt: (paths: string[]) => { base: ProtectedContents; mergeBase: ProtectedContents; head: ProtectedContents },
   source: Source,
   format: Args["format"],
 ): number {
@@ -365,7 +369,11 @@ function checkTrusted(
   }
 
   const files = findProtectedChanges(trusted, trusted, own);
-  const changed = [...files, ...blockChanges(trusted, own, files, ownAgents, earlierAgents)];
+  // Contracts the trusted rules list, judged against where the change started, as the platform judges them.
+  const defs = contractsOf(archText);
+  const versions = defs.length ? contractsAt(defs.map((d) => d.path)) : null;
+  const contracts = versions ? findContractChanges(defs, versions.base, versions.mergeBase, versions.head) : [];
+  const changed = [...files, ...blockChanges(trusted, own, files, ownAgents, earlierAgents), ...contracts];
   if (changed.length) {
     const msg = `${changed.join(", ")} changed. The rules from ${label} still apply here. Merging needs Team Leader approval.`;
     if (format === "github") console.log(`::warning::${ghText(msg)}`);
@@ -392,7 +400,12 @@ function checkAgainstRef(root: string, ref: string, format: Args["format"]): num
   const trusted = readProtectedAtRef(root, ref);
   // The blocks are compared with where the change started.
   const earlier = (paths: string[]) => readProtectedAtRef(root, mergeBaseOf(root, ref), paths);
-  return checkTrusted(root, ref, trusted, readProtected(root), agentFiles(root), earlier, workTree(root, ref), format);
+  const contracts = (paths: string[]) => ({
+    base: readProtectedAtRef(root, ref, paths),
+    mergeBase: earlier(paths),
+    head: Object.fromEntries(paths.map((p) => [p, readIfExists(root, p) ?? null])),
+  });
+  return checkTrusted(root, ref, trusted, readProtected(root), agentFiles(root), earlier, contracts, workTree(root, ref), format);
 }
 
 /**
@@ -410,7 +423,11 @@ function checkStaged(root: string, format: Args["format"]): number {
     const arch = parseArchitecture(staged.extra[ARCH_FILE]!, `${ARCH_FILE} as staged`);
     return report(checkTree(source, arch, parseBaseline(staged.extra[BASELINE_FILE]) ?? []), format);
   }
-  return checkTrusted(root, "HEAD", trusted, staged.extra, staged.extra, earlier, source, format);
+  const contracts = (paths: string[]) => {
+    const committed = earlier(paths);
+    return { base: committed, mergeBase: committed, head: readStaged(root, paths).extra };
+  };
+  return checkTrusted(root, "HEAD", trusted, staged.extra, staged.extra, earlier, contracts, source, format);
 }
 
 /** Only the violations in the files changed since a ref and in the files that import them. */

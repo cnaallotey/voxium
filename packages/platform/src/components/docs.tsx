@@ -53,7 +53,8 @@ const gettingStarted: Guide = {
     <>
       <h2 id="install">Install the GitHub App</h2>
       <p>
-        Sign in with GitHub, then install the Voxium app on your account or organization, for the repositories you choose. The repositories appear on
+        Create an account with your email, GitHub, GitLab or Google. On the onboarding page, connect GitHub and install the Voxium app on your
+        account or organization, for the repositories you choose. For GitLab, see <a href="/docs/gitlab">GitLab</a>. The repositories appear on
         the dashboard. What you can see and do follows what GitHub reports: an admin of the organization, or the holder of a personal account, is an
         Owner. Nobody becomes Owner by signing in first.
       </p>
@@ -344,6 +345,102 @@ const advisory: Guide = {
   ),
 };
 
+const contracts: Guide = {
+  slug: "contracts",
+  group: "Rules",
+  icon: "branch",
+  title: "Contracts",
+  summary: "Protect the APIs and message formats other services depend on. A change that can break them needs approval; an addition passes.",
+  sections: [
+    ["what", "What it is"],
+    ["declare", "Listing a contract"],
+    ["openapi", "OpenAPI"],
+    ["protobuf", "Protobuf"],
+    ["jsonschema", "JSON Schema"],
+    ["approve", "Approving a breaking change"],
+    ["limits", "What counts as breaking when Voxium cannot tell"],
+  ],
+  body: (
+    <>
+      <h2 id="what">What it is</h2>
+      <p>
+        Services talk to each other through contracts: an OpenAPI file, a protobuf file, a JSON Schema. When one changes in a way the services using it
+        are not ready for, something breaks in production, often far from the pull request that caused it. List those files as contracts, and Voxium
+        reads every pull request that changes one. A change that only adds, such as a new endpoint or an optional field, passes. A change that can
+        break a client, such as a removed endpoint or a renamed field, needs an Owner or Team Leader to approve that exact commit, like a change to the
+        rules.
+      </p>
+
+      <h2 id="declare">Listing a contract</h2>
+      <Code label="in voxium/architecture.json">{`"contracts": [
+  { "path": "api/openapi.yaml", "owner": "api", "consumers": ["web app", "billing service"] },
+  { "path": "proto/users/v1/users.proto" }
+]`}</Code>
+      <ul>
+        <li>
+          <code>path</code> is a file in the repository. <code>kind</code> is <code>openapi</code>, <code>protobuf</code> or <code>jsonschema</code>;
+          without it, a <code>.proto</code> file is protobuf, and a JSON or YAML file is OpenAPI when it says so, else JSON Schema.
+        </li>
+        <li>
+          <code>owner</code> is the module that serves the contract. <code>consumers</code> are up to 20 names of who uses it, shown to whoever approves a
+          breaking change.
+        </li>
+        <li>At most 20 contracts. Adding one is a change to the rules, approved like any other.</li>
+      </ul>
+      <Note>
+        The list comes from the base branch, so a pull request cannot remove a contract to get its own breaking change through. Removing one is a
+        change to the rules, and the approver is told the contract stops being protected.
+      </Note>
+
+      <h2 id="openapi">OpenAPI</h2>
+      <p>OpenAPI 2.0 and 3.x, in JSON or YAML. References inside the file are followed. A change breaks clients when it:</p>
+      <ul>
+        <li>removes an operation, or a 2xx response;</li>
+        <li>adds a required parameter, or makes an optional one required, or changes a parameter's type;</li>
+        <li>requires a request body, or stops accepting a media type;</li>
+        <li>in a request: adds a required field, accepts fewer enum values, or tightens a limit such as a maximum length;</li>
+        <li>in a response: removes a field, makes one optional, changes its type or format, or can return a new enum value;</li>
+        <li>changes what an operation needs to be authorized.</li>
+      </ul>
+      <p>New operations, optional parameters, new response fields and new responses are additions.</p>
+
+      <h2 id="protobuf">Protobuf</h2>
+      <p>Fields are matched by number, as they are on the wire. A change breaks when it:</p>
+      <ul>
+        <li>changes the package, or removes a message, enum, service or rpc;</li>
+        <li>removes, renames, retypes or relabels a field, or moves it into or out of a oneof;</li>
+        <li>removes or renames an enum value;</li>
+        <li>changes an rpc's request, response or streaming.</li>
+      </ul>
+
+      <h2 id="jsonschema">JSON Schema</h2>
+      <p>
+        A schema is judged from the side of the code that reads what it describes, such as the consumers of an event: removing a field, making one
+        optional or changing its type breaks them; adding a field does not.
+      </p>
+
+      <h2 id="approve">Approving a breaking change</h2>
+      <p>
+        The <code>voxium/rules</code> status fails with <em>breaking contract change</em> and links to the pull request's page in Voxium. It lists what
+        breaks, such as <em>Removes GET /users/{"{id}"}</em>, and who uses the contract. An Owner or Team Leader approves that exact commit with a GitHub
+        review, or a Maintainer approves the merge request on GitLab. A new push needs a new approval. Locally,{" "}
+        <code>voxium check --rules-from main</code> and <code>voxium check --staged</code> warn about the same changes.
+      </p>
+
+      <h2 id="limits">What counts as breaking when Voxium cannot tell</h2>
+      <p>Voxium never lets a change through because it could not read it. These count as breaking:</p>
+      <ul>
+        <li>a contract that is deleted, does not parse, or is larger than 1 MB;</li>
+        <li>a reference to another file, or a change to a <code>oneOf</code>, <code>anyOf</code> or <code>allOf</code>;</li>
+        <li>
+          protobuf forms Voxium does not read, such as <code>extend</code> and <code>group</code>;
+        </li>
+        <li>on GitLab, a contract that is a symbolic link.</li>
+      </ul>
+    </>
+  ),
+};
+
 const pullRequests: Guide = {
   slug: "pull-requests",
   group: "Working with Voxium",
@@ -354,8 +451,10 @@ const pullRequests: Guide = {
     ["check", "The check"],
     ["comments", "Comments"],
     ["protected", "Changes to the rules"],
+    ["why", "Why a rule exists"],
     ["approve", "Approving"],
     ["proposals", "Proposals"],
+    ["fix", "Fixing imports in bulk"],
   ],
   body: (
     <>
@@ -375,6 +474,12 @@ const pullRequests: Guide = {
       </ul>
       <p>
         A pull request that passes gets no comment, unless an exception or override runs out within 7 days. Comments never approve or block.
+      </p>
+
+      <h2 id="why">Why a rule exists</h2>
+      <p>
+        A pull request's page in Voxium says, for each rule it breaks, why the rule is there: its rationale, and the merged change in the decision log
+        that added it, with who approved it and their reason. It also shows the commands to run the same check on your machine before pushing again.
       </p>
 
       <h2 id="protected">Changes to the rules</h2>
@@ -410,6 +515,17 @@ const pullRequests: Guide = {
         <code>voxium/proposals/</code>, which the check picks up from a pull request. An Owner or Team Leader turns a proposal into a pull request that
         lists what would newly fail, and approves it in Voxium.
       </p>
+      <p>
+        Before that, <strong>Check what it would fail</strong> on a proposal or a drafted rule reads the default branch and lists the violations the
+        change would make new, by rule. Each person can run 20 such checks an hour.
+      </p>
+
+      <h2 id="fix">Fixing imports in bulk</h2>
+      <p>
+        On the drift page, <strong>Open the fix pull request</strong> points every import that skips a module's entry at the entry its{" "}
+        <code>public_api</code> rule names, new violations and accepted debt alike, in one pull request on <code>voxium/fix-imports</code>. Only the
+        quoted name changes; imports covered by an exception, Python and Go are left alone. Your tests decide whether each entry exports what is used.
+      </p>
     </>
   ),
 };
@@ -425,6 +541,7 @@ const agents: Guide = {
     ["mcp", "The MCP server"],
     ["tools", "Tools"],
     ["report", "Agent sessions"],
+    ["hosted", "The hosted MCP server"],
   ],
   body: (
     <>
@@ -483,6 +600,31 @@ voxium report --url https://your-voxium`}</Code>
         The drift page then shows how many agent sessions of the last 30 days checked the rules, and a pull request's page how many sessions on its
         branch did. A token can only report sessions: it can never approve, read code or change the rules.
       </p>
+
+      <h2 id="hosted">The hosted MCP server</h2>
+      <p>
+        Agents that run in the cloud, without the CLI, can use the same tools on your Voxium at <code>/api/mcp</code>, over MCP's HTTP transport. Create
+        a repository token with <strong>Also for the hosted MCP server</strong> ticked, and give it to the agent as a secret:
+      </p>
+      <Code label="MCP client configuration">{`{
+  "mcpServers": {
+    "voxium": {
+      "type": "http",
+      "url": "https://your-voxium/api/mcp",
+      "headers": { "Authorization": "Bearer \${VOXIUM_TOKEN}" }
+    }
+  }
+}`}</Code>
+      <ul>
+        <li>
+          It offers <code>get_architecture</code>, <code>get_rules_for_path</code>, <code>check_import</code> and <code>check_change</code>, against the
+          default branch of the token's repository. Proposing is left to a pull request.
+        </li>
+        <li>It answers with rules, module names and violations, never with code, and it cannot write anything.</li>
+        <li>
+          Checks read the default branch, which is kept in memory for a few minutes. A token can make 30 such reads an hour, and a repository 60.
+        </li>
+      </ul>
     </>
   ),
 };
@@ -748,6 +890,7 @@ const organizations: Guide = {
     ["org-rules", "Organization rules"],
     ["overrides", "Overrides"],
     ["drift", "Drift and the diagram"],
+    ["notify", "Notifications"],
     ["audit", "The audit log"],
   ],
   body: (
@@ -796,6 +939,19 @@ const organizations: Guide = {
         of the organization side by side.
       </p>
 
+      <h2 id="notify">Notifications</h2>
+      <ul>
+        <li>
+          <strong>Slack:</strong> an Owner adds an incoming webhook in the organization's settings. Voxium posts new proposals, new violations that reach
+          the default branch, and each exception or override that runs out within 7 days, once, in the morning (UTC). The webhook is kept encrypted.
+        </li>
+        <li>
+          <strong>Email:</strong> anyone can ask for a weekly digest in their account settings: for each repository they can open, its new violations
+          and debt, the proposals waiting and what runs out soon. It needs the operator to set up Cloudflare Email Routing, which only sends to
+          verified addresses.
+        </li>
+      </ul>
+
       <h2 id="audit">The audit log</h2>
       <p>
         Owners see who did what, newest first, filtered by action, and can export it as CSV or JSON. Sign ins, role changes, setup, proposals,
@@ -805,7 +961,157 @@ const organizations: Guide = {
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, pullRequests, agents, organizations, python, cli, ci];
+const go: Guide = {
+  slug: "go",
+  group: "Reference",
+  icon: "terminal",
+  title: "Go",
+  summary: "How Voxium reads Go imports and resolves them through go.mod and go.work, and what it cannot see.",
+  sections: [
+    ["reading", "How imports are read"],
+    ["resolving", "How import paths resolve"],
+    ["modules", "Modules"],
+    ["opaque", "Opaque imports"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <p className="lead">
+        Go files (<code>.go</code>) are checked by the same rules as the rest of the code, in the same repository if you have both.
+      </p>
+
+      <h2 id="reading">How imports are read</h2>
+      <p>
+        Voxium reads Go with a tokenizer that knows its comments, interpreted and raw strings and runes, so text in a string or a comment is never
+        taken for an import. Single imports and import blocks count, with names, <code>.</code> and <code>_</code>. A file it cannot read to its end
+        makes the check an error, never a pass.
+      </p>
+
+      <h2 id="resolving">How import paths resolve</h2>
+      <ul>
+        <li>
+          Through the <code>go.mod</code> above the file: a path under its module path is the package folder of the tree, and importing a package
+          imports each of its files except the tests.
+        </li>
+        <li>
+          A <code>replace</code> directive to a local folder, a <code>go.work</code> that uses several modules of the repository, and a{" "}
+          <code>vendor/</code> folder all resolve into the tree.
+        </li>
+        <li>
+          Anything else is a package from outside. A <code>deny_external</code> rule that names a module, such as{" "}
+          <code>github.com/aws/aws-sdk-go</code>, also covers its packages.
+        </li>
+        <li>
+          A Go file with no <code>go.mod</code> above it, or whose <code>go.mod</code> or <code>go.work</code> cannot be read, is an error of the check.
+        </li>
+      </ul>
+
+      <h2 id="modules">Modules</h2>
+      <p>
+        At setup, a project that keeps its packages under <code>internal/</code> or <code>pkg/</code> gets those packages as modules.
+      </p>
+
+      <h2 id="opaque">Opaque imports</h2>
+      <p>
+        Importing <code>plugin</code> loads code by a name worked out when the program runs, and a <code>//go:linkname</code> directive reaches the
+        unexported names of another package. Both are reported by <code>no_opaque_imports</code>.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>Build tags and file name suffixes such as <code>_linux.go</code> are not applied: every file of a package counts.</li>
+        <li>A <code>replace</code> to another module path, and the module cache, are not read: such imports are packages from outside.</li>
+        <li>cgo is not followed, and <code>import "C"</code> is a package.</li>
+        <li>One-click fixes and the fix pull request do not rewrite Go imports.</li>
+      </ul>
+    </>
+  ),
+};
+
+const gitlab: Guide = {
+  slug: "gitlab",
+  group: "Working with Voxium",
+  icon: "branch",
+  title: "GitLab",
+  summary: "Check merge requests on GitLab.com or your own GitLab, through a project access token.",
+  sections: [
+    ["connect", "Connecting a project"],
+    ["checks", "Merge request checks"],
+    ["approvals", "Changes to the rules"],
+    ["binding", "Making the check binding"],
+    ["data", "What Voxium keeps"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <h2 id="connect">Connecting a project</h2>
+      <ol>
+        <li>
+          Put the rules on the project's default branch: run <code>voxium init</code> there and merge <code>voxium/architecture.json</code>.
+        </li>
+        <li>
+          In GitLab, under <strong>Settings → Access tokens</strong>, create a project access token with the <strong>Maintainer</strong> role and the{" "}
+          <strong>api</strong> scope.
+        </li>
+        <li>
+          In Voxium, create a workspace on the onboarding page (or use an organization you have). An Owner or Team Leader opens its{" "}
+          <strong>Settings</strong>, and under <strong>GitLab projects</strong> gives the GitLab address (<code>https://gitlab.com</code>, or your
+          own), the project's path and the token. Invite your team on the workspace's <strong>People</strong> page.
+        </li>
+      </ol>
+      <p>Voxium reads the project with the token, keeps the token encrypted, and creates the project's webhook with a secret only it knows.</p>
+
+      <h2 id="checks">Merge request checks</h2>
+      <ul>
+        <li>
+          Each merge request is checked when it is opened, reopened or pushed to, by the rules of its <strong>target</strong> branch, as a pull
+          request on GitHub is. It gets the <code>voxium/rules</code> commit status, or <code>voxium/rules (branch)</code> into another branch.
+        </li>
+        <li>When it does not pass, one note explains why, and is kept up to date.</li>
+        <li>
+          Each file is compared with the commit's own blob, so <code>.gitattributes</code> cannot show the check other code. Code that cannot be read
+          fails the check, and says so.
+        </li>
+        <li>
+          After each push to the default branch, Voxium analyses it, and the project's page in Voxium shows its debt and new violations, with the
+          recent checks.
+        </li>
+        <li>The <a href="/docs/advisory-review">advisory review</a> can be turned on per project, as on GitHub.</li>
+      </ul>
+
+      <h2 id="approvals">Changes to the rules</h2>
+      <p>
+        A merge request that changes the rules, the baseline or the Voxium block of the agent files fails until a <strong>Maintainer</strong> of the
+        project who did not write it approves it in GitLab. Voxium counts an approval for the commit the merge request had at that moment, from the
+        webhook, so a new push needs a new approval whatever the project's approval settings are. Revoking the approval stops it counting.
+      </p>
+
+      <h2 id="binding">Making the check binding</h2>
+      <ul>
+        <li>
+          Turn on <strong>Pipelines must succeed</strong> under <strong>Settings → Merge requests</strong>: commit statuses count as part of the
+          pipeline.
+        </li>
+        <li>Protect the default branch, so that it only changes through merge requests.</li>
+      </ul>
+
+      <h2 id="data">What Voxium keeps</h2>
+      <p>
+        The project's path, the token (encrypted), a hash of the webhook's secret, and what each check found: rule ids, file paths and messages, never
+        code. Disconnecting deletes the webhook and all of it.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>A GitLab project belongs to a workspace or a GitHub organization in Voxium, whose roles decide who can change it.</li>
+        <li>Proposals, setup from the browser, the decision log and inline comments are for GitHub repositories only.</li>
+        <li>The GitLab address must be https on a public host name: Voxium never calls a private network.</li>
+      </ul>
+    </>
+  ),
+};
+
+export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, cli, ci];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);

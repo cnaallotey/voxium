@@ -2,9 +2,10 @@ import { Fill, LegalPage, Mail } from "@/components/site";
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Terms of Service · Voxium" };
+export const metadata = pageMeta({ title: "Terms of Service", description: "The terms for using the Voxium platform.", path: "/legal/terms", image: "default" });
 
 const SECTIONS: Array<[string, string]> = [
   ["who", "Who we are"],

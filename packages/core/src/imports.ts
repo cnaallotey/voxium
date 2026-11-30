@@ -5,6 +5,7 @@
 import { LIMITS, MAX_CODE, parseCode, TOO_LARGE, TOO_MANY, tooHeavy, type Grammar, type Parsed } from "./parse.js";
 import { scanPieces, scanTokens, WILD, type Found, type OpaqueKind } from "./scanner.js";
 import { scanPython, type PyImport } from "./python.js";
+import { scanGo, type GoImport } from "./go.js";
 import { Scope, walk } from "./scope.js";
 import { blankExcept, styleExpressions, templateExpressions, vueScripts, type TemplateExpression, type VueStyle, type VueTemplate } from "./vue.js";
 
@@ -33,6 +34,8 @@ export interface ImportScan {
   opaque: OpaqueImport[];
   /** What a Python file imports, which resolves by Python's rules, not by those of the other names. */
   python?: PyImport[];
+  /** What a Go file imports, by import path, which resolves through its go.mod. */
+  go?: GoImport[];
   /** Why the file could not be read to its end. What it imports is not known then. */
   unparsed?: string;
 }
@@ -255,6 +258,10 @@ function readableOf(candidates: TemplateExpression[], at: number | undefined, gr
 
 /** The same for a file, by the kind of file it is. */
 export function scanFile(path: string, content: string): ImportScan {
+  if (path.endsWith(".go")) {
+    const g = scanGo(content);
+    return { imports: [], many: [], opaque: g.opaque, go: g.imports, ...(g.unparsed !== undefined ? { unparsed: g.unparsed } : {}) };
+  }
   if (path.endsWith(".py")) {
     const py = scanPython(content);
     return { imports: [], many: [], opaque: py.opaque, python: py.imports, ...(py.unparsed !== undefined ? { unparsed: py.unparsed } : {}) };

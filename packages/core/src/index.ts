@@ -4,6 +4,7 @@ export * from "./types.js";
 export { buildGraphFromFiles, expandSymlinks, isSourcePath, IGNORE_DIRS, SOURCE_EXT } from "./graph.js";
 export type { FileMap, BuildGraphOptions, ScanCache } from "./graph.js";
 export { isConfigPath, readJsonc } from "./resolve.js";
+export { isGoModPath, scanGo } from "./go.js";
 export { extractImports, extractVueScript, findImports, scanImports, blankCommentsAndTemplates } from "./imports.js";
 export type { FoundImport, ImportScan, ManyImports, OpaqueImport, ScanOptions } from "./imports.js";
 export { checkArchitecture, failing, uncheckedPaths, unparsedFiles, assignModules, findCycles, fileDependencies, moduleConnections, moduleDependencies, needsConnections } from "./check.js";
@@ -59,6 +60,20 @@ export {
 } from "./protect.js";
 export type { ProtectedContents, BlockState } from "./protect.js";
 export { describeRuleChanges } from "./changes.js";
+export {
+  CONTRACT_KINDS,
+  CONTRACT_UNREADABLE,
+  contractPathOk,
+  MAX_CONTRACTS,
+  MAX_CONTRACT_BYTES,
+  contractLabel,
+  contractPathOf,
+  contractsOf,
+  diffContract,
+  findContractChanges,
+  isContractLabel,
+} from "./contracts.js";
+export type { ContractDef, ContractDiff, ContractKind } from "./contracts.js";
 export {
   getArchitectureSummary,
   getRulesForPath,

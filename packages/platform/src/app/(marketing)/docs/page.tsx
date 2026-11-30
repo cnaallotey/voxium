@@ -3,9 +3,10 @@ import { GUIDES, GUIDE_GROUPS } from "@/components/docs";
 import { Icon } from "@/components/marketing";
 
 // The header shows who is signed in, so every page is rendered for its request.
+import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Docs · Voxium", description: "Guides to setting up Voxium, writing rules, coding agents, pull requests, Python and CI." };
+export const metadata = pageMeta({ title: "Docs", description: "Guides to setting up Voxium, writing architecture rules, API contracts, pull requests, coding agents and MCP, GitLab, Python, Go, the CLI and CI.", path: "/docs", image: "docs" });
 
 export default function Docs() {
   return (
