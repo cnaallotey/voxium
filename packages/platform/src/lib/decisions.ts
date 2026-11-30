@@ -2,7 +2,8 @@ import { ARCH_FILE_PATH, describeRuleChanges } from "@voxium/core";
 import { getEnv } from "./env";
 import { getInstallationToken, getMergeBase } from "./github";
 import { plain } from "./markdown";
-import { findApprover, findRuleChanges, knownRepo, readProtected, type ClosedPr, type PrEvent } from "./repo-job";
+import { noticeContractBreak } from "./contract-notice";
+import { contractsInView, findApprover, findRuleChanges, knownRepo, readContracts, readProtected, type ClosedPr, type PrEvent } from "./repo-job";
 import { closeProposal, getProposalByPr, reopenProposal, saveDecision, type Decision, type DecisionKind } from "./store";
 
 /**
@@ -21,7 +22,10 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
     const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, ev.installationId);
     const from = await getMergeBase(token, ev.fullName, ev.baseSha, ev.headSha);
     const [before, after] = await Promise.all([readProtected(token, ev.fullName, from), readProtected(token, ev.fullName, ev.headSha)]);
-    const changed = await findRuleChanges(token, ev.fullName, { base: before, mergeBase: before, head: after, mergeBaseSha: from }, ev.headSha);
+    // Contracts the rules listed where the change started, so a merged breaking change is logged like a change to the rules.
+    const contracts = await readContracts(token, ev.fullName, before[ARCH_FILE_PATH], from, from, ev.headSha);
+    const rules = { base: before, mergeBase: before, head: after, mergeBaseSha: from, contracts };
+    const changed = await findRuleChanges(token, ev.fullName, rules, ev.headSha);
     if (!changed.length) return;
 
     const isSetup = !before[ARCH_FILE_PATH];
@@ -32,7 +36,7 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
       pr_number: ev.number,
       kind,
       title: ev.title,
-      changes: describeRuleChanges(before, after, changed),
+      changes: describeRuleChanges(...contractsInView(rules), changed),
       reason: approver?.reason ?? null,
       approved_by: approver?.login ?? null,
       merged_by: ev.mergedBy,
@@ -40,6 +44,8 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
       merged_at: ev.closedAt,
       proposed_by: proposal?.requester_login ?? null,
     });
+    const at = { orgId: known.org.id, repoId: known.repo.id, fullName: ev.fullName, number: ev.number, headSha: ev.headSha };
+    await noticeContractBreak(env, at, changed, before[ARCH_FILE_PATH], "merged", ev.mergedBy);
   } catch (err) {
     console.error("voxium could not log the decision", ev.fullName, ev.number, err);
   }

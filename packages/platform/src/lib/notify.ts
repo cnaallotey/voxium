@@ -9,7 +9,7 @@ import type { Env } from "./env";
  * up what it is about: a failure is logged.
  */
 
-export type NotifyEvent = "proposal" | "violation" | "expiring";
+export type NotifyEvent = "proposal" | "violation" | "expiring" | "contract";
 
 export interface OrgNotifications {
   slack: boolean;
@@ -71,16 +71,17 @@ interface Row {
   slack_url_enc: string | null;
   slack_hint: string | null;
   on_proposal: number;
+  on_contract?: number;
   on_violation: number;
   on_expiring: number;
 }
 
 export async function getNotifications(db: D1Database, orgId: number): Promise<OrgNotifications> {
-  const row = await db.prepare("SELECT slack_url_enc, slack_hint, on_proposal, on_violation, on_expiring FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
+  const row = await db.prepare("SELECT slack_url_enc, slack_hint, on_proposal, on_violation, on_expiring, on_contract FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
   return {
     slack: !!row?.slack_url_enc,
     hint: row?.slack_hint ?? null,
-    events: { proposal: (row?.on_proposal ?? 1) === 1, violation: (row?.on_violation ?? 1) === 1, expiring: (row?.on_expiring ?? 1) === 1 },
+    events: { proposal: (row?.on_proposal ?? 1) === 1, violation: (row?.on_violation ?? 1) === 1, expiring: (row?.on_expiring ?? 1) === 1, contract: (row?.on_contract ?? 1) === 1 },
   };
 }
 
@@ -89,15 +90,15 @@ export async function saveNotifications(env: Env, orgId: number, userId: number,
   const sealed = url ? await sealText(env.SESSION_SECRET, url, "slack") : null;
   const hint = url ? `…${url.slice(-4)}` : null;
   await env.DB.prepare(
-    `INSERT INTO org_notifications (org_id, slack_url_enc, slack_hint, on_proposal, on_violation, on_expiring, updated_by, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `INSERT INTO org_notifications (org_id, slack_url_enc, slack_hint, on_proposal, on_violation, on_expiring, on_contract, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT (org_id) DO UPDATE SET
        slack_url_enc = CASE WHEN ? THEN excluded.slack_url_enc ELSE org_notifications.slack_url_enc END,
        slack_hint = CASE WHEN ? THEN excluded.slack_hint ELSE org_notifications.slack_hint END,
-       on_proposal = excluded.on_proposal, on_violation = excluded.on_violation, on_expiring = excluded.on_expiring,
+       on_proposal = excluded.on_proposal, on_violation = excluded.on_violation, on_expiring = excluded.on_expiring, on_contract = excluded.on_contract,
        updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
   )
-    .bind(orgId, sealed, hint, +events.proposal, +events.violation, +events.expiring, userId, url !== undefined ? 1 : 0, url !== undefined ? 1 : 0)
+    .bind(orgId, sealed, hint, +events.proposal, +events.violation, +events.expiring, +events.contract, userId, url !== undefined ? 1 : 0, url !== undefined ? 1 : 0)
     .run();
 }
 
@@ -127,9 +128,9 @@ export async function postSlack(url: string, text: string): Promise<boolean> {
 /** Tell an organization's Slack about an event, if it has a webhook and wants that event. Never throws. */
 export async function notifyOrg(env: Env, orgId: number, event: NotifyEvent, text: string): Promise<boolean> {
   try {
-    const row = await env.DB.prepare("SELECT slack_url_enc, on_proposal, on_violation, on_expiring FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
+    const row = await env.DB.prepare("SELECT slack_url_enc, on_proposal, on_violation, on_expiring, on_contract FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
     if (!row?.slack_url_enc) return false;
-    if ((event === "proposal" && !row.on_proposal) || (event === "violation" && !row.on_violation) || (event === "expiring" && !row.on_expiring)) return false;
+    if ((event === "proposal" && !row.on_proposal) || (event === "violation" && !row.on_violation) || (event === "expiring" && !row.on_expiring) || (event === "contract" && row.on_contract === 0)) return false;
     const opened = await openSealed(env.SESSION_SECRET, row.slack_url_enc, "slack");
     if (!opened) return false;
     if (opened.legacy) {

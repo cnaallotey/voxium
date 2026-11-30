@@ -73,7 +73,10 @@ export {
   findContractChanges,
   isContractLabel,
 } from "./contracts.js";
-export type { ContractDef, ContractDiff, ContractKind } from "./contracts.js";
+export { CHANNELS, consumerName, repoNameOk, serviceNameOk } from "./contracts.js";
+export type { Channel, ContractConsumer, ContractDef, ContractDiff, ContractKind } from "./contracts.js";
+export { applySystemMap, inSystemMap, MAX_MAP_BYTES, MAX_MAP_CONTRACTS, MAX_SERVICES, systemMapErrors, systemSlice } from "./system.js";
+export type { SystemApplied, SystemConsumer, SystemContract, SystemMap, SystemMapVersion, SystemService } from "./system.js";
 export {
   getArchitectureSummary,
   getRulesForPath,

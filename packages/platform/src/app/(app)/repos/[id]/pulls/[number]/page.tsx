@@ -1,4 +1,4 @@
-import { describeRuleChanges, isContractLabel } from "@voxium/core";
+import { ARCH_FILE_PATH, describeRuleChanges, isContractLabel } from "@voxium/core";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getPull } from "@/lib/github";
@@ -11,6 +11,7 @@ import { listRuleDecisions, ruleHistory } from "@/lib/rule-history";
 import { DECISION_LABEL } from "@/lib/decisions";
 import { agentSummary } from "@/lib/api-tokens";
 import type { StoredOutcome } from "@/lib/analysis-types";
+import { affectedServices } from "@/lib/system-map";
 
 import { ErrorNotice, Notice, PageHeader } from "@/components/ui";
 
@@ -35,6 +36,7 @@ export default async function PullPage({ params, searchParams }: Props) {
   const rules = pull.state === "open" ? await readRules(token, { fullName: repo.full_name, ...commit }) : null;
   const changed = rules ? await findRuleChanges(token, repo.full_name, rules, pull.head.sha) : [];
   const changes = rules ? describeRuleChanges(...contractsInView(rules), changed) : [];
+  const affected = rules ? await affectedServices(env.DB, org.id, user.id, rules.base[ARCH_FILE_PATH], changed) : { contracts: [], mapVersion: null };
   const approval = changed.length
     ? await findApprover(env, token, { fullName: repo.full_name, authorId: pull.user.id, headRef: pull.head.ref, ...commit }, { repo, org }, rules!.head)
     : null;
@@ -247,6 +249,32 @@ ${env.VOXIUM_CLI_PACKAGE ? `npx --yes ${env.VOXIUM_CLI_PACKAGE}` : "voxium"} che
                   <li key={i}>{c}</li>
                 ))}
               </ul>
+              {affected.contracts.some((c) => c.services.length > 0) && (
+                <div className="affected">
+                  <p>Who this can break:</p>
+                  <ul>
+                    {affected.contracts.flatMap((c) =>
+                      c.services.map((s, i) => (
+                        <li key={`${c.path}-${i}`}>
+                          <strong>{s.name}</strong>
+                          {s.channel && <span className="muted"> over {s.channel}</span>}, which uses <code>{c.path}</code>
+                          {s.repo ? (
+                            <> · <a href={`/repos/${s.repo.id}`}>{s.repo.full_name}</a></>
+                          ) : s.missing === "hidden" ? (
+                            <span className="muted"> · in a repository you cannot open</span>
+                          ) : s.missing === "unknown" ? (
+                            <span className="muted"> · not in the organization&apos;s system map</span>
+                          ) : null}
+                        </li>
+                      )),
+                    )}
+                  </ul>
+                  <p className="muted small">
+                    From the contracts listed on {pull.base.ref}
+                    {affected.mapVersion ? `, with repositories from version ${affected.mapVersion} of the system map` : ""}. A service nobody added to the map is not listed.
+                  </p>
+                </div>
+              )}
               <p className="muted small">
                 Files that need approval: {changed.join(", ")}. <a href={`${pull.html_url}/files`}>Read the full change on GitHub</a>
               </p>

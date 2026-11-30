@@ -356,3 +356,14 @@ details.dash-more > summary::-webkit-details-marker { display: none; }
 details.dash-more > summary .dash-sub { margin: 0; }
 details.dash-more > summary::after { content: "Show"; margin-left: auto; font-size: 13px; color: var(--sig-3); }
 details.dash-more[open] > summary::after { content: "Hide"; }
+
+/* The system map editor. */
+.sys-editor h3 { margin-top: 22px; }
+.sys-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; margin-bottom: 12px; }
+.sys-row .sys-wide, .sys-row .sys-actions { grid-column: 1 / -1; }
+.sys-actions { display: flex; justify-content: flex-end; }
+.sys-label { display: block; font-size: 13px; color: var(--fg-2); margin-bottom: 6px; }
+.sys-users { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.sys-users li { display: flex; align-items: center; gap: 8px; }
+.sys-users select { width: auto; }
+.sys-note { display: block; margin-top: 20px; }

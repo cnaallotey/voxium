@@ -1,4 +1,5 @@
 import { runAdvisory } from "./advisory-job";
+import { noticeContractBreak } from "./contract-notice";
 import {
   AGENT_FILES,
   blocksToCompare,
@@ -158,7 +159,7 @@ export interface ContractVersions {
  * The contracts the base rules list, read where the PR branched off and at its head, and at the base only when those
  * differ: the base is only needed to see that a change is already there.
  */
-async function readContracts(token: string, fullName: string, baseArch: string | null | undefined, baseSha: string, mergeBaseSha: string, headSha: string): Promise<ContractVersions> {
+export async function readContracts(token: string, fullName: string, baseArch: string | null | undefined, baseSha: string, mergeBaseSha: string, headSha: string): Promise<ContractVersions> {
   const out: ContractVersions = { base: {}, mergeBase: {}, head: {} };
   await Promise.all(
     contractsOf(baseArch).map(async ({ path }) => {
@@ -351,6 +352,10 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
       outcome = checkPullRequest({ ...input, mergeBaseFiles: earlier.files, mergeBasePaths: earlier.paths });
     }
     if (!(await publish(outcome.state, outcome.description))) return;
+    if (known && outcome.state === "success" && outcome.approvedBy) {
+      const at = { orgId: known.org.id, repoId: known.repo.id, fullName: ev.fullName, number: ev.number, headSha: ev.headSha };
+      await noticeContractBreak(env, at, changes, rules.base[ARCH_FILE_PATH], "approved", outcome.approvedBy);
+    }
   } catch (err) {
     console.error("voxium pr check failed", ev.fullName, ev.number, err);
     await publish("error", "Voxium could not complete the check.").catch(() => {});

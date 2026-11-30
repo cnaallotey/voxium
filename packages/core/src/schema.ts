@@ -1,4 +1,4 @@
-import { CONTRACT_KINDS, contractPathOk, MAX_CONTRACTS, plainLine } from "./contracts.js";
+import { CHANNELS, CONTRACT_KINDS, contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, plainLine, repoNameOk, serviceNameOk } from "./contracts.js";
 import { MAX_ORG_RULES, ORG_RULE_TYPES, overrideErrors } from "./org.js";
 import type { Architecture } from "./types.js";
 
@@ -132,6 +132,9 @@ export function validateArchitecture(input: unknown): ValidationResult {
       errors.push("meta.orgRules must name the organization and the version of its rule set.");
     }
   }
+  if (a.meta && typeof a.meta === "object" && !Array.isArray(a.meta) && a.meta.system !== undefined && !metaSystemOk(a.meta.system)) {
+    errors.push("meta.system must name the organization, the version of its system map and up to 20 services this repository is.");
+  }
 
   if (!Array.isArray(a.exceptions)) {
     errors.push("exceptions must be an array (can be empty).");
@@ -149,7 +152,33 @@ export function validateArchitecture(input: unknown): ValidationResult {
   return { ok: errors.length === 0, errors };
 }
 
-const MAX_CONSUMERS = 20;
+const onlyKeys = (o: Record<string, unknown>, allowed: string[]) => Object.keys(o).every((k) => allowed.includes(k));
+const versionOnly = (v: unknown) =>
+  !!v && typeof v === "object" && !Array.isArray(v) && onlyKeys(v as Record<string, unknown>, ["version"]) && Number.isInteger((v as { version?: unknown }).version) && ((v as { version: number }).version >= 1);
+
+/** A consumer in words, or a service of the system map with its repository and channel. */
+function consumerOk(c: unknown): boolean {
+  if (typeof c === "string") return plainLine(c, 100);
+  if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+  const o = c as Record<string, unknown>;
+  return onlyKeys(o, ["service", "repo", "channel"]) && serviceNameOk(o.service) && (o.repo === undefined || repoNameOk(o.repo)) && (o.channel === undefined || CHANNELS.includes(o.channel as never));
+}
+
+/** meta.system: which organization's map, which version, and which of its services this repository is. */
+function metaSystemOk(v: unknown): boolean {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    onlyKeys(o, ["org", "version", "services"]) &&
+    plainLine(o.org, 100) &&
+    Number.isInteger(o.version) &&
+    (o.version as number) >= 1 &&
+    Array.isArray(o.services) &&
+    o.services.length <= 20 &&
+    o.services.every(serviceNameOk) &&
+    new Set(o.services).size === o.services.length
+  );
+}
 
 function contractErrors(contracts: unknown, modules: unknown): string[] {
   if (!Array.isArray(contracts)) return ["contracts must be an array."];
@@ -165,9 +194,10 @@ function contractErrors(contracts: unknown, modules: unknown): string[] {
     seen.add(def.path);
     if (def.kind !== undefined && !CONTRACT_KINDS.includes(def.kind as never)) errors.push(`contract ${def.path} kind must be one of ${CONTRACT_KINDS.join(", ")}.`);
     if (def.owner !== undefined && !isModule(modules, def.owner)) errors.push(`contract ${def.path} owner must be a module.`);
-    if (def.consumers !== undefined && (!Array.isArray(def.consumers) || def.consumers.length > MAX_CONSUMERS || !def.consumers.every((x) => plainLine(x, 100)))) {
-      errors.push(`contract ${def.path} consumers must be up to ${MAX_CONSUMERS} names of at most 100 characters.`);
+    if (def.consumers !== undefined && (!Array.isArray(def.consumers) || def.consumers.length > MAX_CONSUMERS || !def.consumers.every(consumerOk))) {
+      errors.push(`contract ${def.path} consumers must be up to ${MAX_CONSUMERS} names of at most 100 characters, or services with their repository and channel.`);
     }
+    if (def.system !== undefined && !versionOnly(def.system)) errors.push(`contract ${def.path} system must be the version of the system map it came from.`);
   });
   return errors;
 }

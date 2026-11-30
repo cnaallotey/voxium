@@ -38,6 +38,7 @@ const MORE: Array<[IconName, string, string]> = [
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
   ["branch", "API contracts", "List your OpenAPI, protobuf or JSON Schema files. A change that adds passes; one that can break the services using them needs approval of that exact commit, with what breaks spelled out."],
+  ["layers", "A map of your services", "Describe your services, the APIs they offer and who uses each one, across every repository. A breaking change names the services it breaks, and your Slack hears about it."],
   ["chart", "A visual layer editor", "Drag layers into order, or move them from the keyboard, and see which modules sit where before anything is written."],
   ["terminal", "Python and Go too", "Python packages and relative imports, Go modules through go.mod and go.work, by the same rules as TypeScript, JavaScript and Vue."],
   ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],

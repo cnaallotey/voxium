@@ -1,0 +1,209 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+type Channel = "http" | "grpc" | "event";
+type Kind = "" | "openapi" | "protobuf" | "jsonschema";
+
+interface Service {
+  name: string;
+  repo: string;
+  description?: string;
+  paths?: string[];
+}
+interface Contract {
+  path: string;
+  service: string;
+  kind?: Exclude<Kind, "">;
+  consumers: Array<{ service: string; channel: Channel }>;
+}
+export interface EditorMap {
+  services: Service[];
+  contracts: Contract[];
+}
+
+interface Props {
+  map: EditorMap;
+  /** The repositories a service can be in: those the viewer can open, and placeholders for those they cannot. */
+  repos: Array<{ value: string; label: string }>;
+  note?: string;
+  action: string;
+  maxNote: number;
+}
+
+const CHANNELS: Array<[Channel, string]> = [
+  ["http", "HTTP"],
+  ["grpc", "gRPC"],
+  ["event", "Events"],
+];
+const KINDS: Array<[Kind, string]> = [
+  ["", "Work it out from the file"],
+  ["openapi", "OpenAPI"],
+  ["protobuf", "Protobuf"],
+  ["jsonschema", "JSON Schema"],
+];
+
+/**
+ * The system map as a form: services and the repository each lives in, contracts and the service that serves each one,
+ * and who uses them. It sends the whole map as JSON in one field, which the server checks again; nothing here is trusted.
+ */
+export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) {
+  const [services, setServices] = useState<Service[]>(map.services);
+  const [contracts, setContracts] = useState<Contract[]>(map.contracts);
+  const names = useMemo(() => services.map((s) => s.name.trim()).filter(Boolean), [services]);
+
+  const setService = (i: number, patch: Partial<Service>) => setServices((list) => list.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const removeService = (i: number) => {
+    const gone = services[i]?.name;
+    setServices((list) => list.filter((_, j) => j !== i));
+    // A removed service no longer serves or uses anything.
+    if (gone) setContracts((list) => list.filter((c) => c.service !== gone).map((c) => ({ ...c, consumers: c.consumers.filter((u) => u.service !== gone) })));
+  };
+  const renameService = (i: number, name: string) => {
+    const old = services[i]?.name;
+    setService(i, { name });
+    if (old) setContracts((list) => list.map((c) => ({ ...c, service: c.service === old ? name : c.service, consumers: c.consumers.map((u) => (u.service === old ? { ...u, service: name } : u)) })));
+  };
+  const setContract = (i: number, patch: Partial<Contract>) => setContracts((list) => list.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const toggleUser = (i: number, service: string, on: boolean) =>
+    setContract(i, { consumers: on ? [...contracts[i].consumers, { service, channel: "http" }] : contracts[i].consumers.filter((u) => u.service !== service) });
+  const setChannel = (i: number, service: string, channel: Channel) => setContract(i, { consumers: contracts[i].consumers.map((u) => (u.service === service ? { ...u, channel } : u)) });
+
+  const sent = JSON.stringify({
+    services: services.map((s) => {
+      const out: Service = { name: s.name.trim(), repo: s.repo };
+      if (s.description?.trim()) out.description = s.description.trim();
+      if (s.paths?.length) out.paths = s.paths;
+      return out;
+    }),
+    contracts: contracts.map((c) => {
+      const out: Contract = { path: c.path.trim(), service: c.service, consumers: c.consumers };
+      if (c.kind) out.kind = c.kind;
+      return out;
+    }),
+  });
+
+  return (
+    <form method="post" action={action} className="sys-editor">
+      <input type="hidden" name="action" value="check" />
+      <input type="hidden" name="map" value={sent} />
+
+      <h3>Services</h3>
+      <p className="muted">Each service your teams run, and the repository its code is in.</p>
+      {services.length === 0 && <p className="muted">No services yet.</p>}
+      {services.map((s, i) => (
+        <fieldset className="card sys-row" key={i}>
+          <label>
+            Name
+            <input type="text" value={s.name} maxLength={64} onChange={(e) => renameService(i, e.target.value)} placeholder="billing" required />
+          </label>
+          <label>
+            Repository
+            <select value={s.repo} onChange={(e) => setService(i, { repo: e.target.value })} required>
+              <option value="">Pick a repository</option>
+              {repos.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="sys-wide">
+            What it does (optional)
+            <input type="text" value={s.description ?? ""} maxLength={300} onChange={(e) => setService(i, { description: e.target.value })} />
+          </label>
+          <div className="sys-actions">
+            <button type="button" className="danger" onClick={() => removeService(i)}>
+              Remove {s.name || "this service"}
+            </button>
+          </div>
+        </fieldset>
+      ))}
+      <button type="button" className="secondary" onClick={() => setServices((list) => [...list, { name: "", repo: "" }])}>
+        Add a service
+      </button>
+
+      <h3>Contracts</h3>
+      <p className="muted">
+        An API or message file one service offers others, such as an OpenAPI or protobuf file. A change that can break the services using it will need
+        approval in the repository that holds it.
+      </p>
+      {contracts.length === 0 && <p className="muted">No contracts yet.</p>}
+      {contracts.map((c, i) => (
+        <fieldset className="card sys-row" key={i}>
+          <label>
+            File in the repository
+            <input type="text" value={c.path} maxLength={300} onChange={(e) => setContract(i, { path: e.target.value })} placeholder="api/openapi.yaml" required />
+          </label>
+          <label>
+            Offered by
+            <select value={c.service} onChange={(e) => setContract(i, { service: e.target.value, consumers: c.consumers.filter((u) => u.service !== e.target.value) })} required>
+              <option value="">Pick a service</option>
+              {names.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Format
+            <select value={c.kind ?? ""} onChange={(e) => setContract(i, { kind: (e.target.value || undefined) as Contract["kind"] })}>
+              {KINDS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="sys-wide">
+            <span className="sys-label">Used by</span>
+            {names.filter((n) => n !== c.service).length === 0 && <p className="muted">Add the services that use it above.</p>}
+            <ul className="sys-users">
+              {names
+                .filter((n) => n !== c.service)
+                .map((n) => {
+                  const use = c.consumers.find((u) => u.service === n);
+                  return (
+                    <li key={n}>
+                      <label className="check">
+                        <input type="checkbox" checked={!!use} onChange={(e) => toggleUser(i, n, e.target.checked)} /> {n}
+                      </label>
+                      {use && (
+                        <select aria-label={`How ${n} uses it`} value={use.channel} onChange={(e) => setChannel(i, n, e.target.value as Channel)}>
+                          {CHANNELS.map(([v, l]) => (
+                            <option key={v} value={v}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+          <div className="sys-actions">
+            <button type="button" className="danger" onClick={() => setContracts((list) => list.filter((_, j) => j !== i))}>
+              Remove this contract
+            </button>
+          </div>
+        </fieldset>
+      ))}
+      <button type="button" className="secondary" onClick={() => setContracts((list) => [...list, { path: "", service: "", consumers: [] }])} disabled={!names.length}>
+        Add a contract
+      </button>
+
+      <label className="sys-note">
+        Why are you making this change? (up to {maxNote} characters, saved with the version)
+        <input type="text" name="note" maxLength={maxNote} defaultValue={note} required />
+      </label>
+      <div className="form-actions">
+        <button type="submit" className="secondary">
+          Preview the changes
+        </button>
+        <span className="muted small">Nothing is saved yet. You see what changes first.</span>
+      </div>
+    </form>
+  );
+}

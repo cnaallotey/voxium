@@ -18,6 +18,8 @@ export interface Snapshot {
   totals: { files: number; modules: number; new: number; baseline: number; excepted: number; warn: number; edges: number };
   /** The version of the organization's rule set the rules come from, or null. */
   orgVersion: number | null;
+  /** The version of the organization's system map the repository's part of it comes from, or null. Missing in older snapshots. */
+  systemVersion?: number | null;
   /** Overrides of organization rules, without their reasons. */
   overrides: Array<{ rule: string; action: string; owner: string; expires: string; expired: boolean }>;
   /** Some edges or exceptions were left out to stay within MAX_SNAPSHOT_BYTES. */
@@ -106,6 +108,7 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
     exceptions: exceptions.slice(0, MAX_EXCEPTIONS),
     totals,
     orgVersion: arch.meta?.orgRules?.version ?? null,
+    systemVersion: arch.meta?.system?.version ?? null,
     overrides: (arch.overrides ?? []).map((o) => ({ rule: o.rule, action: o.action, owner: o.owner, expires: o.expires, expired: o.expires < day })),
     truncated: exceptions.length > MAX_EXCEPTIONS,
   };

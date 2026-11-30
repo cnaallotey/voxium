@@ -62,7 +62,7 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
   );
 }
 
-export type OrgTab = "overview" | "analytics" | "rules" | "people" | "audit" | "settings";
+export type OrgTab = "overview" | "analytics" | "rules" | "system" | "people" | "audit" | "settings";
 
 /** The sections of an organization, as far as the person's role on record shows them. Each page checks with GitHub again. */
 export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; role: string | null }) {
@@ -73,6 +73,7 @@ export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; ro
       items={[
         { label: "Overview", href: `/orgs/${id}/overview`, current: current === "overview" },
         { label: "Organization rules", href: `/orgs/${id}/rules`, current: current === "rules", show: manager || current === "rules" },
+        { label: "System", href: `/orgs/${id}/system`, current: current === "system", show: manager || current === "system" },
         { label: "People", href: `/orgs/${id}`, current: current === "people", show: role === "owner" || current === "people" },
         { label: "Insights", href: `/orgs/${id}/analytics`, current: current === "analytics" },
         { label: "Activity log", href: `/orgs/${id}/audit`, current: current === "audit", show: role === "owner" || current === "audit" },

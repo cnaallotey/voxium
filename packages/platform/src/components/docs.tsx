@@ -350,7 +350,7 @@ const contracts: Guide = {
   group: "Rules",
   icon: "branch",
   title: "Contracts",
-  summary: "Protect the APIs and message formats other services depend on. A change that can break them needs approval; an addition passes.",
+  summary: "Protect the APIs and message formats other services depend on, within a repository or across many. A change that can break them needs approval; an addition passes.",
   sections: [
     ["what", "What it is"],
     ["declare", "Listing a contract"],
@@ -358,6 +358,7 @@ const contracts: Guide = {
     ["protobuf", "Protobuf"],
     ["jsonschema", "JSON Schema"],
     ["approve", "Approving a breaking change"],
+    ["system", "Across repositories: the System page"],
     ["limits", "What counts as breaking when Voxium cannot tell"],
   ],
   body: (
@@ -425,6 +426,35 @@ const contracts: Guide = {
         breaks, such as <em>Removes GET /users/{"{id}"}</em>, and who uses the contract. An Owner or Team Leader approves that exact commit with a GitHub
         review, or a Maintainer approves the merge request on GitLab. A new push needs a new approval. Locally,{" "}
         <code>voxium check --rules-from main</code> and <code>voxium check --staged</code> warn about the same changes.
+      </p>
+
+      <h2 id="system">Across repositories: the System page</h2>
+      <p>
+        When services live in separate repositories, an Owner or Team Leader describes them once on the organization&apos;s <strong>System</strong> page:
+        each service and the repository it lives in, each contract and the service that offers it, and which services use it, over HTTP, gRPC or events.
+        Saving it makes a new version of the map, after a preview of what changes. Saving changes no repository.
+      </p>
+      <ul>
+        <li>
+          Each repository takes its part of the map through a pull request that Voxium writes and someone other than the person who asked approves:
+          the contracts it offers, who uses them, and which services it is. The System page shows which repositories are behind, with a button for each.
+        </li>
+        <li>
+          When a pull request breaks one of those contracts, its page in Voxium lists the services it can break, with a link to each one&apos;s repository,
+          and the status says how many there are. The organization&apos;s Slack channel hears when the change is approved and when it merges, unless an
+          Owner turns that off in the organization&apos;s settings.
+        </li>
+        <li>
+          Coding agents see the contracts and the services that use them in the Voxium block of <code>CLAUDE.md</code> and <code>AGENTS.md</code>.
+        </li>
+      </ul>
+      <Note>
+        A repository&apos;s file names only the services that use its contracts, never their repositories, since everyone who can read the file would
+        learn them. Voxium shows a repository&apos;s name only to people who can open it, on the System page and on pull requests alike.
+      </Note>
+      <p>
+        The map is only as good as what people put in it: Voxium cannot yet see by itself that a service started calling another one, so the System page
+        asks for a review when nobody has saved the map in 90 days. Services must be in GitHub repositories connected to Voxium.
       </p>
 
       <h2 id="limits">What counts as breaking when Voxium cannot tell</h2>

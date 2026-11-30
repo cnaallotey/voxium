@@ -1,3 +1,4 @@
+import { consumerName } from "./contracts.js";
 import { styleName } from "./conventions.js";
 import { DEPCRUISE_FILE_PATH, renderDependencyCruiser } from "./depcruise.js";
 import {
@@ -96,6 +97,8 @@ export function renderAgentRules(arch: Architecture, cliPackage?: string): strin
   lines.push("");
   const conventions = conventionLines(arch);
   if (conventions.length) lines.push("### Names, places and entry points", ...conventions, "");
+  const contracts = contractLines(arch);
+  if (contracts.length) lines.push("### Contracts other services depend on", ...contracts, "");
   lines.push("### How to work within this");
   lines.push("* Before importing across modules, check the layer order above. If the import points upward, move the shared code down or pass it in as a parameter.");
   lines.push("* If the Voxium MCP server is available, use it: `get_rules_for_path` before editing a file, `check_import` before adding a cross module import, and `check_change` with your planned file contents before you finish.");
@@ -104,6 +107,21 @@ export function renderAgentRules(arch: Architecture, cliPackage?: string): strin
   if (cli) lines.push(`* Run \`npx --yes ${cli} check\` before finishing. Fix every blocking violation.`);
   lines.push(BLOCK_END);
   return lines.join("\n");
+}
+
+/** The contracts and the services this repository is, for the agent rules. Empty when the rules list none. */
+function contractLines(arch: Architecture): string[] {
+  const out: string[] = [];
+  const sys = arch.meta?.system;
+  if (sys?.services.length) out.push(`This repository is ${sys.services.map((x) => `\`${text(x)}\``).join(", ")} in the system map of ${text(sys.org)}.`);
+  for (const c of arch.contracts ?? []) {
+    const users = (c.consumers ?? []).map((u) => text(consumerName(u)));
+    out.push(`* \`${text(c.path)}\`${users.length ? `, used by ${users.join(", ")}` : ""}.`);
+  }
+  if (arch.contracts?.length) {
+    out.push("Add to these files freely. Do not remove or rename an endpoint, rpc, message, field or enum value, change a type, or make something required: such a change breaks the services that use them and needs a Team Leader's approval.");
+  }
+  return out;
 }
 
 /** Insert or replace the managed block, leaving everything else in the file untouched. */

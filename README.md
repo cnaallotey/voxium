@@ -202,6 +202,15 @@ An API or a message format that other services depend on can be listed as a cont
 * Whatever cannot be read or compared counts as breaking: a file that does not parse, a deleted contract, a `$ref` to another file, a file over 1 MB, or one that is not a plain file. On GitLab, a contract that is a symbolic link counts as changed by every merge request. A new contract file counts as an addition.
 * The pull request's page in Voxium lists what breaks and who uses the contract. `voxium check --rules-from <ref>` and `--staged` warn about the same changes.
 
+### Across repositories: the system map
+
+* An organization's Owners and Team Leaders describe its services on the **System** page: each service and the GitHub repository it lives in (connected to Voxium), each contract and the service that offers it, and which services use it over `http`, `grpc` or `event`. At most 200 services and 200 contracts, 256 KB in all. Saving makes a new version after a preview, like an organization rule set, and changes no repository. Saving is in the audit log.
+* Each repository takes its part through a proposal that Voxium turns into a pull request (**Open a pull request to update** on the System page): the contracts it offers, marked with `system: { "version": n }`, with `consumers` such as `{ "service": "billing", "channel": "grpc" }`, and `meta.system` naming the organization, the version and the services the repository is. Contracts the repository lists on its own stay as they are; one that the map also gives must be removed first. An `owner` module the repository set on a map contract is kept across versions.
+* The file names consumers by service only, never by repository, since everyone who can read it would learn the names of private repositories. The pull request's page finds each service's repository in the newest map and shows it only to someone who can open it. The System page never names a repository the viewer cannot open: it reaches their browser as a placeholder, which the server turns back into the name when they save, and every repository they pick themselves must be one they can open.
+* The status of a breaking change says how many services use the contract. The organization's Slack hears when such a change is approved and when it merges (the **contract** notification, on unless an Owner turns it off), and the merge is in the decision log.
+* The agent rules block lists the contracts, who uses them, and which services the repository is.
+* Voxium cannot yet see calls between services, so a consumer nobody added is not told. The System page asks for a review when the map has not been saved in 90 days. GitLab projects can add their part to `voxium/architecture.json` by hand and are checked the same way.
+
 ## Proposals
 
 Nobody has to edit JSON by hand to change the rules.

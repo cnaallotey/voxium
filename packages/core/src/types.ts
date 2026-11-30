@@ -119,7 +119,10 @@ export interface Architecture {
    * way that can break those services needs approval of that exact commit.
    */
   contracts?: ContractDef[];
-  meta?: { approvedBy?: string; updated?: string; /** The organization rule set the org rules come from. */ orgRules?: { org: string; version: number } };
+  meta?: { approvedBy?: string; updated?: string; /** The organization rule set the org rules come from. */ orgRules?: { org: string; version: number };
+    /** The organization's system map this repository's part of it comes from, and the services this repository is. */
+    system?: { org: string; version: number; services: string[] };
+  };
 }
 
 export interface ImportEdge {

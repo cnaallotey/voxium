@@ -49,6 +49,9 @@ const { POST: snapshotPost } = await import("../app/api/repos/[id]/snapshot/rout
 const { POST: auditExport } = await import("../app/api/orgs/[id]/audit/route");
 const { POST: orgRulesPost } = await import("../app/api/orgs/[id]/rules/route");
 const { POST: orgUpdatePost } = await import("../app/api/repos/[id]/org-update/route");
+const { POST: systemPost } = await import("../app/api/orgs/[id]/system/route");
+const { POST: systemUpdatePost } = await import("../app/api/repos/[id]/system-update/route");
+const { default: SystemPage } = await import("../app/(app)/orgs/[id]/system/page");
 const { default: OrgRulesPage } = await import("../app/(app)/orgs/[id]/rules/page");
 const { runSnapshot } = await import("./snapshot-job");
 const { default: DriftPage } = await import("../app/(app)/repos/[id]/drift/page");
@@ -248,7 +251,10 @@ function github() {
     if ((m = r.match(/^\/compare\/(\w+)\.\.\.(\w+)/))) return json({ merge_base_commit: { sha: mergeBase(m[1], m[2]) } });
     if ((m = r.match(/^\/contents\/(.+)\?ref=(\w+)$/))) {
       const text = w.commits[m[2]]?.[m[1]];
-      return text === undefined ? json({}, 404) : new Response(text);
+      if (text === undefined) return json({}, 404);
+      // Raw when asked for, else as GitHub describes a file, which is how contracts are read.
+      if (String((init.headers as Record<string, string> | undefined)?.Accept ?? "").includes("raw")) return new Response(text);
+      return json({ type: "file", sha: blobSha(text), encoding: "base64", content: Buffer.from(text).toString("base64") });
     }
     if ((m = r.match(/^\/git\/trees\/(\w+)/))) {
       // A symlink's blob is where it points, which stays the same when the file it points to changes.
@@ -1394,6 +1400,116 @@ describe("organization rule sets", () => {
     as("lead");
     const page = await html(PullPage({ params: Promise.resolve({ id: String(repoId), number: "4" }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Overrides organization rule ORG-NO-LODASH: turns it off until 2999-01-01 (owner dev: for now)");
+  });
+});
+
+describe("the system map", () => {
+  const HOOK = "https://hooks.slack.com/services/T0001ABCD/B0001ABCD/" + "abcdefghijklmnopqrstuvwx";
+  const orgId = () => (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+  const otherId = () => (raw.prepare("SELECT id FROM repos WHERE github_repo_id = 78").all() as any[])[0].id as number;
+  const op = (path: string) => ({ [path]: { get: { responses: { "200": { description: "ok" } } } } });
+  const spec = (...paths: string[]) => JSON.stringify({ openapi: "3.0.3", info: { title: "t", version: "1" }, paths: Object.assign({}, ...paths.map(op)) });
+  const MAP = {
+    services: [{ name: "users", repo: "o/r" }, { name: "billing", repo: "o/other" }],
+    contracts: [{ path: "api/openapi.json", service: "users", consumers: [{ service: "billing", channel: "http" }] }],
+  };
+  const access = (login: string, repo: number) => raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users[login].id, repo);
+  const send = (map: unknown, note = "Agreed with the billing team") => post(systemPost, { id: String(orgId()) }, { action: "check", map: JSON.stringify(map), note });
+  const save = async () => {
+    const d = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    const { systemDraftHash } = await import("./system-map");
+    return post(systemPost, { id: String(orgId()) }, { action: "save", based_on: String(d.based_on), draft: await systemDraftHash(d) });
+  };
+  const page = () => html(SystemPage({ params: Promise.resolve({ id: String(orgId()) }), searchParams: Promise.resolve({}) }));
+  const pullPage = (n: number) => html(PullPage({ params: Promise.resolve({ id: String(repoId), number: String(n) }), searchParams: Promise.resolve({}) }));
+
+  beforeEach(() => {
+    access("lead", repoId);
+    access("lead", otherId());
+    w.branches.main = commit(w.branches.main, { "api/openapi.json": spec("/users", "/teams") });
+  });
+
+  it("is saved after a preview by a Team Leader, and never by a member", async () => {
+    as("dev");
+    await expect(page()).rejects.toThrow("NOT_FOUND");
+    expect((await send(MAP)).pathname).toBe("/dashboard");
+    as("lead");
+    expect((await send({ ...MAP, services: [{ name: "users", repo: "o/nope" }] })).searchParams.get("error")).toMatch(/pick its repository from the list/);
+    expect((await send(MAP, "")).searchParams.get("error")).toMatch(/Write why/);
+    expect((await send(MAP)).searchParams.get("error")).toBeNull();
+    const preview = await page();
+    expect(preview).toContain("Adds the service users, in o/r");
+    expect(preview).toContain("Adds the contract api/openapi.json of users, used by billing over http");
+    expect((await save()).searchParams.get("error")).toBeNull();
+    expect(raw.prepare("SELECT version, note FROM org_system_maps").all()).toEqual([{ version: 1, note: "Agreed with the billing team" }]);
+    expect(audits()).toContain("system_map_saved");
+    expect(Object.keys(w.pulls)).toEqual([]);
+  });
+
+  it("never names a repository the viewer cannot open, and keeps it when they save", async () => {
+    as("lead");
+    await send(MAP);
+    await save();
+    raw.prepare("DELETE FROM repo_access WHERE user_id = ? AND repo_id = ?").run(users.lead.id, otherId());
+    const shown = await page();
+    expect(shown).not.toContain("o/other");
+    expect(shown).toContain("A repository you cannot open (1)");
+    // Typing the name is refused like any unknown name, so it does not tell whether the repository exists.
+    expect((await send(MAP)).searchParams.get("error")).toMatch(/billing: pick its repository from the list/);
+    const redacted = { ...MAP, services: [{ name: "users", repo: "o/r", description: "Accounts" }, { name: "billing", repo: "@hidden-1" }] };
+    expect((await send(redacted, "Describe users")).searchParams.get("error")).toBeNull();
+    const draft = JSON.parse((raw.prepare("SELECT map_json FROM org_system_drafts").all() as any[])[0].map_json);
+    expect(draft.services[1]).toEqual({ name: "billing", repo: "o/other" });
+    expect((await send({ ...MAP, services: [MAP.services[0], { name: "billing", repo: "@hidden-9" }] })).searchParams.get("error")).toMatch(/pick its repository/);
+  });
+
+  it("reaches a repository through its pull request, then names the services a breaking change affects, and tells Slack", async () => {
+    as("lead");
+    await send(MAP);
+    await save();
+    const to = await post(systemUpdatePost, { id: String(repoId) }, {});
+    expect(to.pathname).toMatch(/\/proposals\/\d+$/);
+    const [p] = proposals();
+    expect(p).toMatchObject({ requester_login: "lead", title: "System map version 1" });
+    await decide(p.id, { action: "open_pr" });
+    const pull = botPull();
+    const written = JSON.parse(w.commits[pull.head.sha][ARCH]);
+    expect(written.contracts).toEqual([{ path: "api/openapi.json", consumers: [{ service: "billing", channel: "http" }], system: { version: 1 } }]);
+    expect(written.meta.system).toEqual({ org: "o", version: 1, services: ["users"] });
+    expect(JSON.stringify(written)).not.toContain("o/other");
+    expect(w.commits[pull.head.sha]["CLAUDE.md"]).toContain("This repository is `users` in the system map of o.");
+    as("boss");
+    await approve(pull);
+    expect(last(pull.head.sha)).toMatchObject({ state: "success" });
+    w.branches.main = pull.head.sha;
+    as("lead");
+    expect((await post(systemUpdatePost, { id: String(repoId) }, {})).searchParams.get("error")).toMatch(/has version 1 already/);
+
+    await (await import("./notify")).saveNotifications((await import("./env")).getEnv(), orgId(), users.boss.id, HOOK, { proposal: true, violation: true, expiring: true, contract: true });
+    const breaking = openPull(4, "dev", { "api/openapi.json": spec("/users") });
+    await check(breaking);
+    expect(last(breaking.head.sha)).toMatchObject({ state: "failure", description: expect.stringMatching(/openapi\.json \(breaking contract change, used by 1 service\) changed/) });
+    const seen = await pullPage(4);
+    expect(seen).toContain("Who this can break:");
+    expect(seen).toContain(`<a href="/repos/${otherId()}">o/other</a>`);
+    expect(seen).toContain("Removes GET /teams");
+    raw.prepare("DELETE FROM repo_access WHERE user_id = ? AND repo_id = ?").run(users.lead.id, otherId());
+    const hidden = await pullPage(4);
+    expect(hidden).toContain("in a repository you cannot open");
+    expect(hidden).not.toContain("o/other");
+
+    // An Owner approves this commit with a GitHub review, as any change to the rules.
+    w.reviews[4] = [{ user: { id: ids.boss, login: "boss", type: "User" }, state: "APPROVED", commit_id: breaking.head.sha }];
+    await check(breaking);
+    expect(last(breaking.head.sha)).toMatchObject({ state: "success" });
+    await check(breaking);
+    const approved = slack.filter((m) => m.text.includes("breaking change"));
+    expect(approved).toHaveLength(1);
+    expect(approved[0].text).toMatch(/A breaking change to api\/openapi.json in <https:\/\/vx.test\/repos\/\d+\/pulls\/4\|o\/r #4> was approved by boss\. It can break billing\./);
+    await closed(breaking, true);
+    expect(slack.filter((m) => m.text.includes("was merged by boss"))).toHaveLength(1);
+    const [decision] = await store.listDecisions(db, 77);
+    expect(decision.changes.join("\n")).toMatch(/Makes a change to the contract api\/openapi.json \(used by billing over http\)/);
   });
 });
 

@@ -1,4 +1,4 @@
-import { contractPathOf, contractsOf, diffContract, isContractLabel } from "./contracts.js";
+import { consumerName, contractPathOf, contractsOf, diffContract, isContractLabel, type ContractDef } from "./contracts.js";
 import { ARCH_FILE_PATH, BASELINE_FILE_PATH, isBlockLabel, parseBaseline, type ProtectedContents } from "./protect.js";
 import { styleName } from "./conventions.js";
 import { compileGlob } from "./glob.js";
@@ -278,11 +278,34 @@ function describeArchitecture(before: Architecture, after: Architecture): string
   out.push(...describeAliases(before.aliases ?? {}, after.aliases ?? {}));
   const oldC = new Map((before.contracts ?? []).map((c) => [c.path, c]));
   const newC = new Map((after.contracts ?? []).map((c) => [c.path, c]));
+  const usersOf = (c: ContractDef) => (c.consumers ?? []).map((x) => oneLine(consumerName(x), 200));
   for (const [p, c] of oldC) {
-    if (!newC.has(p)) out.push(`${KEY}Stops protecting the contract ${oneLine(p, 300)}, so changes that break what uses it pass`);
-    else if (!same(c, newC.get(p))) out.push(`Changes how the contract ${oneLine(p, 300)} is described`);
+    const n = newC.get(p);
+    const at = oneLine(p, 300);
+    if (!n) {
+      out.push(`${KEY}Stops protecting the contract ${at}, so changes that break what uses it pass`);
+      continue;
+    }
+    if ((c.kind ?? null) !== (n.kind ?? null)) out.push(`${KEY}Reads the contract ${at} as ${n.kind ?? "what its file says it is"} instead of ${c.kind ?? "what its file says it is"}`);
+    const [was, now] = [usersOf(c), usersOf(n)];
+    for (const x of now) if (!was.includes(x)) out.push(`${ADDED}The contract ${at} is now used by ${x}`);
+    for (const x of was) if (!now.includes(x)) out.push(`The contract ${at} is no longer used by ${x}`);
+    const rest = (d: ContractDef) => ({ ...d, kind: undefined, consumers: undefined });
+    if (!same(rest(c), rest(n))) out.push(`Changes how the contract ${at} is described`);
   }
-  for (const p of newC.keys()) if (!oldC.has(p)) out.push(`Protects the contract ${oneLine(p, 300)}`);
+  for (const [p, n] of newC) {
+    if (oldC.has(p)) continue;
+    const users = usersOf(n);
+    out.push(`Protects the contract ${oneLine(p, 300)}${users.length ? `, used by ${users.slice(0, 5).join(", ")}${users.length > 5 ? ` and ${users.length - 5} more` : ""}` : ""}`);
+  }
+  const [oldSys, newSys] = [before.meta?.system, after.meta?.system];
+  if (!same(oldSys, newSys)) {
+    out.push(
+      newSys
+        ? `Takes its part of the system map from version ${newSys.version} of ${oneLine(newSys.org, 100)}${newSys.services.length ? `, as ${newSys.services.map((x) => oneLine(x, 64)).join(", ")}` : ", as no service"}`
+        : "No longer takes a part of the organization's system map",
+    );
+  }
   const [oldSet, newSet] = [before.meta?.orgRules, after.meta?.orgRules];
   if (!same(oldSet, newSet)) {
     out.push(newSet ? `Takes its organization rules from version ${newSet.version} of the rule set of ${oneLine(newSet.org, 100)}` : "No longer names an organization rule set");
@@ -290,7 +313,7 @@ function describeArchitecture(before: Architecture, after: Architecture): string
   const handled = ["modules", "layers", "rules", "exceptions", "ignore", "aliases", "overrides", "contracts", "meta"];
   for (const c of fieldChanges(before, after, handled)) out.push(`Changes ${c}`);
   const meta = (x: Architecture) => {
-    const { orgRules: _, ...rest } = x.meta ?? {};
+    const { orgRules: _, system: __, ...rest } = x.meta ?? {};
     return rest;
   };
   for (const c of fieldChanges(meta(before), meta(after))) out.push(`Changes meta: ${c}`);
@@ -406,7 +429,7 @@ const MAX_CONTRACT_LINES = 8;
  */
 function describeContract(path: string, before: ProtectedContents, after: ProtectedContents): string[] {
   const def = contractsOf(before[ARCH_FILE_PATH]).find((c) => c.path === path) ?? { path };
-  const users = (def.consumers ?? []).map((c) => oneLine(c)).filter(Boolean);
+  const users = (def.consumers ?? []).map((c) => oneLine(consumerName(c))).filter(Boolean);
   const who = users.length ? ` (used by ${users.slice(0, 5).join(", ")}${users.length > 5 ? ` and ${users.length - 5} more` : ""})` : "";
   const out = [`${KEY}Makes a change to the contract ${oneLine(path)}${who} that can break what uses it. Approve it only when they are ready`];
   if (path in before || path in after) {

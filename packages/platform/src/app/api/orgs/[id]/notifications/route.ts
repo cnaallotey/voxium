@@ -28,7 +28,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!fields) return back(page, "The form was too large or not sent from Voxium.");
   const text = (k: string) => fields.find(([name]) => name === k)?.[1] ?? "";
   const action = text("action");
-  const events: Record<NotifyEvent, boolean> = { proposal: text("proposal") === "on", violation: text("violation") === "on", expiring: text("expiring") === "on" };
+  const events: Record<NotifyEvent, boolean> = { proposal: text("proposal") === "on", violation: text("violation") === "on", expiring: text("expiring") === "on", contract: text("contract") === "on" };
 
   if (action === "save") {
     const url = text("slack").trim();

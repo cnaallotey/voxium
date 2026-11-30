@@ -343,7 +343,7 @@ Nothing is enforced until a person reviews and approves the draft. Cross-service
 
 * **S1, contract changes:** protected contract files with breaking-change detection for OpenAPI and protobuf. Smallest step, and it builds on the existing protected-file approval. *Built:* `contracts` in `voxium/architecture.json`, OpenAPI, protobuf and JSON Schema, on GitHub, GitLab and the CLI (see the README section "Contracts").
 * **S2, service dependencies in one monorepo:** services as groups of modules, with `service_dependency` and `communication` rules from imports, clients and manifests.
-* **S3, across repositories:** the organization system map, embedded into each repository through approved pull requests, using the organization rule set mechanism.
+* **S3, across repositories:** the organization system map, embedded into each repository through approved pull requests, using the organization rule set mechanism. Its first step, S3a (contracts linked across repositories), is built (21.15) and came before S2.
 * **S4, data ownership:** tables, topics and buckets with owners and the `data_ownership` rule.
 * **S5, infrastructure:** guardrails on Terraform and Kubernetes code.
 
@@ -362,6 +362,58 @@ Nothing is enforced until a person reviews and approves the draft. Cross-service
 * **Monorepo first or polyrepo first:** monorepos keep checks simple (the whole system is in one pull request); polyrepos are where cross-team drift hurts most.
 * **Per-service approvers:** whether larger organizations need service owners to approve changes to their own contracts, beyond the organization-wide Team Leader role.
 * **Contract formats** beyond OpenAPI and protobuf (GraphQL schemas, AsyncAPI, plain JSON schema) and how deep breaking-change detection should go for each.
+
+### 21.15 Plan: S3a, contracts linked across repositories
+
+*Built.* Differences from the plan below: notices go to Slack only, not the weekly digest; services must be in GitHub repositories connected to Voxium; the review reminder is for a map nobody saved in 90 days, not per contract. See the README section "Across repositories: the system map".
+
+The first polyrepo step, taken before S2 because polyrepos are where cross-team drift hurts most. It answers one question: when a pull request breaks a contract, which other repositories does that break, and do their owners know? It adds no new rule types and no detection of service calls.
+
+**What a team gets**
+
+* An Owner or Team Leader describes the organization's services and contracts once, on a new **System** page of the organization: each service and the repository it lives in, each contract with the service that serves it, and the services that use each contract.
+* Each repository takes its part of that map into its own `voxium/architecture.json` through an approved pull request, the way it takes organization rules today. Enforcement still reads only that file, so the CLI and CI keep working without the platform.
+* When a pull request makes a breaking change to a contract, its status and its page name the repositories that use the contract, link to them, and say what breaks. The organization's Slack channel and the weekly digest hear about it when the change is approved and when it merges.
+* The System page shows which repositories have the newest version of the map and which are behind, with a button that proposes the update.
+
+**Decisions taken (to confirm)**
+
+* **The map is kept in Voxium, versioned, like organization rule sets** (a new row for each saved version, never changed), not as `voxium/system.json` in a repository as 21.3 suggests. It needs no extra repository, reuses the rule set screens and delivery, and the repositories stay the source of truth for enforcement. Exporting the map to a repository can come later.
+* **Consumers are told, not asked**, in S3a: approval stays with the organization's Owners and Team Leaders. Requiring someone with write access to each consumer repository to sign off is the per-service approver question in 21.13, and comes after.
+
+**The map, version 1**
+
+* `services`: up to 200, each a name (the same character rules as module names), the repository (`owner/name`), an optional description, and optional path globs when one repository holds several services.
+* `contracts`: up to 200, each a path, the repository and the service that serves it, an optional `kind`, and `consumers`: services of the map, each with a channel (`http`, `grpc` or `event`).
+* A contract's repository must be its service's repository. A consumer must be a service of the map. Names are one line of printable text. The whole map is at most 256 KB.
+
+**What a repository's slice holds**
+
+* `contracts` entries taken from the map are marked with `system: { version }`, as organization rules are marked with `org`. Their `consumers` become `{ "service": "billing", "channel": "grpc" }` objects, without the consumer's repository: everyone who can read the provider's file would otherwise learn the names of private repositories. The platform finds each service's repository in the map, and shows it only to people who can open it. Plain strings stay allowed for contracts a repository lists on its own. Applying the map replaces the marked entries, adds new ones and removes those the map dropped, and leaves the repository's own entries alone.
+* `meta.system`: the organization, the version and the service or services this repository is. Agents get it through the agent rules block (and `get_system_context` later, 21.8).
+* Applying is refused, with nothing changed, when the repository already lists a contract with the same path that is not from the map, or when a consumer entry would be invalid.
+
+**Work, in order**
+
+1. Core: the `SystemMap` type and `systemMapErrors`; `applySystemMap(arch, map, repo, org)` with conflicts, as `applyOrgRules`; structured consumers and `meta.system` in `validateArchitecture`; `describeRuleChanges` lines for a slice update ("Now used by billing (acme/billing) over grpc"), and consumers with repositories in the breaking contract line. Tests.
+2. Platform storage: migration `org_system_maps` (versions) and `org_system_drafts`, store functions, audit events for saving a version.
+3. The System page: a form, not JSON. Services are picked from the organization's repositories in Voxium, contracts by path, consumers from a list of the map's services. Owners and Team Leaders edit; members read. Saving shows what each repository's slice would change.
+4. Delivery: a proposal per repository, as `org-update` does today ("System map version 3"), and "Propose to every repository that is behind". GitHub only, like proposals; GitLab projects can take the slice by hand and are enforced the same way.
+5. Pull requests: on a breaking contract label, the page lists the consumer repositories, linked to their Voxium pages when Voxium knows them and only named otherwise, never revealing a repository the viewer cannot open. The status description gains "used by 2 services".
+6. Notifications: a `contract_break` event for Slack and the digest, when a breaking change is approved and when it merges, naming the contract, the provider and the consumers.
+7. Docs and site: the Contracts guide gains a section on the System page, plus a How it works item.
+
+**Out of scope for S3a**
+
+* `service_dependency` and `communication` rules, and detecting calls (S2).
+* Consumer sign-off and per-service approvers.
+* Copies of a contract kept in a consumer repository, and checking them against the original.
+* Data ownership (S4) and infrastructure (S5).
+
+**Risks**
+
+* **A stale map:** a new consumer that nobody adds is not told. Until S2 can find calls, the PR page says the list comes from the map and which version, and the System page asks for a review when nobody has saved the map in 90 days.
+* **Private repository names:** the map names repositories, so the System page and PR pages show a repository name only to someone who can open it, as `openRepo` decides today.
 
 ### 21.14 Competitive position
 

@@ -6,10 +6,13 @@ import {
   buildSetupFiles,
   buildSnapshot,
   checkArchitecture,
+  contractPathOf,
+  contractsOf,
   failing,
   findProtectedChanges,
   inferArchitecture,
   isConfigPath,
+  isContractLabel,
   isGoModPath,
   isSourcePath,
   locateCycle,
@@ -329,7 +332,15 @@ export function checkPullRequest(input: PrCheckInput): PrCheckOutcome {
     return { ...out, skipped: true, description: "Voxium is not set up on the base branch." };
   }
 
-  const names = protectedChanges.map((p) => p.split("/").pop()).join(", ");
+  // A breaking contract change says how many services the base rules name as using it.
+  const contracts = contractsOf(base[ARCH_FILE_PATH]);
+  const nameOf = (p: string) => {
+    if (!isContractLabel(p)) return p.split("/").pop();
+    const path = contractPathOf(p);
+    const users = contracts.find((c) => c.path === path)?.consumers?.length ?? 0;
+    return `${path.split("/").pop()} (breaking contract change${users ? `, used by ${users} ${users === 1 ? "service" : "services"}` : ""})`;
+  };
+  const names = protectedChanges.map(nameOf).join(", ");
   const unapproved = protectedChanges.length > 0 && !approvedBy;
   const note = unapproved ? `${names} changed: needs Team Leader approval. ` : approvedBy ? `${names} approved by ${approvedBy}. ` : "";
 

@@ -21,9 +21,40 @@ export interface ContractDef {
   kind?: ContractKind;
   /** The module that serves or owns the contract. */
   owner?: string;
-  /** Who depends on it, in words: services, teams or modules. Shown to the approver. */
-  consumers?: string[];
+  /**
+   * Who depends on it: names in words, or services of the organization's system map with the repository they live in.
+   * Shown to the approver.
+   */
+  consumers?: Array<string | ContractConsumer>;
+  /** Set on a contract taken from the organization's system map, with the version it came from. */
+  system?: { version: number };
 }
+
+export type Channel = "http" | "grpc" | "event";
+export const CHANNELS: readonly Channel[] = ["http", "grpc", "event"];
+
+/** A service of the system map that uses a contract. */
+export interface ContractConsumer {
+  service: string;
+  /** The repository the service lives in, "owner/name". */
+  repo?: string;
+  channel?: Channel;
+}
+
+export const MAX_CONSUMERS = 20;
+
+/** A consumer as one line for people: "billing (acme/billing) over grpc". */
+export function consumerName(c: string | ContractConsumer): string {
+  if (typeof c === "string") return c;
+  return `${c.service}${c.repo ? ` (${c.repo})` : ""}${c.channel ? ` over ${c.channel}` : ""}`;
+}
+
+/** A service name: a letter or digit, then letters, digits, ".", "_" or "-", up to 64 characters. */
+export const serviceNameOk = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v);
+
+/** A repository as GitHub or GitLab names it: "owner/name", or a GitLab group path, at most 200 characters. */
+export const repoNameOk = (v: unknown): v is string =>
+  typeof v === "string" && v.length <= 200 && /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+){1,9}$/.test(v) && !v.split("/").some((p) => p === "." || p === "..");
 
 export const MAX_CONTRACTS = 20;
 /** A contract larger than this is not read, and so a change to it counts as breaking. */

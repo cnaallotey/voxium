@@ -133,6 +133,9 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
                 <label className="check">
                   <input type="checkbox" name="expiring" defaultChecked={notify.events.expiring} /> Exceptions ending within 7 days
                 </label>
+                <label className="check">
+                  <input type="checkbox" name="contract" defaultChecked={notify.events.contract} /> Changes that break an API other services use, when approved and when merged
+                </label>
               </fieldset>
               <p className="muted small">Each alert is sent once, in the morning.</p>
               <div className="form-actions">

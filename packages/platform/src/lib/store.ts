@@ -825,3 +825,72 @@ export async function saveOrgRuleDraft(db: D1Database, d: Omit<OrgRuleDraftRow, 
 export async function deleteOrgRuleDraft(db: D1Database, orgId: number): Promise<void> {
   await db.prepare("DELETE FROM org_rule_drafts WHERE org_id = ?").bind(orgId).run();
 }
+
+export interface SystemMapRow {
+  org_id: number;
+  version: number;
+  map_json: string;
+  note: string;
+  updated_by: number | null;
+  created_at: string;
+  login?: string | null;
+}
+
+/** The newest version of an organization's system map, or null before the first. */
+export async function latestSystemMap(db: D1Database, orgId: number): Promise<SystemMapRow | null> {
+  return db.prepare("SELECT * FROM org_system_maps WHERE org_id = ? ORDER BY version DESC LIMIT 1").bind(orgId).first<SystemMapRow>();
+}
+
+export async function listSystemMaps(db: D1Database, orgId: number, limit = 20): Promise<SystemMapRow[]> {
+  return (
+    await db
+      .prepare("SELECT s.*, u.login FROM org_system_maps s LEFT JOIN users u ON u.id = s.updated_by WHERE s.org_id = ? ORDER BY s.version DESC LIMIT ?")
+      .bind(orgId, limit)
+      .all<SystemMapRow>()
+  ).results;
+}
+
+/** Save the version after `basedOn` (0 before the first), only while the newest is still `basedOn`. Append only. */
+export async function saveSystemMap(db: D1Database, s: { org_id: number; based_on: number; map_json: string; note: string; updated_by: number }): Promise<number | null> {
+  const row = await db
+    .prepare(
+      `INSERT INTO org_system_maps (org_id, version, map_json, note, updated_by)
+       SELECT ?, ? + 1, ?, ?, ? WHERE COALESCE((SELECT MAX(version) FROM org_system_maps WHERE org_id = ?), 0) = ?
+       ON CONFLICT (org_id, version) DO NOTHING RETURNING version`,
+    )
+    .bind(s.org_id, s.based_on, s.map_json, s.note, s.updated_by, s.org_id, s.based_on)
+    .first<{ version: number }>();
+  return row?.version ?? null;
+}
+
+export interface SystemDraftRow {
+  org_id: number;
+  based_on: number;
+  map_json: string;
+  note: string;
+  user_id: number | null;
+  updated_at: string;
+}
+
+export async function getSystemDraft(db: D1Database, orgId: number): Promise<SystemDraftRow | null> {
+  return db.prepare("SELECT * FROM org_system_drafts WHERE org_id = ?").bind(orgId).first<SystemDraftRow>();
+}
+
+export async function saveSystemDraft(db: D1Database, d: Omit<SystemDraftRow, "updated_at">): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO org_system_drafts (org_id, based_on, map_json, note, user_id) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (org_id) DO UPDATE SET based_on = excluded.based_on, map_json = excluded.map_json, note = excluded.note, user_id = excluded.user_id, updated_at = datetime('now')`,
+    )
+    .bind(d.org_id, d.based_on, d.map_json, d.note, d.user_id)
+    .run();
+}
+
+export async function deleteSystemDraft(db: D1Database, orgId: number): Promise<void> {
+  await db.prepare("DELETE FROM org_system_drafts WHERE org_id = ?").bind(orgId).run();
+}
+
+/** The names of every repository of an organization that Voxium knows. Only for checks: never shown as they are. */
+export async function orgRepoNames(db: D1Database, orgId: number): Promise<string[]> {
+  return (await db.prepare("SELECT full_name FROM repos WHERE org_id = ?").bind(orgId).all<{ full_name: string }>()).results.map((r) => r.full_name);
+}

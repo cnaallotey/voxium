@@ -499,7 +499,7 @@ describe("pull request check", () => {
         github(w);
         await runPullRequestCheck(ev);
         expect(last()).toMatchObject({ state: "failure" });
-        expect(last()!.description).toMatch(/openapi\.json \(breaking contract change\) changed: needs Team Leader approval/);
+        expect(last()!.description).toMatch(/openapi\.json \(breaking contract change, used by 1 service\) changed: needs Team Leader approval/);
 
         roles[200] = "team_leader";
         github({ ...w, writers: ["lead"], reviews: [{ user: { id: 200, login: "lead", type: "User" }, state: "APPROVED", commit_id: "head" }] });

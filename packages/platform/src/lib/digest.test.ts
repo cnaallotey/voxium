@@ -154,7 +154,7 @@ describe("the hourly run", () => {
     const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     repo(1, [{ rule: "L1", file: "src/a.ts", expires: soon }]);
     const lead = person("lead", [1]);
-    await saveNotifications(await env(), 1, lead, HOOK, { proposal: true, violation: true, expiring: true });
+    await saveNotifications(await env(), 1, lead, HOOK, { proposal: true, violation: true, expiring: true, contract: true });
     world.slackDown = true;
     expect(await sendReminders(await env())).toBe(0);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM notify_sent").all()).toEqual([{ n: 0 }]);

@@ -1,0 +1,177 @@
+import type { D1Database } from "./d1";
+import { contractPathOf, contractsOf, isContractLabel, MAX_MAP_BYTES, systemMapErrors, type SystemContract, type SystemMap } from "@voxium/core";
+import { rulesHash } from "./proposals";
+import { latestSystemMap, listReposForUser, type SystemDraftRow, type SystemMapRow } from "./store";
+
+/*
+ * The organization's system map on the platform. It names repositories, and a person may only learn the name of one they
+ * can open: a repository they cannot open reaches their browser as a placeholder, which the server turns back into the
+ * name when they send the map, and every repository they name themselves must be one they can open.
+ */
+
+/** How a repository the viewer cannot open is written in the map their browser gets. */
+export const HIDDEN_PREFIX = "@hidden-";
+/** The largest map text a form may send. Placeholders are shorter than names, so this is the map's own limit. */
+export const MAX_MAP_TEXT = MAX_MAP_BYTES;
+const MAX_LINES = 60;
+
+const lower = (s: string) => s.toLowerCase();
+
+export const EMPTY_MAP: SystemMap = { services: [], contracts: [] };
+
+/** A stored map, or null when what is stored is not a valid one. */
+export function mapOf(row: Pick<SystemMapRow | SystemDraftRow, "map_json"> | null | undefined): SystemMap | null {
+  if (!row) return null;
+  try {
+    const map = JSON.parse(row.map_json) as unknown;
+    return systemMapErrors(map).length ? null : (map as SystemMap);
+  } catch {
+    return null;
+  }
+}
+
+/** The repositories of a map the viewer cannot open, in a fixed order, so that a placeholder means the same each time. */
+export function hiddenRepos(map: SystemMap, visible: ReadonlySet<string>): string[] {
+  const names = new Map<string, string>();
+  for (const s of map.services) if (!visible.has(lower(s.repo)) && !names.has(lower(s.repo))) names.set(lower(s.repo), s.repo);
+  return [...names.keys()].sort().map((k) => names.get(k)!);
+}
+
+/** The map as a viewer may see it: names of repositories they cannot open become placeholders. */
+export function redactMap(map: SystemMap, visible: ReadonlySet<string>): SystemMap {
+  const hidden = hiddenRepos(map, visible);
+  return {
+    services: map.services.map((s) => (visible.has(lower(s.repo)) ? s : { ...s, repo: `${HIDDEN_PREFIX}${hidden.findIndex((h) => lower(h) === lower(s.repo)) + 1}` })),
+    contracts: map.contracts,
+  };
+}
+
+export type ParsedMap = { ok: true; map: SystemMap; text: string } | { ok: false; errors: string[] };
+
+/**
+ * A map as a person sent it from the System page: placeholders become the repositories they stand for in `base`, the map
+ * the page was made from, and every other repository must be one the person can open, written as Voxium has it.
+ */
+export function readSentMap(input: unknown, base: SystemMap | null, visible: ReadonlyMap<string, string>): ParsedMap {
+  if (typeof input !== "string" || !input.trim()) return { ok: false, errors: ["The map was not sent."] };
+  if (input.length > MAX_MAP_TEXT) return { ok: false, errors: [`The map may be at most ${Math.floor(MAX_MAP_TEXT / 1024)} KB.`] };
+  let sent: unknown;
+  try {
+    sent = JSON.parse(input);
+  } catch {
+    return { ok: false, errors: ["The map could not be read."] };
+  }
+  if (!sent || typeof sent !== "object" || !Array.isArray((sent as SystemMap).services)) return { ok: false, errors: ["The map has no services."] };
+  const hidden = hiddenRepos(base ?? EMPTY_MAP, new Set(visible.keys()));
+  const errors: string[] = [];
+  const services = (sent as SystemMap).services.map((s, i) => {
+    if (!s || typeof s !== "object" || typeof s.repo !== "string") return s;
+    if (s.repo.startsWith(HIDDEN_PREFIX)) {
+      const n = Number(s.repo.slice(HIDDEN_PREFIX.length));
+      const repo = Number.isInteger(n) && n >= 1 ? hidden[n - 1] : undefined;
+      if (!repo) errors.push(`Service ${i + 1}: pick its repository from the list.`);
+      return { ...s, repo: repo ?? s.repo };
+    }
+    // Only names the person can open, so the answer never tells them whether some other repository exists.
+    const known = visible.get(lower(s.repo));
+    if (!known) errors.push(`Service ${typeof s.name === "string" ? s.name.slice(0, 64) : i + 1}: pick its repository from the list.`);
+    return { ...s, repo: known ?? s.repo };
+  });
+  if (errors.length) return { ok: false, errors: errors.slice(0, 10) };
+  const map = { ...(sent as SystemMap), services };
+  const problems = systemMapErrors(map);
+  if (problems.length) return { ok: false, errors: problems.slice(0, 10) };
+  // Stored as Voxium writes it, so the same map is the same text.
+  return { ok: true, map, text: `${JSON.stringify({ services: map.services, contracts: map.contracts }, null, 2)}\n` };
+}
+
+/** What a preview showed, so that saving saves that and nothing that changed since. */
+export const systemDraftHash = (d: Pick<SystemDraftRow, "based_on" | "map_json" | "note">) => rulesHash(JSON.stringify(["system", d.based_on, d.map_json, d.note]));
+
+const contractKey = (c: SystemContract) => `${c.service}\u0000${c.path}`;
+const usersOf = (c: SystemContract) => c.consumers.map((u) => `${u.service} over ${u.channel}`);
+
+/**
+ * What a new version changes, in plain lines. Repositories are written through `repo`, which says "a repository you
+ * cannot open" for those the viewer cannot.
+ */
+export function describeMapChange(before: SystemMap | null, after: SystemMap, repo: (name: string) => string): string[] {
+  const out: string[] = [];
+  const was = before ?? EMPTY_MAP;
+  const oldS = new Map(was.services.map((s) => [s.name, s]));
+  const newS = new Map(after.services.map((s) => [s.name, s]));
+  for (const [name, s] of newS) {
+    const o = oldS.get(name);
+    if (!o) out.push(`Adds the service ${name}, in ${repo(s.repo)}`);
+    else {
+      if (lower(o.repo) !== lower(s.repo)) out.push(`Moves the service ${name} from ${repo(o.repo)} to ${repo(s.repo)}`);
+      if ((o.description ?? "") !== (s.description ?? "")) out.push(`Changes the description of ${name}`);
+      if (JSON.stringify(o.paths ?? []) !== JSON.stringify(s.paths ?? [])) out.push(`Changes where the code of ${name} is`);
+    }
+  }
+  for (const name of oldS.keys()) if (!newS.has(name)) out.push(`Removes the service ${name}`);
+
+  const oldC = new Map(was.contracts.map((c) => [contractKey(c), c]));
+  const newC = new Map(after.contracts.map((c) => [contractKey(c), c]));
+  for (const [k, c] of newC) {
+    const o = oldC.get(k);
+    const users = usersOf(c);
+    if (!o) {
+      out.push(`Adds the contract ${c.path} of ${c.service}${users.length ? `, used by ${users.join(", ")}` : ", used by no service yet"}`);
+      continue;
+    }
+    if ((o.kind ?? null) !== (c.kind ?? null)) out.push(`Reads ${c.path} of ${c.service} as ${c.kind ?? "what its file says it is"}`);
+    const before = usersOf(o);
+    for (const u of users) if (!before.includes(u)) out.push(`${c.path} of ${c.service} is now used by ${u}`);
+    for (const u of before) if (!users.includes(u)) out.push(`${c.path} of ${c.service} is no longer used by ${u}`);
+  }
+  for (const [k, o] of oldC) if (!newC.has(k)) out.push(`Removes the contract ${o.path} of ${o.service}. Its repository stops protecting it once it takes this version`);
+  return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES), `And ${out.length - MAX_LINES} more`] : out;
+}
+
+export interface AffectedService {
+  /** The service, or the name the rules give in words. */
+  name: string;
+  channel?: string;
+  /** Its repository when the viewer can open it; null when they cannot, or the map does not know the service. */
+  repo: { id: number; full_name: string } | null;
+  /** Why there is no repository to show. */
+  missing?: "hidden" | "unknown" | "words";
+}
+
+export interface AffectedContract {
+  path: string;
+  services: AffectedService[];
+}
+
+/**
+ * Who a pull request's breaking contract changes affect, from the base rules, with each service's repository from the
+ * newest system map, shown only when the viewer can open it.
+ */
+export async function affectedServices(
+  db: D1Database,
+  orgId: number,
+  userId: number,
+  baseArch: string | null | undefined,
+  labels: readonly string[],
+): Promise<{ contracts: AffectedContract[]; mapVersion: number | null }> {
+  const paths = labels.filter(isContractLabel).map(contractPathOf);
+  if (!paths.length) return { contracts: [], mapVersion: null };
+  const defs = contractsOf(baseArch);
+  const row = await latestSystemMap(db, orgId);
+  const map = mapOf(row);
+  const repoOf = new Map((map?.services ?? []).map((s) => [s.name, s.repo.toLowerCase()]));
+  const mine = new Map((await listReposForUser(db, userId, orgId)).map((r) => [r.full_name.toLowerCase(), { id: r.id, full_name: r.full_name }]));
+  const contracts = paths.map((path) => {
+    const def = defs.find((d) => d.path === path);
+    const services = (def?.consumers ?? []).map((c): AffectedService => {
+      if (typeof c === "string") return { name: c, repo: null, missing: "words" };
+      const repo = repoOf.get(c.service);
+      if (!repo) return { name: c.service, channel: c.channel, repo: null, missing: "unknown" };
+      const open = mine.get(repo);
+      return open ? { name: c.service, channel: c.channel, repo: open } : { name: c.service, channel: c.channel, repo: null, missing: "hidden" };
+    });
+    return { path, services };
+  });
+  return { contracts, mapVersion: row?.version ?? null };
+}
