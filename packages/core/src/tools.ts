@@ -10,7 +10,9 @@ import { buildGraphFromFiles, isSourcePath, type FileMap } from "./graph.js";
 import { resolvePython } from "./python.js";
 import { goContext, goModuleOf, isGoModPath, resolveGo, type GoContext } from "./go.js";
 import { EVERY_MODULE, exceptionErrors, validateArchitecture } from "./schema.js";
-import type { Architecture, Exception, Violation } from "./types.js";
+import { sameTable } from "./data.js";
+import { refNames, serviceKey } from "./calls.js";
+import type { Architecture, Exception, Rule, SystemData, Violation } from "./types.js";
 
 export interface ToolContext {
   arch: Architecture;
@@ -48,6 +50,160 @@ function conventionsFor(arch: Architecture, filePath: string, mod: string | null
     r.type === "placement" && matchesGlob(filePath, r.files) ? [{ rule: r.id, severity: r.severity, allowedModules: r.modules, ok: mod !== null && r.modules.includes(mod) }] : [],
   );
   return { naming, placement };
+}
+
+type CallsRule = Extract<Rule, { type: "deny_external" }>;
+type ServicesRule = Extract<Rule, { type: "service_dependency" }>;
+
+/** This repository's part of the system map, as the tools read it: its services, where each one's code is, and its rules. */
+function systemOf(arch: Architecture) {
+  const sys = arch.meta?.system;
+  if (!sys) return null;
+  const calls = arch.rules.find((r): r is CallsRule => r.type === "deny_external" && !!r.system);
+  const split = arch.rules.find((r): r is ServicesRule => r.type === "service_dependency" && !!r.system);
+  const urls = arch.rules.find((r): r is Extract<Rule, { type: "service_calls" }> => r.type === "service_calls" && !!r.system);
+  const matchers = (split?.services ?? []).map((x) => ({ name: x.name, paths: x.paths, match: compileGlobs(x.paths) }));
+  const serviceOf = (path: string | undefined) => (path ? matchers.find((m) => m.match(path))?.name : undefined) ?? (sys.services.length === 1 ? sys.services[0] : null);
+  // What the calls rule forbids, by service: the client packages of each service none of this repository's services uses.
+  const forbidden = new Map<string, string[]>();
+  for (const [pkg, svc] of Object.entries(calls?.system?.services ?? {})) forbidden.set(svc, [...(forbidden.get(svc) ?? []), pkg]);
+  return { sys, calls, split, urls, matchers, serviceOf, forbidden, uses: sys.uses ?? [] };
+}
+
+const NOT_IN_MAP =
+  "This repository has not taken a part of its organization's system map, so Voxium knows of no services here. Its owners can add it on the organization's System page in Voxium.";
+
+/**
+ * Which service a path is in, what it may call and how, what it must not call, and the contracts it offers others. For an
+ * agent before it calls another service or changes an API.
+ */
+export function getSystemContext(ctx: ToolContext, filePath?: string, dataName?: string) {
+  const s = systemOf(ctx.arch);
+  if (!s) return { inSystemMap: false, note: NOT_IN_MAP };
+  const service = s.serviceOf(filePath);
+  const data = dataContext(s.sys.data ?? [], s.sys.services, service, dataName);
+  // Services sharing this repository that the path's service may import, by SYS-SERVICES.
+  const internal = s.split && service ? s.split.allowed.filter((a) => a.from === service).map((a) => a.to) : [];
+  return {
+    inSystemMap: true,
+    organization: s.sys.org,
+    mapVersion: s.sys.version,
+    services: s.sys.services.map((name) => ({ name, ...(s.matchers.find((m) => m.name === name) ? { paths: s.matchers.find((m) => m.name === name)!.paths } : {}) })),
+    ...(filePath !== undefined ? { path: filePath, service } : {}),
+    mayCall: [
+      ...s.uses.map((u) => ({ service: u.service, ...(u.clients?.length ? { importClient: u.clients } : {}), over: u.channels ?? [] })),
+      ...internal.map((t) => ({ service: t, sameRepository: true, note: `${t} shares this repository; ${service} may import its code.` })),
+    ],
+    mustNotCall: [...s.forbidden].map(([svc, clients]) => ({ service: svc, clientPackages: clients })),
+    offers: (ctx.arch.contracts ?? []).map((c) => ({ contract: c.path, usedBy: (c.consumers ?? []).map((u) => (typeof u === "string" ? u : u.service)) })),
+    ...data,
+    note:
+      "Call another service only through the client packages listed under mayCall. A service not listed there is not one this repository uses in the system map: ask an Owner or Team Leader to add it on the System page instead of importing its code. Add to an offered contract freely; removing or renaming what it defines breaks the services that use it and needs approval. Write only to tables this code's service owns: to change another service's data, call its API or publish an event.",
+  };
+}
+
+const MAX_DATA_SHOWN = 50;
+
+/**
+ * The tables, topics and buckets of the map: the one asked about with its owner and whether the path's service may write
+ * it, or those this repository's services own and how many others own.
+ */
+function dataContext(items: SystemData[], own: string[], service: string | null | undefined, name?: string) {
+  if (name !== undefined) {
+    const asked = name.trim().toLowerCase();
+    const found = items.filter((d) => (d.kind === "table" ? sameTable(d.name, asked) : d.name.toLowerCase() === asked));
+    if (!found.length) {
+      return { data: { name, owner: null, note: `${name} is no table, topic or bucket of the system map, so no service owns it there. Ask an Owner or Team Leader before making it shared data of several services.` } };
+    }
+    return {
+      data: found.map((d) => {
+        const writer = service ?? (own.length === 1 ? own[0] : null);
+        const mayWrite = writer ? d.owner === writer : null;
+        return {
+          name: d.name,
+          kind: d.kind,
+          owner: d.owner,
+          mayWrite,
+          note:
+            mayWrite === true
+              ? `${d.owner} owns ${d.name}, and this code is ${d.owner}'s.`
+              : mayWrite === false
+                ? `${d.owner} owns ${d.name}. Change it through ${d.owner}'s API or an event, not by writing it from ${writer}.`
+                : `${d.owner} owns ${d.name}. Pass the path of the file to learn whether its code may write it.`,
+        };
+      }),
+    };
+  }
+  const mine = items.filter((d) => own.includes(d.owner));
+  return {
+    ownsData: mine.slice(0, MAX_DATA_SHOWN).map((d) => ({ name: d.name, kind: d.kind, owner: d.owner })),
+    ...(mine.length > MAX_DATA_SHOWN ? { ownsMore: mine.length - MAX_DATA_SHOWN } : {}),
+    ...(items.length > mine.length ? { dataOwnedElsewhere: items.length - mine.length, dataNote: "Ask again with data set to a table, topic or bucket name to learn which service owns it." } : {}),
+  };
+}
+
+/**
+ * Whether code at a path may call another service, given by name or by one of its client packages. When it may, which
+ * package to import; when it may not, why, and the services it can call instead.
+ */
+export function checkServiceCall(ctx: ToolContext, fromPath: string, target: string) {
+  const s = systemOf(ctx.arch);
+  if (!s) return { allowed: null, note: NOT_IN_MAP };
+  const from = s.serviceOf(fromPath);
+  const alternatives = s.uses.map((u) => ({ service: u.service, ...(u.clients?.length ? { importClient: u.clients } : {}) }));
+  // A package is a client of a used service, of a forbidden one, or of none Voxium knows.
+  const usedBy = (pkg: string) => s.uses.find((u) => (u.clients ?? []).some((c) => c === pkg || pkg.startsWith(`${c}/`)));
+  const forbiddenBy = (pkg: string) => [...s.forbidden].find(([, clients]) => clients.some((c) => c === pkg || pkg.startsWith(`${c}/`)))?.[0];
+  // A name this repository's part of the map knows: one of its services, one it uses, or one it must not call.
+  const isKnown = (n: string) => s.sys.services.includes(n) || s.uses.some((u) => u.service === n) || s.forbidden.has(n) || !!s.urls?.known.includes(n);
+  // A URL, an address or an environment variable stands for the service it names, as SYS-URLS reads them.
+  const asRef = /^[a-z][a-z0-9+.-]*:\/\//i.test(target)
+    ? { kind: "url" as const, name: target.replace(/^[a-z][a-z0-9+.-]*:\/\/\/?/i, "").split(/[:/]/)[0].toLowerCase() }
+    : /^[A-Z][A-Z0-9_]+$/.test(target)
+      ? { kind: "env" as const, name: target }
+      : /^[a-z][a-z0-9.-]*:\d+$/.test(target)
+        ? { kind: "address" as const, name: target.split(":")[0] }
+        : null;
+  const byKey = new Map([...s.sys.services, ...s.uses.map((u) => u.service), ...s.forbidden.keys(), ...(s.urls?.known ?? [])].map((n) => [serviceKey(n), n]));
+  const named = asRef ? refNames(asRef).map((n) => byKey.get(n)).find((n) => n !== undefined) : undefined;
+  const service = isKnown(target) ? target : (named ?? usedBy(target)?.service ?? forbiddenBy(target));
+  if (!service) {
+    return {
+      allowed: null,
+      from,
+      to: null,
+      note: `${target} is neither a service this repository uses nor a client package of one. If it is a service, this repository does not use it in the system map: ask an Owner or Team Leader to add it on the System page before calling it. If it is a package, the map has nothing against it, and check_import checks it against the other rules.`,
+      alternatives,
+    };
+  }
+  const fix = `Ask an Owner or Team Leader to list ${from ?? "this service"} as a user of ${service}'s API on the organization's System page, or call a service it already uses.`;
+  if (from && service === from) return { allowed: true, from, to: service, note: "A service may always use its own code." };
+  if (s.sys.services.includes(service)) {
+    // Both services share this repository: SYS-SERVICES says which may import which, if the map gives it.
+    if (!s.split || !from) return { allowed: true, from, to: service, note: `${service} shares this repository, and the map does not keep them apart.` };
+    const ok = s.split.allowed.some((a) => a.from === from && a.to === service);
+    return ok
+      ? { allowed: true, from, to: service, note: `${from} may import ${service}'s code: the map lists it as using ${service}.` }
+      : { allowed: false, from, to: service, rule: s.split.id, reason: `${from} does not use ${service} in the system map, so its code may not import ${service}'s.`, fix, alternatives };
+  }
+  if (s.uses.some((u) => u.service === service)) {
+    const use = s.uses.find((u) => u.service === service)!;
+    return { allowed: true, from, to: service, ...(use.clients?.length ? { importClient: use.clients } : {}), over: use.channels ?? [], note: `This repository uses ${service} in the system map.` };
+  }
+  const rule = s.forbidden.has(service) ? s.calls!.id : s.urls?.known.includes(service) ? s.urls.id : undefined;
+  return {
+    allowed: false,
+    from,
+    to: service,
+    ...(rule ? { rule } : {}),
+    reason: s.forbidden.has(service)
+      ? `${service} is not a service this repository uses in the system map, and importing its client fails ${s.calls!.id}.`
+      : rule
+        ? `${service} is not a service this repository uses in the system map, and naming it in a URL, address, environment variable or manifest link fails ${rule}.`
+        : `${service} is not a service this repository uses in the system map.`,
+    fix,
+    alternatives,
+  };
 }
 
 export function getRulesForPath(ctx: ToolContext, filePath: string) {
@@ -165,23 +321,38 @@ export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
   const planned: Planned[] = go
     ? [...go.files.map((to) => ({ from: fromPath, to, specifier: asked, goPackage: go.dir ?? "" })), ...go.pkgs.map((pkg) => ({ from: fromPath, pkg, specifier: asked }))]
     : [isPackage ? { from: fromPath, pkg: target, specifier: target } : { from: fromPath, to: toPath, specifier: target }];
-  // A target outside every module stands for whatever it leads to, so include the existing code around it.
+  // A target outside every module stands for whatever it leads to, so include the existing code around it. So does a
+  // target in no service of a service_dependency rule: a shared file can lead into another service's code.
   const assignedTargets = assignModules(ctx.arch, targets);
-  const project = targets.some((t) => !assignedTargets.has(t)) ? buildGraphFromFiles(ctx.files, { aliases: ctx.arch.aliases, modules: ctx.arch.modules }) : null;
+  const serviceGlobs = compileGlobs(ctx.arch.rules.flatMap((r) => (r.type === "service_dependency" ? r.services.flatMap((x) => x.paths) : [])));
+  const hasServices = ctx.arch.rules.some((r) => r.type === "service_dependency");
+  const sharedTarget = hasServices && targets.some((t) => !serviceGlobs(t));
+  const project = targets.some((t) => !assignedTargets.has(t)) || sharedTarget ? buildGraphFromFiles(ctx.files, { aliases: ctx.arch.aliases, modules: ctx.arch.modules }) : null;
   const projectFiles = project ? [...new Set([...project.files, ...files])] : files;
   const assigned = assignModules(ctx.arch, projectFiles);
+  // Files whose imports are only here to follow shared code into a service: what their own imports break is not about this one.
+  const followed = new Set<string>();
+  const kept = (project?.edges ?? []).filter((e) => {
+    if (e.from === fromPath) return false;
+    if (!assigned.has(e.from)) return true;
+    if (sharedTarget && !serviceGlobs(e.from)) {
+      followed.add(e.from);
+      return true;
+    }
+    return false;
+  });
   const graph = {
     root: ".",
     files: projectFiles,
     lines: {},
-    edges: [...planned, ...(project?.edges.filter((e) => !assigned.has(e.from)) ?? [])],
+    edges: [...planned, ...kept],
     opaque: [],
     unparsed: [],
   };
   const res = checkArchitecture(ctx.arch, graph);
   // Names and places of files are not about the import.
   const aboutFiles = new Set(ctx.arch.rules.filter((r) => r.type === "naming" || r.type === "placement").map((r) => r.id));
-  const blocking = res.violations.filter((v) => !v.excepted && !aboutFiles.has(v.ruleId));
+  const blocking = res.violations.filter((v) => !v.excepted && !aboutFiles.has(v.ruleId) && !followed.has(v.file));
   const modOf = assignModules(ctx.arch, files);
   // What the target leads to is not known when one of these is on the way.
   const unread = project?.unparsed.map((u) => u.file) ?? [];

@@ -15,6 +15,8 @@ import {
   isContractLabel,
   isGoModPath,
   isSourcePath,
+  isDataPath,
+  isManifestPath,
   locateCycle,
   moduleConnections,
   needsConnections,
@@ -44,6 +46,27 @@ export const EXTRA_FILES = new Set<string>([...AGENT_FILES, ".mcp.json"]);
 export function wantFile(path: string): boolean {
   return isSourcePath(path) || isConfigPath(path) || isGoModPath(path) || EXTRA_FILES.has(path);
 }
+
+/**
+ * What to read from a commit that these rules check: wantFile, the SQL and Prisma schema files when a rule of any of them
+ * judges writes to data, and docker-compose and Kubernetes files when one judges calls by URL or link. The rules are those
+ * of the base branch, or the approved rules of a pull request. Only then, so that a repository without such rules keeps
+ * its memory for code.
+ */
+export function wantFor(...rules: Array<string | Architecture | null | undefined>): (path: string) => boolean {
+  const types = new Set<string>();
+  for (const x of rules) {
+    const arch = typeof x === "string" || x == null ? parseArch(x) : x;
+    for (const r of arch?.rules ?? []) types.add(r.type);
+  }
+  const data = types.has("data_ownership");
+  const calls = types.has("service_calls");
+  if (data && calls) return wantAll;
+  return data ? wantWithData : calls ? wantWithManifests : wantFile;
+}
+const wantWithData = (p: string) => wantFile(p) || isDataPath(p);
+const wantWithManifests = (p: string) => wantFile(p) || isManifestPath(p);
+const wantAll = (p: string) => wantFile(p) || isDataPath(p) || isManifestPath(p);
 
 export interface InferenceSummary {
   confidence: number;

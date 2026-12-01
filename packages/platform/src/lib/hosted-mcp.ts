@@ -3,6 +3,8 @@ import {
   BASELINE_FILE_PATH,
   checkChange,
   checkImport,
+  checkServiceCall,
+  getSystemContext,
   getArchitectureSummary,
   getRulesForPath,
   parseBaseline,
@@ -59,6 +61,33 @@ export const TOOLS = [
       properties: {
         from: { type: "string", description: "Repo relative path of the importing file" },
         target: { type: "string", description: "Repo relative path of the imported file, or a package name such as 'pg'" },
+      },
+      required: ["from", "target"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_system_context",
+    description:
+      "Before calling another service, changing an API this repository offers or writing to a table, ask the organization's system map: which service a file is in, which services it may call and which client package to import, which it must not call, the contracts it offers, and which service owns a table, topic or bucket.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Repo relative path of the file you are working on, to learn which service it is in" },
+        data: { type: "string", description: "A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "check_service_call",
+    description:
+      "Check one planned call to another service before you write it. Target is a service name, one of its client packages, a URL or address such as http://billing:8080, or an environment variable such as BILLING_URL. Returns whether the system map allows it, which client package to import, and if not, why and what to call instead.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Repo relative path of the file that would make the call" },
+        target: { type: "string", description: "A service name such as 'billing', or a client package such as '@acme/billing-client'" },
       },
       required: ["from", "target"],
       additionalProperties: false,
@@ -155,6 +184,13 @@ export async function callTool(env: Env, token: ApiTokenRow, repo: RepoRow, name
       if (typeof args.target !== "string" || !args.target || args.target.length > 500) throw new ToolError("The target is not a path or a package name.");
       const target = /^[./]|\//.test(args.target) && !args.target.startsWith("@") && !from.endsWith(".go") ? cleanPath(args.target) : args.target;
       return checkImport(await context(env, token, repo, true), from, target);
+    }
+    case "get_system_context":
+      if (args.data !== undefined && (typeof args.data !== "string" || !args.data || args.data.length > 255)) throw new ToolError("data is the name of a table, topic or bucket.");
+      return getSystemContext(await context(env, token, repo, false), args.path === undefined ? undefined : cleanPath(args.path), args.data as string | undefined);
+    case "check_service_call": {
+      if (typeof args.target !== "string" || !args.target || args.target.length > 300) throw new ToolError("The target is not a service name or a package name.");
+      return checkServiceCall(await context(env, token, repo, false), cleanPath(args.from), args.target);
     }
     case "check_change": {
       const changes = args.changes;

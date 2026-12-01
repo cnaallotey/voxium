@@ -434,6 +434,18 @@ const contracts: Guide = {
         each service and the repository it lives in, each contract and the service that offers it, and which services use it, over HTTP, gRPC or events.
         Saving it makes a new version of the map, after a preview of what changes. Saving changes no repository.
       </p>
+      <p>
+        You don&apos;t have to start from nothing: <strong>Draft a map from my repositories</strong> reads up to 20 repositories you can open and
+        suggests services (one per repository, or one per folder under <code>services/</code> or <code>apps/</code>), the OpenAPI and protobuf files
+        they offer, their client packages, and who uses whom, from package.json, pyproject.toml and go.mod dependencies and docker-compose links. It
+        adds to the map without changing what is there, and lists what it found, marked &quot;Sure&quot; or &quot;Check this&quot;. Review it in the
+        editor, then save.
+      </p>
+      <p>
+        Once a map is saved, the System page draws it: each service is a box, with an arrow to each service whose API it uses. A red dashed arrow, with
+        a count, is a call Voxium found on the main branch of a repository that the map does not allow, from the <code>SYS-CALLS</code> and{" "}
+        <code>SYS-SERVICES</code> rules. Only repositories you can open are counted. A table under the picture lists the same.
+      </p>
       <ul>
         <li>
           Each repository takes its part of the map through a pull request that Voxium writes and someone other than the person who asked approves:
@@ -446,6 +458,49 @@ const contracts: Guide = {
         </li>
         <li>
           Coding agents see the contracts and the services that use them in the Voxium block of <code>CLAUDE.md</code> and <code>AGENTS.md</code>.
+        </li>
+        <li>
+          A service can list its <strong>client packages</strong>: the generated client, SDK or protobuf stubs other services import to call it, such as{" "}
+          <code>@acme/users-client</code>, <code>acme_users_client</code> or <code>github.com/acme/users/gen/go</code>. Each repository then gets a rule,{" "}
+          <code>SYS-CALLS</code>, that fails code importing the client of a service it is not listed as using. The pull request that brings the rule in
+          lists the calls there today and can keep them as known issues, so only new ones fail. Coding agents see the rule, and the MCP server&apos;s{" "}
+          <code>check_import</code> warns them before they add such an import.
+        </li>
+        <li>
+          When one repository holds several services, give each its <strong>folders</strong>, such as <code>services/billing/**</code>. The repository
+          then gets a rule, <code>SYS-SERVICES</code>: code of one service may import another&apos;s only where it is listed as using that service, and
+          otherwise calls its API. Code in no service&apos;s folders, such as a shared library, may be imported by any service, but Voxium follows it:
+          importing a shared file that leads into another service&apos;s code counts as using that service.
+        </li>
+        <li>
+          Calls made <strong>by URL, address or config</strong> count too. Each repository gets a rule, <code>SYS-URLS</code>: a host such as{" "}
+          <code>http://billing:8080</code>, <code>billing-service:50051</code> or <code>billing.payments.svc.cluster.local</code>, an environment variable
+          such as <code>BILLING_URL</code> or <code>LEDGER_GRPC_ADDR</code>, and docker-compose <code>depends_on</code> and Kubernetes links all count as
+          calling that service. Only hosts that cannot be public are read, so <code>auth.example.com</code> never counts as a service called auth.
+        </li>
+        <li>
+          List your <strong>data</strong>: tables, topics and buckets, each with the one service that owns it. Each repository then gets a rule,{" "}
+          <code>SYS-DATA</code>: only the owner&apos;s code may write a table, publish to a topic or write to a bucket.
+          <ul>
+            <li>
+              <strong>Tables in SQL:</strong> an <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>MERGE</code>,{" "}
+              <code>TRUNCATE</code>, <code>COPY … FROM</code> or a <code>CREATE</code>, <code>ALTER</code> or <code>DROP TABLE</code>, in{" "}
+              <code>.sql</code> files and in the strings of the code.
+            </li>
+            <li>
+              <strong>Tables through an ORM or query builder:</strong> Prisma (with the schema&apos;s <code>@@map</code>), Drizzle, TypeORM, Knex,
+              Kysely and Supabase in TypeScript and JavaScript; SQLAlchemy and Django in Python; GORM in Go, with <code>TableName()</code> or GORM&apos;s
+              own naming.
+            </li>
+            <li>
+              <strong>Topics and buckets:</strong> the names in calls that publish, such as Kafka&apos;s <code>send</code>, Pub/Sub&apos;s{" "}
+              <code>topic(…).publish</code>, SNS, SQS, RabbitMQ, NATS and Redis, and in calls that write to S3 or Cloud Storage. An ARN or queue URL that
+              ends with the name counts.
+            </li>
+          </ul>
+          Shared code is judged as the services that import it. SQL whose table is worked out at run time, such as <code>INSERT INTO {"${table}"}</code>,
+          is a warning, since Voxium cannot tell whose table it is. Writes there today can be kept as known issues, and the draft suggests owners from
+          the SQL files that create each table. Not seen yet: names held in variables or config, and reads.
         </li>
       </ul>
       <Note>
@@ -612,6 +667,21 @@ const agents: Guide = {
           <code>check_change</code>
         </dt>
         <dd>The planned contents of the files an agent means to write, checked whole before it writes them, with the cycles the change would add.</dd>
+        <dt>
+          <code>get_system_context</code>
+        </dt>
+        <dd>
+          From the organization&apos;s system map: which service a file is in, which services it may call and which client package to import for each, which
+          it must not call, the contracts it offers with the services that use them, and the data its services own. Given a table, topic or bucket, it
+          says which service owns it and whether the file&apos;s code may write it.
+        </dd>
+        <dt>
+          <code>check_service_call</code>
+        </dt>
+        <dd>
+          Whether a call to another service, named by service, client package, URL, address or environment variable, is allowed; if not, why, and which
+          services it may call instead.
+        </dd>
         <dt>
           <code>propose_architecture_change</code>
         </dt>

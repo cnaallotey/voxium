@@ -64,6 +64,50 @@ export type Rule = (
    * always warn, and voxium check does not evaluate it.
    */
   | { id: string; type: "advisory"; description: string; rationale: string; severity: Severity }
+  /**
+   * Services that share a repository, each with its folders, and which may import which. An import from one service's
+   * files into another's that `allowed` does not list breaks it. Files in no service, and imports within one, are free.
+   */
+  | {
+      id: string;
+      type: "service_dependency";
+      services: Array<{ name: string; paths: string[] }>;
+      allowed: Array<{ from: string; to: string }>;
+      description: string;
+      rationale: string;
+      severity: Severity;
+    }
+  /**
+   * Which service owns each table, and the services this repository is. A file may write a table only when it is the
+   * code of the owning service. With one service, every file of the repository is its code; with several, their folders
+   * say whose each file is. See dataFindings.
+   */
+  | {
+      id: string;
+      type: "data_ownership";
+      /** At least one of tables, topics and buckets has an entry. */
+      tables?: Array<{ name: string; owner: string }>;
+      topics?: Array<{ name: string; owner: string }>;
+      buckets?: Array<{ name: string; owner: string }>;
+      services: Array<{ name: string; paths?: string[] }>;
+      description: string;
+      rationale: string;
+      severity: Severity;
+    }
+  /**
+   * Calls to other services by URL, address, environment variable or manifest link: the services this repository is,
+   * which of them uses which service, and the services references are judged against. See callFindings.
+   */
+  | {
+      id: string;
+      type: "service_calls";
+      services: Array<{ name: string; paths?: string[] }>;
+      uses: Array<{ from: string; to: string }>;
+      known: string[];
+      description: string;
+      rationale: string;
+      severity: Severity;
+    }
   | {
       id: string;
       type: "max_file_lines";
@@ -75,7 +119,28 @@ export type Rule = (
 ) & {
   /** Set on a rule copied from the organization's rule set. Only such a rule can have an override. */
   org?: OrgMark;
+  /** Set on the rule the organization's system map gives: the version, and the service each package is the client of. */
+  system?: SystemMark;
 };
+
+/** A service a repository's services use, as the system map lists it: how to call it and over what. */
+export interface SystemUse {
+  service: string;
+  clients?: string[];
+  channels?: string[];
+}
+
+/** A table, topic or bucket of the system map, and the service that owns it. */
+export interface SystemData {
+  name: string;
+  kind: "table" | "topic" | "bucket";
+  owner: string;
+}
+
+export interface SystemMark {
+  version: number;
+  services?: Record<string, string>;
+}
 
 /** A repo's approved way out of an organization rule: turned off, or a warning, until it expires. */
 export interface Override {
@@ -121,7 +186,7 @@ export interface Architecture {
   contracts?: ContractDef[];
   meta?: { approvedBy?: string; updated?: string; /** The organization rule set the org rules come from. */ orgRules?: { org: string; version: number };
     /** The organization's system map this repository's part of it comes from, and the services this repository is. */
-    system?: { org: string; version: number; services: string[] };
+    system?: { org: string; version: number; services: string[]; uses?: SystemUse[]; /** The map's tables, topics and buckets, with their owners. */ data?: SystemData[] };
   };
 }
 
@@ -146,6 +211,38 @@ export interface OpaqueUse extends OpaqueImport {
   file: string;
 }
 
+/** A statement in SQL that changes a table: in a .sql file, or in a string of the code. */
+export interface TableWrite {
+  file: string;
+  line: number;
+  /** Lower case, without quotes, as written: orders or public.orders. */
+  table: string;
+  /** The SQL verb, such as INSERT or ALTER. */
+  op: string;
+}
+
+/** Where code or a manifest may name another service: a URL or address host, an environment variable, a link. */
+export interface ServiceRef {
+  file: string;
+  line: number;
+  kind: "url" | "address" | "env" | "depends";
+  /** The host, the variable or the linked name, as written. */
+  name: string;
+  /** In a manifest, the docker-compose service or Kubernetes workload it belongs to. */
+  from?: string;
+}
+
+/** A call that publishes to a topic or queue, or writes to a bucket, with one string literal of its arguments. */
+export interface DataSend {
+  file: string;
+  line: number;
+  kind: "topic" | "bucket";
+  /** A literal of the call: the topic, queue or bucket, or an ARN or URL that ends with it, or something else entirely. */
+  target: string;
+  /** The call, such as send or PutObjectCommand. */
+  via: string;
+}
+
 export interface UnparsedFile {
   file: string;
   /** Goes on from the name of the file, as in "ends inside a string". */
@@ -163,6 +260,18 @@ export interface ProjectGraph {
    * none of them. Config files that cannot be read and could change what code below them imports are here too.
    */
   unparsed: UnparsedFile[];
+  /** The tables the SQL of each file changes, for data_ownership rules. */
+  writes?: TableWrite[];
+  /** SQL statements that change a table whose name is worked out at run time, such as INSERT INTO ${table}. */
+  unclearWrites?: Array<{ file: string; line: number; op: string }>;
+  /** Literals of the calls that publish to topics or write to buckets, for data_ownership rules. */
+  sends?: DataSend[];
+  /** Where code and manifests may name other services, for service_calls rules. */
+  refs?: ServiceRef[];
+  /** docker-compose and Kubernetes files of the tree whose contents were not read. */
+  unreadManifests?: string[];
+  /** SQL and Prisma schema files of the tree whose contents were not read, so what they write is not known. */
+  unreadSql?: string[];
   /** Relative or alias imports, and names a mapping was meant for, that lead to no file. */
   unresolved?: number;
   /** Aliases the root config files declare, as inferArchitecture proposes them for the architecture. */

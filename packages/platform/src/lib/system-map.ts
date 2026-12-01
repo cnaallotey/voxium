@@ -43,6 +43,7 @@ export function redactMap(map: SystemMap, visible: ReadonlySet<string>): SystemM
   return {
     services: map.services.map((s) => (visible.has(lower(s.repo)) ? s : { ...s, repo: `${HIDDEN_PREFIX}${hidden.findIndex((h) => lower(h) === lower(s.repo)) + 1}` })),
     contracts: map.contracts,
+    ...(map.data ? { data: map.data } : {}),
   };
 }
 
@@ -82,7 +83,8 @@ export function readSentMap(input: unknown, base: SystemMap | null, visible: Rea
   const problems = systemMapErrors(map);
   if (problems.length) return { ok: false, errors: problems.slice(0, 10) };
   // Stored as Voxium writes it, so the same map is the same text.
-  return { ok: true, map, text: `${JSON.stringify({ services: map.services, contracts: map.contracts }, null, 2)}\n` };
+  const stored: SystemMap = { services: map.services, contracts: map.contracts, ...(map.data?.length ? { data: map.data } : {}) };
+  return { ok: true, map: stored, text: `${JSON.stringify(stored, null, 2)}\n` };
 }
 
 /** What a preview showed, so that saving saves that and nothing that changed since. */
@@ -102,11 +104,13 @@ export function describeMapChange(before: SystemMap | null, after: SystemMap, re
   const newS = new Map(after.services.map((s) => [s.name, s]));
   for (const [name, s] of newS) {
     const o = oldS.get(name);
-    if (!o) out.push(`Adds the service ${name}, in ${repo(s.repo)}`);
+    if (!o) out.push(`Adds the service ${name}, in ${repo(s.repo)}${s.clients?.length ? `, with the client packages ${s.clients.join(", ")}` : ""}`);
     else {
       if (lower(o.repo) !== lower(s.repo)) out.push(`Moves the service ${name} from ${repo(o.repo)} to ${repo(s.repo)}`);
       if ((o.description ?? "") !== (s.description ?? "")) out.push(`Changes the description of ${name}`);
       if (JSON.stringify(o.paths ?? []) !== JSON.stringify(s.paths ?? [])) out.push(`Changes where the code of ${name} is`);
+      for (const p of s.clients ?? []) if (!(o.clients ?? []).includes(p)) out.push(`${p} is now a client package of ${name}`);
+      for (const p of o.clients ?? []) if (!(s.clients ?? []).includes(p)) out.push(`${p} is no longer a client package of ${name}`);
     }
   }
   for (const name of oldS.keys()) if (!newS.has(name)) out.push(`Removes the service ${name}`);
@@ -126,6 +130,18 @@ export function describeMapChange(before: SystemMap | null, after: SystemMap, re
     for (const u of before) if (!users.includes(u)) out.push(`${c.path} of ${c.service} is no longer used by ${u}`);
   }
   for (const [k, o] of oldC) if (!newC.has(k)) out.push(`Removes the contract ${o.path} of ${o.service}. Its repository stops protecting it once it takes this version`);
+
+  const dataKey = (d: { kind: string; name: string }) => `${d.kind}\u0000${lower(d.name)}`;
+  const oldD = new Map((was.data ?? []).map((d) => [dataKey(d), d]));
+  const newD = new Map((after.data ?? []).map((d) => [dataKey(d), d]));
+  for (const [k, d] of newD) {
+    const o = oldD.get(k);
+    const checked = d.kind === "table" ? ": only its code may write it" : "";
+    if (!o) out.push(`Says ${d.owner} owns the ${d.kind} ${d.name}${checked}`);
+    else if (o.owner !== d.owner) out.push(`Moves the ${d.kind} ${d.name} from ${o.owner} to ${d.owner}${checked}`);
+    else if ((o.description ?? "") !== (d.description ?? "")) out.push(`Changes the description of the ${d.kind} ${d.name}`);
+  }
+  for (const [k, o] of oldD) if (!newD.has(k)) out.push(`Removes the ${o.kind} ${o.name}${o.kind === "table" ? ", so any service may write it" : ""}`);
   return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES), `And ${out.length - MAX_LINES} more`] : out;
 }
 
@@ -174,4 +190,79 @@ export async function affectedServices(
     return { path, services };
   });
   return { contracts, mapVersion: row?.version ?? null };
+}
+
+export interface DiagramNode {
+  name: string;
+  repo: string;
+  x: number;
+  y: number;
+}
+
+export interface DiagramEdge {
+  from: string;
+  to: string;
+  /** Listed in the map, or found in code without being listed. */
+  kind: "uses" | "undeclared";
+  channels: string[];
+  count: number;
+  known: number;
+}
+
+export const DIAGRAM = { width: 860, boxW: 140, boxH: 40, rowH: 100, perRow: 6 };
+
+/**
+ * The map as a picture: a row for each depth, services that use others above the ones they use, so that arrows point
+ * down. Calls found in code that the map does not list are edges of their own. Rows longer than DIAGRAM.perRow wrap.
+ */
+export function layoutSystem(map: SystemMap, calls: Array<{ from: string; to: string; count: number; known: number }>): { nodes: DiagramNode[]; edges: DiagramEdge[]; height: number } {
+  const names = new Set(map.services.map((s) => s.name));
+  const uses = new Map<string, Set<string>>();
+  const channels = new Map<string, Set<string>>();
+  for (const c of map.contracts) {
+    for (const u of c.consumers) {
+      if (!names.has(u.service) || !names.has(c.service) || u.service === c.service) continue;
+      (uses.get(u.service) ?? uses.set(u.service, new Set()).get(u.service)!).add(c.service);
+      const k = `${u.service}\u0000${c.service}`;
+      (channels.get(k) ?? channels.set(k, new Set()).get(k)!).add(u.channel);
+    }
+  }
+  // Depth: how long the longest chain of uses below a service is. A cycle counts once.
+  const depth = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (s: string): number => {
+    if (depth.has(s)) return depth.get(s)!;
+    if (visiting.has(s)) return 0;
+    visiting.add(s);
+    const d = Math.max(0, ...[...(uses.get(s) ?? [])].map((t) => depthOf(t) + 1));
+    visiting.delete(s);
+    depth.set(s, d);
+    return d;
+  };
+  for (const s of names) depthOf(s);
+  const maxDepth = Math.max(0, ...depth.values());
+  const rows: string[][] = [];
+  for (let d = maxDepth; d >= 0; d--) {
+    const row = [...names].filter((s) => depth.get(s) === d).sort();
+    for (let i = 0; i < row.length; i += DIAGRAM.perRow) rows.push(row.slice(i, i + DIAGRAM.perRow));
+  }
+  const repoOf = new Map(map.services.map((s) => [s.name, s.repo]));
+  const nodes: DiagramNode[] = [];
+  rows.forEach((row, r) => {
+    const gap = DIAGRAM.width / row.length;
+    row.forEach((name, i) => nodes.push({ name, repo: repoOf.get(name)!, x: gap * i + gap / 2 - DIAGRAM.boxW / 2, y: r * DIAGRAM.rowH }));
+  });
+  const edges: DiagramEdge[] = [];
+  for (const [from, tos] of uses) for (const to of [...tos].sort()) edges.push({ from, to, kind: "uses", channels: [...channels.get(`${from}\u0000${to}`)!].sort(), count: 0, known: 0 });
+  const undeclared = new Map<string, DiagramEdge>();
+  for (const c of calls) {
+    if (!names.has(c.from) || !names.has(c.to) || c.from === c.to) continue;
+    const k = `${c.from}\u0000${c.to}`;
+    const e = undeclared.get(k) ?? { from: c.from, to: c.to, kind: "undeclared" as const, channels: [], count: 0, known: 0 };
+    e.count += c.count;
+    e.known += c.known;
+    undeclared.set(k, e);
+  }
+  edges.push(...[...undeclared.values()].sort((a, b) => b.count - a.count));
+  return { nodes, edges, height: Math.max(1, rows.length) * DIAGRAM.rowH };
 }

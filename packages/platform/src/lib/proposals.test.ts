@@ -261,6 +261,8 @@ function github() {
       return json({ truncated: false, tree: Object.entries(w.commits[m[1]]).map(([path, c]) => ({ path, type: "blob", sha: blobSha(w.links.includes(path) ? `link:${path}` : c) })) });
     }
     if ((m = r.match(/^\/tarball\/(\w+)/))) {
+      // By commit, or by branch, as a draft of the system map asks for the default branch.
+      if (!w.commits[m[1]] && w.branches[m[1]]) m[1] = w.branches[m[1]];
       const entries = Object.entries(w.commits[m[1]]).map(([f, c]) => (w.links.includes(f) ? tarEntry(f, "../../../etc/passwd", "2") : tarEntry(f, c)));
       const after = w.afterTarball;
       w.afterTarball = undefined;
@@ -1513,6 +1515,161 @@ describe("the system map", () => {
   });
 });
 
+describe("a drafted system map", () => {
+  const orgId = () => (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+  const otherId = () => (raw.prepare("SELECT id FROM repos WHERE github_repo_id = 78").all() as any[])[0].id as number;
+  const OPENAPI = JSON.stringify({ openapi: "3.0.3", info: { title: "R", version: "1" }, paths: { "/things": { get: { responses: {} } } } });
+  const page = () => html(SystemPage({ params: Promise.resolve({ id: String(orgId()) }), searchParams: Promise.resolve({}) }));
+  const draftIt = () => post(systemPost, { id: String(orgId()) }, { action: "draft" });
+
+  it("is read from the repositories a Team Leader can open, and shows only their evidence", async () => {
+    for (const r of [repoId, otherId()]) raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.lead.id, r);
+    w.branches.main = commit(w.branches.main, { "api/openapi.json": OPENAPI, "clients/ts/package.json": JSON.stringify({ name: "@o/r-client" }) });
+    as("dev");
+    expect((await draftIt()).pathname).toBe("/dashboard");
+    as("lead");
+    expect((await draftIt()).searchParams.get("error")).toBeNull();
+    const row = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    expect(JSON.parse(row.map_json)).toEqual({
+      services: [{ name: "r", repo: "o/r", clients: ["@o/r-client"] }],
+      contracts: [{ path: "api/openapi.json", service: "r", kind: "openapi", consumers: [] }],
+    });
+    expect(row.note).toBe("Drafted by Voxium from 1 repository, then reviewed");
+    // The fake GitHub has only one repository's archive: the other cannot be read, which is said, not fatal.
+    const shown = await page();
+    expect(shown).toContain("What Voxium found");
+    expect(shown).toContain("Adds the contract api/openapi.json of r (OpenAPI, with paths)");
+    expect(shown).toContain("This repository could not be read");
+    expect(audits()).toContain("system_map_drafted");
+
+    raw.prepare("DELETE FROM repo_access WHERE user_id = ? AND repo_id = ?").run(users.lead.id, otherId());
+    const hidden = await page();
+    expect(hidden).not.toContain("This repository could not be read");
+    expect(hidden).toContain("1 more came from repositories you cannot open");
+
+    // Editing the draft keeps its evidence; saving it makes a version.
+    const d = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    const edited = { ...JSON.parse(d.map_json), services: [{ name: "r", repo: "o/r", clients: ["@o/r-client"], description: "Things" }] };
+    expect((await post(systemPost, { id: String(orgId()) }, { action: "check", map: JSON.stringify(edited), note: "Reviewed the draft" })).searchParams.get("error")).toBeNull();
+    const kept = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    expect(kept.evidence_json).toBe(d.evidence_json);
+    const { systemDraftHash } = await import("./system-map");
+    expect((await post(systemPost, { id: String(orgId()) }, { action: "save", based_on: "0", draft: await systemDraftHash(kept) })).searchParams.get("error")).toBeNull();
+    expect(raw.prepare("SELECT version FROM org_system_maps").all()).toEqual([{ version: 1 }]);
+  });
+});
+
+describe("calls between services", () => {
+  const orgId = () => (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+  const otherId = () => (raw.prepare("SELECT id FROM repos WHERE github_repo_id = 78").all() as any[])[0].id as number;
+  const MAP = {
+    services: [{ name: "web", repo: "o/r" }, { name: "billing", repo: "o/other", clients: ["@o/billing-client"] }],
+    contracts: [{ path: "api/billing.json", service: "billing", consumers: [] }],
+  };
+
+  it("keep the calls there today as known issues, and fail a new one, naming the service", async () => {
+    for (const r of [repoId, otherId()]) raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.lead.id, r);
+    w.branches.main = commit(w.branches.main, {
+      "src/services/pay.ts": `import { charge } from "@o/billing-client";\nexport const pay = charge;\n`,
+      "src/services/legacy.ts": `export const old = () => fetch("http://billing:8080/charge");\n`,
+    });
+    as("lead");
+    await post(systemPost, { id: String(orgId()) }, { action: "check", map: JSON.stringify(MAP), note: "Billing is called through its API only" });
+    const d = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    const { systemDraftHash } = await import("./system-map");
+    await post(systemPost, { id: String(orgId()) }, { action: "save", based_on: String(d.based_on), draft: await systemDraftHash(d) });
+    expect(await html(SystemPage({ params: Promise.resolve({ id: String(orgId()) }), searchParams: Promise.resolve({}) }))).toContain("Treat calls that are there today as known issues");
+
+    expect((await post(systemUpdatePost, { id: String(repoId) }, { acceptDebt: "on" })).pathname).toMatch(/\/proposals\/\d+$/);
+    const [p] = proposals();
+    await decide(p.id, { action: "open_pr" });
+    const pull = botPull();
+    const written = JSON.parse(w.commits[pull.head.sha][ARCH]);
+    expect(written.rules.find((r: { id: string }) => r.id === "SYS-CALLS")).toMatchObject({ id: "SYS-CALLS", type: "deny_external", packages: ["@o/billing-client"], system: { version: 1, services: { "@o/billing-client": "billing" } } });
+    expect(JSON.parse(w.commits[pull.head.sha]["voxium/baseline.json"]).violations).toEqual(["SYS-CALLS:src/services/pay.ts->@o/billing-client", "SYS-URLS:src/services/legacy.ts->billing"]);
+    expect(w.commits[pull.head.sha]["CLAUDE.md"]).toContain("SYS-CALLS [block] (system map: calls between services): web calls no other service in the system map.");
+    as("boss");
+    await approve(pull);
+    expect(last(pull.head.sha)).toMatchObject({ state: "success" });
+    w.branches.main = pull.head.sha;
+
+    // The main branch's snapshot counts the call, which the System page draws as a red arrow from web to billing.
+    expect(await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" }, undefined, () => new Date())).toBe("saved");
+    as("lead");
+    const drawn = await html(SystemPage({ params: Promise.resolve({ id: String(orgId()) }), searchParams: Promise.resolve({}) }));
+    expect(drawn).toContain("Your services");
+    // The import of its client and the call by URL.
+    expect(drawn).toContain("web calls billing 2 time(s) the map does not allow, 2 of them known issues");
+    expect(drawn).toContain("2 calls the map does not allow, 2 known");
+
+    const more = openPull(4, "dev", {
+      "src/services/refund.ts": `import { refund } from "@o/billing-client/v2";\nexport const back = refund;\n`,
+      "k8s/web.yaml": "kind: Deployment\nmetadata:\n  name: web\nspec:\n  template:\n    spec:\n      containers:\n        - name: web\n          env:\n            - name: BILLING_URL\n              value: http://billing.payments.svc:8080\n",
+    });
+    await check(more);
+    expect(last(more.head.sha)).toMatchObject({ state: "failure" });
+    const stored = JSON.parse((await store.getPrCheck(db, repoId, 4, more.head.sha))!.summary_json);
+    expect(stored.newViolations.map((v: { message: string }) => v.message).join()).toMatch(/imports package "@o\/billing-client", the client of the billing service, which this repository does not use in the system map/);
+    expect(stored.newViolations.map((v: { id: string }) => v.id)).toContain("SYS-URLS:k8s/web.yaml#web->billing");
+  });
+});
+
+describe("who writes each table", () => {
+  const orgId = () => (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+  const otherId = () => (raw.prepare("SELECT id FROM repos WHERE github_repo_id = 78").all() as any[])[0].id as number;
+  const MAP = {
+    services: [{ name: "web", repo: "o/r" }, { name: "billing", repo: "o/other" }],
+    contracts: [],
+    data: [
+      { name: "invoices", kind: "table", owner: "billing" },
+      { name: "sessions", kind: "table", owner: "web" },
+      { name: "invoices.paid", kind: "topic", owner: "billing" },
+    ],
+  };
+
+  it("keep the writes there today as known issues, and fail a new one in code or in a SQL file", async () => {
+    for (const r of [repoId, otherId()]) raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.lead.id, r);
+    w.branches.main = commit(w.branches.main, {
+      "db/legacy.sql": "CREATE TABLE sessions (id int);\nINSERT INTO invoices VALUES (1);\n",
+      "prisma/schema.prisma": 'model Invoice {\n  id Int @id\n  @@map("invoices")\n}\n',
+    });
+    as("lead");
+    await post(systemPost, { id: String(orgId()) }, { action: "check", map: JSON.stringify(MAP), note: "Billing owns the invoices" });
+    const d = (raw.prepare("SELECT * FROM org_system_drafts").all() as any[])[0];
+    const { systemDraftHash } = await import("./system-map");
+    await post(systemPost, { id: String(orgId()) }, { action: "save", based_on: String(d.based_on), draft: await systemDraftHash(d) });
+    const page = await html(SystemPage({ params: Promise.resolve({ id: String(orgId()) }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Who owns which data");
+
+    // The rules on main do not judge tables yet, so the update reads the SQL files for the rules it brings.
+    expect((await post(systemUpdatePost, { id: String(repoId) }, { acceptDebt: "on" })).pathname).toMatch(/\/proposals\/\d+$/);
+    const [p] = proposals();
+    await decide(p.id, { action: "open_pr" });
+    const pull = botPull();
+    const written = JSON.parse(w.commits[pull.head.sha][ARCH]);
+    expect(written.rules.find((r: { id: string }) => r.id === "SYS-DATA")).toMatchObject({ id: "SYS-DATA", type: "data_ownership", services: [{ name: "web" }], system: { version: 1 } });
+    expect(written.meta.system.data).toEqual(MAP.data);
+    expect(JSON.parse(w.commits[pull.head.sha]["voxium/baseline.json"]).violations).toEqual(["SYS-DATA:db/legacy.sql->invoices"]);
+    expect(w.commits[pull.head.sha]["CLAUDE.md"]).toContain("Data (SYS-DATA): this repository's services own the table `sessions`.");
+    as("boss");
+    await approve(pull);
+    expect(last(pull.head.sha)).toMatchObject({ state: "success" });
+    w.branches.main = pull.head.sha;
+
+    const more = openPull(4, "dev", {
+      "src/pay.ts": 'export const pay = (db: any) => db.query("UPDATE invoices SET paid = true");\n',
+      "db/002.sql": "ALTER TABLE sessions ADD COLUMN at int;\nDELETE FROM invoices;\n",
+      "src/refund.ts": "export const refund = (prisma: any) => prisma.invoice.delete({ where: { id: 1 } });\n",
+      "src/notify.ts": 'export const paid = (producer: any) => producer.send({ topic: "invoices.paid", messages: [] });\n',
+    });
+    await check(more);
+    expect(last(more.head.sha)).toMatchObject({ state: "failure" });
+    const stored = JSON.parse((await store.getPrCheck(db, repoId, 4, more.head.sha))!.summary_json);
+    expect(stored.newViolations.map((v: { id: string }) => v.id).sort()).toEqual(["SYS-DATA:db/002.sql->invoices", "SYS-DATA:src/notify.ts->topic:invoices.paid", "SYS-DATA:src/pay.ts->invoices", "SYS-DATA:src/refund.ts->invoices"]);
+    expect(stored.newViolations.map((v: { message: string }) => v.message).join("\n")).toMatch(/src\/pay.ts writes to the table invoices \(UPDATE\), which the billing service owns in the system map, not web\./);
+  });
+});
+
 describe("tokens and agent reports", () => {
   /** Create a token as a manager would, and read it from the page that shows it once. */
   async function makeToken(name = "GitHub Actions"): Promise<string> {
@@ -2203,7 +2360,7 @@ describe("the hosted MCP server", () => {
     expect(init.body.result.instructions).toContain("o/r");
     expect((await rpc(t, "notifications/initialized", {}, {}, null)).status).toBe(202);
     const tools = (await rpc(t, "tools/list")).body.result.tools.map((x: { name: string }) => x.name);
-    expect(tools).toEqual(["get_architecture", "get_rules_for_path", "check_import", "check_change"]);
+    expect(tools).toEqual(["get_architecture", "get_rules_for_path", "check_import", "get_system_context", "check_service_call", "check_change"]);
     expect((await call(t, "get_architecture", {})).structuredContent.layers).toEqual(["ui", "services", "data"]);
     expect((await call(t, "get_rules_for_path", { path: "src/data/new.ts" })).structuredContent.module).toBe("data");
     const up = await call(t, "check_import", { from: "src/data/d.ts", target: "src/ui/Page.ts" });
@@ -2213,6 +2370,10 @@ describe("the hosted MCP server", () => {
     expect(JSON.stringify(change.structuredContent)).toContain("L1");
     // One download of main answered all three checks.
     expect(loads()).toBe(1);
+    // Not in a system map yet: the system tools say so rather than guess.
+    expect((await call(t, "get_system_context", { path: "src/ui/Page.ts" })).structuredContent).toMatchObject({ inSystemMap: false });
+    expect((await call(t, "check_service_call", { from: "src/ui/Page.ts", target: "billing" })).structuredContent).toMatchObject({ allowed: null });
+    expect((await call(t, "check_service_call", { from: "src/ui/Page.ts" })).isError).toBe(true);
     expect((await call(t, "propose_architecture_change", {})).isError).toBe(true);
     expect((await call(t, "get_rules_for_path", { path: "../etc/passwd" })).content[0].text).toMatch(/not a repo relative path/);
   });

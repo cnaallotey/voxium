@@ -15,7 +15,7 @@ import {
   type ProtectedContents,
 } from "@voxium/core";
 import { advisoryRules, ADVISORY_CONTEXT, anthropicModel, MAX_REVIEWS_PER_DAY, renderAdvisory, review, type CallModel, type Review } from "./advisory";
-import { checkPullRequest, parseArch, settleWarnings, snapshotOf, wantFile, type PrCheckOutcome, type StoredOutcome } from "./analysis";
+import { checkPullRequest, parseArch, settleWarnings, snapshotOf, wantFor, type PrCheckOutcome, type StoredOutcome } from "./analysis";
 import { renderSummary } from "./comments";
 import type { Env } from "./env";
 import {
@@ -209,9 +209,10 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
     }
     const baseTree = await listTree(c, pid, mergeBaseSha);
     const contractPaths = contractsOf(base[ARCH_FILE_PATH]).map((d) => d.path);
-    const headFiles = await readCommit(c, pid, headSha, tree, (p) => wantFile(p) || contractPaths.includes(p));
+    const want = wantFor(baseArch, head[ARCH_FILE_PATH]);
+    const headFiles = await readCommit(c, pid, headSha, tree, (p) => want(p) || contractPaths.includes(p));
     const contracts = await readContracts(c, pid, contractPaths, { base: baseSha, mergeBase: mergeBaseSha }, tree, baseTree, headFiles);
-    for (const p of contractPaths) if (!wantFile(p)) delete headFiles[p];
+    for (const p of contractPaths) if (!want(p)) delete headFiles[p];
 
     // A change to the Voxium block of the agent files is a change to the rules, as on GitHub.
     const files = findProtectedChanges(base, mergeBase, head);
@@ -251,7 +252,7 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
     const input = { headFiles, treePaths: [...tree.keys()], base, mergeBase, head, approvedBy, mergeBaseConfig, blockChanges };
     outcome = checkPullRequest(input);
     let earlierFiles: FileMap | null = null;
-    const readBase = async () => (earlierFiles ??= baseTree ? await readEarlier(c, pid, mergeBaseSha, baseTree, tree, headFiles, wantFile) : null);
+    const readBase = async () => (earlierFiles ??= baseTree ? await readEarlier(c, pid, mergeBaseSha, baseTree, tree, headFiles, want) : null);
     if (outcome.needsBase && baseTree) outcome = checkPullRequest({ ...input, mergeBaseFiles: (await readBase())!, mergeBasePaths: [...baseTree.keys()] });
     if (outcome.pendingWarnings) outcome = settleWarnings(outcome, await readBase().catch(() => null), baseTree && [...baseTree.keys()]);
   } catch (err) {
@@ -331,8 +332,8 @@ export async function runGitlabSnapshot(env: Env, connected: GitlabProjectRow, o
     await saveGitlabSnapshot(env.DB, project.id, zero);
     return "saved";
   }
-  const files = await readCommit(c, pid, sha, tree, wantFile);
   const protectedFiles = await readProtectedAt(c, pid, sha);
+  const files = await readCommit(c, pid, sha, tree, wantFor(protectedFiles[ARCH_FILE_PATH]));
   const taken = snapshotOf(files, [...tree.keys()], protectedFiles);
   if (!taken) return "not_set_up";
   await saveGitlabSnapshot(env.DB, project.id, {

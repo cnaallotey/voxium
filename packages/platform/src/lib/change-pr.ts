@@ -22,7 +22,7 @@ import {
   type ProtectedContents,
   type Violation,
 } from "@voxium/core";
-import { EXTRA_FILES, graphWithUnread, parseArch, unreadPaths, wantFile } from "./analysis";
+import { EXTRA_FILES, graphWithUnread, parseArch, unreadPaths, wantFor } from "./analysis";
 import { fetchTarball, getBranchSha, getFileAtRef, listTree } from "./github";
 import { readProtected } from "./repo-job";
 import { readTarGz } from "./tar";
@@ -181,16 +181,21 @@ export interface Branch {
 }
 
 /** The code and rules of a branch, as a check reads them. Null when GitHub cannot list all of its files. */
-export async function readBranch(token: string, fullName: string, branch: string): Promise<Branch | null> {
+/**
+ * The default branch as a check reads it. With `next`, rules about to replace those of the branch, the files those rules
+ * read are read too, such as the SQL files a new data_ownership rule judges.
+ */
+export async function readBranch(token: string, fullName: string, branch: string, next: Architecture | null = null): Promise<Branch | null> {
   const sha = await getBranchSha(token, fullName, branch);
   const tree = await listTree(token, fullName, sha);
   if (!tree) return null;
-  const files = await readTarGz(await fetchTarball(token, fullName, sha), { want: wantFile, expect: tree });
+  const protectedFiles = await readProtected(token, fullName, sha);
+  const files = await readTarGz(await fetchTarball(token, fullName, sha), { want: wantFor(protectedFiles[ARCH_FILE_PATH], next), expect: tree });
   // The agent files are extended, so a copy missing from the archive must not look like no file at all.
   for (const p of EXTRA_FILES) {
     if (!tree.has(p) || Object.hasOwn(files, p)) continue;
     const text = await getFileAtRef(token, fullName, p, sha);
     if (text !== null) files[p] = text;
   }
-  return { sha, treePaths: [...tree.keys()], files, protectedFiles: await readProtected(token, fullName, sha) };
+  return { sha, treePaths: [...tree.keys()], files, protectedFiles };
 }

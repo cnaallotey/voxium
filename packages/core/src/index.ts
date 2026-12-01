@@ -15,7 +15,7 @@ export { applyTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates.js";
 export type { TemplateName } from "./templates.js";
 export { applyEdits, globCost, globWork, MAX_GLOB_WORK, referencedModules } from "./edit.js";
 export type { ArchitectureEdits, ModuleEdit, RuleEdit, EditCounts, EditResult } from "./edit.js";
-export { validateArchitecture, exceptionErrors, EVERY_MODULE, NAMING_STYLES } from "./schema.js";
+export { validateArchitecture, exceptionErrors, EVERY_MODULE, NAMING_STYLES, DATA_RULE_ID, URLS_RULE_ID } from "./schema.js";
 export { namingProblem, nameStem } from "./conventions.js";
 export {
   renderAgentRules,
@@ -75,19 +75,28 @@ export {
 } from "./contracts.js";
 export { CHANNELS, consumerName, repoNameOk, serviceNameOk } from "./contracts.js";
 export type { Channel, ContractConsumer, ContractDef, ContractDiff, ContractKind } from "./contracts.js";
-export { applySystemMap, inSystemMap, MAX_MAP_BYTES, MAX_MAP_CONTRACTS, MAX_SERVICES, systemMapErrors, systemSlice } from "./system.js";
-export type { SystemApplied, SystemConsumer, SystemContract, SystemMap, SystemMapVersion, SystemService } from "./system.js";
+export { callFindings, findManifestRefs, findServiceRefs, isManifestPath, refNames } from "./calls.js";
+export { DATA_KINDS, dataNameOk, findTableWrites, findUnclearWrites, isDataPath, isSqlPath, MAX_DATA, sameTable, tableNameOk } from "./data.js";
+export { findOrmWrites, isPrismaPath, modelTables } from "./orm.js";
+export { findSends, sameTarget } from "./sends.js";
+export type { DataKind } from "./data.js";
+export { applySystemMap, dataRule, inSystemMap, urlsRule, MAX_MAP_BYTES, MAX_MAP_CONTRACTS, MAX_SERVICES, systemMapErrors, systemSlice } from "./system.js";
+export { draftSystemMap, MAX_DRAFT_FILE_BYTES, wantForDraft } from "./system-draft.js";
+export type { DraftEvidence, RepoSnapshot, SystemDraft } from "./system-draft.js";
+export type { SystemApplied, SystemConsumer, SystemContract, SystemDataItem, SystemMap, SystemMapVersion, SystemService } from "./system.js";
 export {
   getArchitectureSummary,
   getRulesForPath,
   checkImport,
   checkChange,
+  checkServiceCall,
+  getSystemContext,
   createProposal,
   parseProposal,
   MAX_PROPOSAL_BYTES,
 } from "./tools.js";
 export type { ToolContext, ChangedFile, ProposalInput, Proposal, ProposalChange, ParsedProposal } from "./tools.js";
 export { buildSnapshot, forbiddenEdge, MAX_SNAPSHOT_BYTES } from "./snapshot.js";
-export type { Snapshot } from "./snapshot.js";
+export type { ServiceCall, Snapshot } from "./snapshot.js";
 export { applyOrgRules, effectiveRules, matchesOrgRule, orgRuleErrors, overrideErrors, MAX_ORG_RULES, MAX_OVERRIDES, ORG_PREFIX, ORG_RULE_TYPES } from "./org.js";
 export type { OrgApplied, OrgRuleSet } from "./org.js";

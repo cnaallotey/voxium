@@ -91,14 +91,14 @@ export function renderAgentRules(arch: Architecture, cliPackage?: string): strin
     // An override of an organization rule, until it expires: then the rule is enforced again.
     const o = r.org ? arch.overrides?.find((x) => x.rule === r.id) : undefined;
     const how = o ? `, ${o.action === "disable" ? "off" : "only a warning"} in this repository until ${text(o.expires)}` : "";
-    const from = r.org ? " (organization rule)" : r.type === "advisory" ? " (advisory: reviewed on pull requests, not checked by voxium check)" : "";
+    const from = r.org ? " (organization rule)" : r.system ? " (system map: calls between services)" : r.type === "advisory" ? " (advisory: reviewed on pull requests, not checked by voxium check)" : "";
     lines.push(`* ${text(r.id)} [${r.severity}${how}]${from}: ${text(r.description)} Why: ${text(r.rationale)}`);
   }
   lines.push("");
   const conventions = conventionLines(arch);
   if (conventions.length) lines.push("### Names, places and entry points", ...conventions, "");
   const contracts = contractLines(arch);
-  if (contracts.length) lines.push("### Contracts other services depend on", ...contracts, "");
+  if (contracts.length) lines.push("### Services and the contracts other services depend on", ...contracts, "");
   lines.push("### How to work within this");
   lines.push("* Before importing across modules, check the layer order above. If the import points upward, move the shared code down or pass it in as a parameter.");
   lines.push("* If the Voxium MCP server is available, use it: `get_rules_for_path` before editing a file, `check_import` before adding a cross module import, and `check_change` with your planned file contents before you finish.");
@@ -114,10 +114,36 @@ function contractLines(arch: Architecture): string[] {
   const out: string[] = [];
   const sys = arch.meta?.system;
   if (sys?.services.length) out.push(`This repository is ${sys.services.map((x) => `\`${text(x)}\``).join(", ")} in the system map of ${text(sys.org)}.`);
+  for (const r of arch.rules) {
+    if (r.type !== "service_dependency") continue;
+    out.push(`Where each service's code is (${text(r.id)}): ${r.services.map((x) => `\`${text(x.name)}\` in ${x.paths.map(text).join(", ")}`).join("; ")}. Code of one service imports another's only where ${text(r.id)} allows it; otherwise call its API.`);
+  }
+  for (const r of arch.rules) {
+    if (r.type !== "service_calls") continue;
+    out.push(
+      `Calls by URL, address or config (${text(r.id)}): a host such as \`http://billing:8080\`, \`billing-service:50051\` or \`billing.payments.svc.cluster.local\`, an environment variable such as \`BILLING_URL\`, and docker-compose or Kubernetes links count as calling that service. Name only services this code's service uses.`,
+    );
+  }
+  for (const r of arch.rules) {
+    if (r.type !== "data_ownership") continue;
+    const own = new Set(r.services.map((x) => x.name));
+    const items = [
+      ...(r.tables ?? []).map((t) => ({ ...t, kind: "table" })),
+      ...(r.topics ?? []).map((t) => ({ ...t, kind: "topic" })),
+      ...(r.buckets ?? []).map((t) => ({ ...t, kind: "bucket" })),
+    ];
+    const mine = items.filter((t) => own.has(t.owner));
+    const shown = mine.slice(0, 30).map((t) => `${t.kind} \`${text(t.name)}\`${own.size > 1 ? ` (${text(t.owner)})` : ""}`);
+    const more = mine.length > shown.length ? ` and ${mine.length - shown.length} more` : "";
+    out.push(
+      `Data (${text(r.id)}): ${shown.length ? `this repository's services own the ${shown.join(", ")}${more}` : "this repository's services own none of the data in the system map"}. Only the owning service's code may write a table (in SQL or through an ORM), publish to a topic or write to a bucket; to change another service's data, call its API or publish an event of your own.`,
+    );
+  }
   for (const c of arch.contracts ?? []) {
     const users = (c.consumers ?? []).map((u) => text(consumerName(u)));
     out.push(`* \`${text(c.path)}\`${users.length ? `, used by ${users.join(", ")}` : ""}.`);
   }
+  if (sys) out.push("Before calling another service, ask the Voxium MCP server: `get_system_context` says which service a file is in, what it may call, which client package to import and who owns each table, topic and bucket; `check_service_call` says whether one call is allowed.");
   if (arch.contracts?.length) {
     out.push("Add to these files freely. Do not remove or rename an endpoint, rpc, message, field or enum value, change a type, or make something required: such a change breaks the services that use them and needs a Team Leader's approval.");
   }

@@ -1,12 +1,13 @@
-import { systemMapErrors } from "@voxium/core";
+import { draftSystemMap, systemMapErrors } from "@voxium/core";
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnv } from "@/lib/env";
-import { openManagedOrg } from "@/lib/open-org";
+import { isWorkspace, openManagedOrg } from "@/lib/open-org";
 import { cleanNote, MAX_NOTE } from "@/lib/org-rules";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit, deleteSystemDraft, getSystemDraft, latestSystemMap, listReposForUser, orgRepoNames, saveSystemDraft, saveSystemMap } from "@/lib/store";
 import { mapOf, readSentMap, systemDraftHash } from "@/lib/system-map";
+import { MAX_DRAFT_REPOS, readForDraft } from "@/lib/system-draft-job";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!parsed.ok) return back(page, parsed.errors.join(" ").slice(0, 900));
     const note = cleanNote(value("note"));
     if (!note) return back(page, `Write why, in one line of 3 to ${MAX_NOTE} characters.`);
-    await saveSystemDraft(env.DB, { org_id: org.id, based_on: version, map_json: parsed.text, note, user_id: user.id });
+    // Editing a drafted map keeps why it was drafted, for whoever reviews it next.
+    const evidence = draft && draft.based_on === version ? (draft.evidence_json ?? null) : null;
+    await saveSystemDraft(env.DB, { org_id: org.id, based_on: version, map_json: parsed.text, note, user_id: user.id, evidence_json: evidence });
     return back(`${page}#preview`);
   }
   if (value("action") === "save") {
@@ -60,6 +63,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await deleteSystemDraft(env.DB, org.id);
     await audit(env.DB, org.id, user.id, "system_map_saved", `version ${saved}: ${draft.note}`);
     return back(page);
+  }
+  if (value("action") === "draft") {
+    // Read only what this person can open, and from GitHub, where Voxium can read a repository's archive.
+    if (isWorkspace(org)) return back(page, "Drafting reads GitHub repositories, so it is not available for a GitLab workspace. Describe the services by hand.");
+    const draft = await getSystemDraft(env.DB, org.id);
+    const base = draft && draft.based_on === version ? mapOf(draft) : mapOf(current);
+    const mine = await listReposForUser(env.DB, user.id, org.id);
+    if (!mine.length) return back(page, "There is no repository you can open to draft from.");
+    const picked = mine.slice(0, MAX_DRAFT_REPOS);
+    const { snapshots, problems } = await readForDraft(open.token, picked);
+    const drafted = draftSystemMap(snapshots, base);
+    const evidence = [...drafted.evidence, ...problems];
+    if (mine.length > picked.length) evidence.push({ repo: "", text: `Read ${picked.length} of the ${mine.length} repositories you can open. Draft again after saving to read more.`, confidence: "medium" });
+    const text = `${JSON.stringify({ services: drafted.map.services, contracts: drafted.map.contracts, ...(drafted.map.data?.length ? { data: drafted.map.data } : {}) }, null, 2)}\n`;
+    const note = draft && draft.based_on === version ? draft.note : `Drafted by Voxium from ${snapshots.length} ${snapshots.length === 1 ? "repository" : "repositories"}, then reviewed`;
+    await saveSystemDraft(env.DB, { org_id: org.id, based_on: version, map_json: text, note, user_id: user.id, evidence_json: JSON.stringify(evidence.slice(0, 300)) });
+    await audit(env.DB, org.id, user.id, "system_map_drafted", `${snapshots.length} repositories read`);
+    return back(`${page}#preview`);
   }
   if (value("action") === "discard") {
     await deleteSystemDraft(env.DB, org.id);

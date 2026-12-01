@@ -19,7 +19,7 @@ import {
   type ProtectedContents,
 } from "@voxium/core";
 import { getEnv, type Env } from "./env";
-import { checkPullRequest, locateNewCycles, parseArch, settleWarnings, wantFile, type PrCheckOutcome, type StoredOutcome } from "./analysis";
+import { checkPullRequest, locateNewCycles, parseArch, settleWarnings, wantFor, type PrCheckOutcome, type StoredOutcome } from "./analysis";
 import { canManage, githubRepoLevel, githubStanding, resolveRole } from "./access";
 import { currentApprovals } from "./approval";
 import { changedLines, commentOnPull } from "./comments";
@@ -329,8 +329,10 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     const proposals = known && tree && baseTree && ev.baseRef === ev.defaultBranch ? newProposalPaths(tree, baseTree) : [];
     const proposalFiles: FileMap = {};
     const extra = proposals.length ? { want: (p: string) => proposals.includes(p), maxFileBytes: MAX_PROPOSAL_BYTES, into: proposalFiles } : undefined;
-    // wantFile takes the agent files too, so that their Voxium block costs no request of its own.
-    const headFiles = await readTarGz(await fetchTarball(token, ev.fullName, ev.headSha), { want: wantFile, expect: tree ?? undefined, extra });
+    // wantFile takes the agent files too, so that their Voxium block costs no request of its own. The rules of the base
+    // branch and of the pull request, once approved, say whether SQL files are read as well.
+    const want = wantFor(baseArch, rules.head[ARCH_FILE_PATH]);
+    const headFiles = await readTarGz(await fetchTarball(token, ev.fullName, ev.headSha), { want, expect: tree ?? undefined, extra });
     if (known && tree && proposals.length) {
       importLater = () => importProposals(env, token, ev, known!, proposalFiles, tree, rules.mergeBase[ARCH_FILE_PATH]);
     }
@@ -346,7 +348,7 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     outcome = checkPullRequest(input);
     // With every path of that commit, so that its graph is built the way the head's is.
     readMergeBase = async () =>
-      tree && baseTree ? { files: await readEarlier(token, ev.fullName, rules.mergeBaseSha, baseTree, tree, headFiles, wantFile), paths: [...baseTree.keys()] } : null;
+      tree && baseTree ? { files: await readEarlier(token, ev.fullName, rules.mergeBaseSha, baseTree, tree, headFiles, want), paths: [...baseTree.keys()] } : null;
     if (outcome.needsBase && tree && baseTree) {
       const earlier = (await readMergeBase())!;
       outcome = checkPullRequest({ ...input, mergeBaseFiles: earlier.files, mergeBasePaths: earlier.paths });

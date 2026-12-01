@@ -4,6 +4,8 @@ import { z } from "zod";
 import {
   checkChange,
   checkImport,
+  checkServiceCall,
+  getSystemContext,
   createProposal,
   getArchitectureSummary,
   getRulesForPath,
@@ -87,6 +89,32 @@ export function createServer(root: string, env: NodeJS.ProcessEnv = process.env)
     },
     async ({ from, target }) =>
       guard(() => checkImport(context(root), cleanPath(from), /^[.\/]|\//.test(target) && !target.startsWith("@") ? cleanPath(target) : target)),
+  );
+
+  server.registerTool(
+    "get_system_context",
+    {
+      description:
+        "Before calling another service, changing an API this repository offers or writing to a table, ask the organization's system map: which service a file is in, which services it may call and which client package to import for each, which it must not call, the contracts it offers with the services that use them, and which service owns a table, topic or bucket.",
+      inputSchema: {
+        path: z.string().optional().describe("Repo relative path of the file you are working on, to learn which service it is in"),
+        data: z.string().optional().describe("A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it"),
+      },
+    },
+    async ({ path, data }) => guard(() => getSystemContext(context(root), path === undefined ? undefined : cleanPath(path), data === undefined ? undefined : data.slice(0, 255))),
+  );
+
+  server.registerTool(
+    "check_service_call",
+    {
+      description:
+        "Check one planned call to another service before you write it. Target is a service name, one of its client packages, a URL or address such as http://billing:8080, or an environment variable such as BILLING_URL. Returns whether the system map allows it, which client package to import when it does, and when it does not, why and which services this code may call instead.",
+      inputSchema: {
+        from: z.string().describe("Repo relative path of the file that would make the call"),
+        target: z.string().describe("A service name such as 'billing', a client package such as '@acme/billing-client', a URL such as 'http://billing:8080' or a variable such as 'BILLING_URL'"),
+      },
+    },
+    async ({ from, target }) => guard(() => checkServiceCall(context(root), cleanPath(from), target.slice(0, 300))),
   );
 
   server.registerTool(

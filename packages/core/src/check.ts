@@ -1,3 +1,5 @@
+import { dataFindings, servicesLedTo, TEST_FILE } from "./data.js";
+import { callFindings } from "./calls.js";
 import { conventionViolations, importTarget, throughTarget } from "./conventions.js";
 import { connection, locateCycle, moduleGraph } from "./cycles.js";
 import { compileGlob, compileGlobs } from "./glob.js";
@@ -76,7 +78,6 @@ export interface Dependency {
 }
 
 
-const TEST_FILE = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[^/]+$/;
 
 /**
  * Everything module files depend on, directly or through files that belong to no module.
@@ -363,6 +364,85 @@ export function checkArchitecture(
     violations.push({ ...rest, id: `${v.ruleId}:${key}` });
   };
 
+  // Services that share the repository import each other only where a service_dependency rule allows it. A Go import is
+  // judged once, by the package folder, as the other rules judge it.
+  for (const r of ruleOf(arch, "service_dependency")) {
+    const matchers = r.services.map((x) => ({ name: x.name, match: compileGlobs(x.paths) }));
+    const memo = new Map<string, string | undefined>();
+    const serviceOf = (f: string) => (memo.has(f) ? memo.get(f) : memo.set(f, matchers.find((m) => m.match(f))?.name).get(f));
+    const allowed = new Set(r.allowed.map((a) => `${a.from}\0${a.to}`));
+    const seen = new Set<string>();
+    for (const e of graph.edges) {
+      if (!e.to || ignored(e.from) || ignored(e.to)) continue;
+      const a = serviceOf(e.from);
+      const b = a && serviceOf(e.to);
+      if (!a || !b || a === b || allowed.has(`${a}\0${b}`)) continue;
+      const target = e.goPackage !== undefined ? e.goPackage || "." : e.to;
+      const key = `${e.from}->${target}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      add({
+        ruleId: r.id,
+        severity: r.severity,
+        file: e.from,
+        line: e.line,
+        key,
+        message: r.system
+          ? `${e.from} imports ${target} of the ${b} service, which ${a} does not use in the system map.`
+          : `${e.from} imports ${target} of the ${b} service, which rule ${r.id} does not let ${a} use.`,
+        fix: r.system
+          ? `Call ${b} through its API instead of importing its code, or ask an Owner or Team Leader to list ${a} as a user of ${b}'s API on the organization's System page.`
+          : `Call ${b} through its API instead of importing its code, or allow ${a} to use ${b} in rule ${r.id}.`,
+        rationale: r.rationale,
+      });
+    }
+
+    // An import of a file in no service, such as a shared library, reaches every service that file leads to through
+    // other files in no service. Each file's services are a set of bits that only grows, so this costs at most one pass
+    // a file for each service.
+    const bit = new Map(matchers.map((m, i) => [m.name, 1 << i]));
+    const reach = servicesLedTo(graph, serviceOf, bit, ignored);
+    for (const e of graph.edges) {
+      if (!e.to || ignored(e.from) || ignored(e.to) || serviceOf(e.to)) continue;
+      const a = serviceOf(e.from);
+      const mask = reach.get(e.to);
+      if (!a || !mask) continue;
+      const shared = e.goPackage !== undefined ? e.goPackage || "." : e.to;
+      for (const m of matchers) {
+        const b = m.name;
+        if (!(mask & bit.get(b)!) || b === a || allowed.has(`${a}\0${b}`)) continue;
+        const key = `${e.from}->${shared}=>${b}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        add({
+          ruleId: r.id,
+          severity: r.severity,
+          file: e.from,
+          line: e.line,
+          key,
+          message: r.system
+            ? `${e.from} imports ${shared}, which leads to the code of the ${b} service through files in no service, and ${a} does not use ${b} in the system map.`
+            : `${e.from} imports ${shared}, which leads to the code of the ${b} service through files in no service, and rule ${r.id} does not let ${a} use ${b}.`,
+          fix: r.system
+            ? `Call ${b} through its API, keep ${shared} from importing ${b}'s code, or ask an Owner or Team Leader to list ${a} as a user of ${b}'s API on the organization's System page.`
+            : `Call ${b} through its API, keep ${shared} from importing ${b}'s code, or allow ${a} to use ${b} in rule ${r.id}.`,
+          rationale: r.rationale,
+        });
+      }
+    }
+  }
+
+  // Tables are written only by the service that owns them.
+  for (const r of ruleOf(arch, "data_ownership")) {
+    // SQL files are no nodes of the graph, so the ignore globs are matched against them too.
+    for (const f of dataFindings(r, graph, (file) => ignored(file) || isIgnored(file))) add({ ruleId: r.id, severity: f.severity ?? r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
+  }
+
+  // Services are called by URL, address, variable or link only where the map lets them.
+  for (const r of ruleOf(arch, "service_calls")) {
+    for (const f of callFindings(r, graph, (file) => ignored(file) || isIgnored(file))) add({ ruleId: r.id, severity: r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
+  }
+
   // Layer and dependency denial rules, evaluated per file edge.
   const layersRules = ruleOf(arch, "layers");
   const denyDeps = ruleOf(arch, "deny_dependency");
@@ -377,15 +457,22 @@ export function checkArchitecture(
       for (const r of denyExt) {
         const applies = r.module === EVERY_MODULE ? !r.except?.includes(d.fromMod) : r.module === d.fromMod;
         // A Go import path is under the module a rule names, as github.com/aws/aws-sdk-go/service/s3 is under github.com/aws/aws-sdk-go.
-        if (applies && r.packages.some((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)))) {
+        const hit = applies ? r.packages.find((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`))) : undefined;
+        if (hit) {
+          // The system map's rule says which service the package is the client of.
+          const service = r.system?.services && Object.hasOwn(r.system.services, hit) ? r.system.services[hit] : undefined;
           add({
             ruleId: r.id,
             severity: r.severity,
             file: d.from,
-          line: d.line,
+            line: d.line,
             key: d.via ? `${d.from}->${throughTarget(d)}=>${d.pkg}` : `${d.from}->${d.pkg}`,
-            message: `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, which module "${d.fromMod}" must not use.`,
-            fix: `Move this usage into the module that is allowed to use "${d.pkg}" and call it from there.${viaFix}`,
+            message: service
+              ? `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, the client of the ${service} service, which this repository does not use in the system map.`
+              : `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, which module "${d.fromMod}" must not use.`,
+            fix: service
+              ? `Call a service this one already uses, or ask an Owner or Team Leader to add it as a user of ${service}'s API on the organization's System page.${viaFix}`
+              : `Move this usage into the module that is allowed to use "${d.pkg}" and call it from there.${viaFix}`,
             rationale: r.rationale,
           });
         }

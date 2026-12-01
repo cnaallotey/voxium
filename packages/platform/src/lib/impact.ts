@@ -19,7 +19,7 @@ export type Impact =
  * rules as they are. Reads the code in memory, as every check does, and keeps none of it.
  */
 export async function previewImpact(token: string, fullName: string, branch: string, newArch: Architecture | null): Promise<Impact> {
-  const read = await readBranch(token, fullName, branch);
+  const read = await readBranch(token, fullName, branch, newArch);
   if (!read) return { ok: false, reason: `${fullName} is too large to read completely, so its impact cannot be worked out here.` };
   let plan: ChangePlan;
   try {

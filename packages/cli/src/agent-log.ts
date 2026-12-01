@@ -8,7 +8,7 @@ import path from "node:path";
  * files or what they hold. It is kept inside .git, which git never commits, and only in a git work tree.
  */
 const LOG = "voxium/agent-sessions.jsonl";
-const TOOLS = new Set(["get_architecture", "get_rules_for_path", "check_import", "check_change", "propose_architecture_change"]);
+const TOOLS = new Set(["get_architecture", "get_rules_for_path", "check_import", "check_change", "propose_architecture_change", "get_system_context", "check_service_call"]);
 /** Past this size nothing more is noted until a report empties the log, so that a log nobody sends cannot fill a disk. */
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 /** The most sessions one request sends; the platform takes at most as many. */

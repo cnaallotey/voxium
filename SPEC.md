@@ -342,9 +342,9 @@ Nothing is enforced until a person reviews and approves the draft. Cross-service
 ### 21.11 Phasing
 
 * **S1, contract changes:** protected contract files with breaking-change detection for OpenAPI and protobuf. Smallest step, and it builds on the existing protected-file approval. *Built:* `contracts` in `voxium/architecture.json`, OpenAPI, protobuf and JSON Schema, on GitHub, GitLab and the CLI (see the README section "Contracts").
-* **S2, service dependencies in one monorepo:** services as groups of modules, with `service_dependency` and `communication` rules from imports, clients and manifests.
+* **S2, service dependencies:** services as groups of modules, with `service_dependency` and `communication` rules from imports, clients and manifests. S2a (client packages, 21.16), S2b (services sharing a repository, 21.17) and S2c (URLs, config and manifests, 21.23) are built; `communication` rules are not.
 * **S3, across repositories:** the organization system map, embedded into each repository through approved pull requests, using the organization rule set mechanism. Its first step, S3a (contracts linked across repositories), is built (21.15) and came before S2.
-* **S4, data ownership:** tables, topics and buckets with owners and the `data_ownership` rule.
+* **S4, data ownership:** tables, topics and buckets with owners and the `data_ownership` rule. S4a (tables written through SQL, 21.21) and S4b (ORMs, topics and buckets, 21.22) are built; reads are not.
 * **S5, infrastructure:** guardrails on Terraform and Kubernetes code.
 
 ### 21.12 Success metrics
@@ -414,6 +414,48 @@ The first polyrepo step, taken before S2 because polyrepos are where cross-team 
 
 * **A stale map:** a new consumer that nobody adds is not told. Until S2 can find calls, the PR page says the list comes from the map and which version, and the System page asks for a review when nobody has saved the map in 90 days.
 * **Private repository names:** the map names repositories, so the System page and PR pages show a repository name only to someone who can open it, as `openRepo` decides today.
+
+### 21.16 Plan: S2a, calls through client packages
+
+*Built*, as planned below. See the README section "Across repositories: the system map".
+
+The first step of S2, and the most reliable signal in 21.5: a service calls another when its code imports that service's generated client, SDK or protobuf stubs. The import graph already sees every package a file imports, so nothing is guessed.
+
+* **The map** gains `clients` on each service: up to 10 package names whose import means calling it, such as `@acme/users-client`, `acme_users_client` or `github.com/acme/users/gen/go` (a Go path also covers the packages under it).
+* **What a service may call** comes from the map as it is: the services whose contracts it uses (21.15). There is no second list to keep in step.
+* **The slice** gives each repository one rule, `SYS-CALLS`, a `deny_external` rule over every module with the client packages of the services it may not call, marked `system: { version, services }` (package to service). The repository's own services and the services it uses are left out. Enforcement, baselines, the agent rules block and the MCP `check_import` tool already handle such a rule, so an agent hears "billing does not use ledger in the system map" before it writes the import.
+* **Existing calls** show on the update's proposal as what newly fails, and the proposal can accept them as known issues, as for organization rules. Only new undeclared calls fail after that.
+* **The message** of a violation names the service the package belongs to.
+
+Limits of S2a: a repository holding several services forbids a client only when none of them may call that service; calls through raw URLs, config and manifests (the rest of 21.5) came with S2c (21.23); and `data_ownership` and `communication` rules come later.
+
+### 21.17 S2b, services that share a repository (built)
+
+The second step of S2, as reliable as the first because it reads the import graph. A service in the map can list its folders. A repository with at least two services that have folders gets the rule `SYS-SERVICES`, a new `service_dependency` type: the services with their folders, and which may import which, from the same "uses" relation as everything else. An import from one service's code into another's that the map does not allow fails; code in no service is free. It reaches agents through the rules block and `check_import`, and the approval summary says which services may now import which. Imports through files in no service are followed too, so a shared library cannot connect two services the map keeps apart (built later, with the agent tools); the signals of 21.5 beyond imports come later.
+
+### 21.18 Drafting the map (built)
+
+A first step of 21.9. The System page drafts a map from up to 20 repositories the person can open, one archive each, so a draft stays within what one request may do: services from repositories and service folders, contracts from OpenAPI and protobuf files that really are APIs, client packages, and uses from dependencies and docker-compose links. It only adds to the current map and is never saved or enforced without review. Each suggestion carries its evidence and how sure it is, shown only from repositories the viewer can open. Not yet: Kubernetes manifests, environment variables and config, migrations and ORM models, and a confidence threshold per kind of evidence.
+
+### 21.19 The system diagram (built)
+
+Part of 21.7. The System page draws the saved map, services that use others above the ones they use, with grey arrows for listed uses and red dashed arrows, with a count, for calls the map's rules found on main branches. Snapshots record those calls by service, so the picture needs no extra reading of code. It counts only repositories the viewer can open. Not yet: grouping by team or repository, zoom, and history of how the picture changed.
+
+### 21.20 Agent tools for the system (built)
+
+21.8's tools. Each repository's part of the map now also lists what its services use, with client packages and channels, so the tools answer from `voxium/architecture.json` alone, locally and on the hosted server: `get_system_context` and `check_service_call`. Names the repository's part of the map does not know get no verdict rather than a guess. "Which service owns this data" came with S4a (21.21).
+
+### 21.21 S4a, tables and their owners (built)
+
+The first step of S4. The map lists tables, topics and buckets, each with one owning service. Each repository gets `SYS-DATA`, the `data_ownership` rule of 21.4 for tables: only the owner's code may write one. Writes are found the way 21.5 asks, from reliable signals first: SQL statements that change a table, in `.sql` files and in strings of the code, judged only against the tables the map lists. Code in no service is judged as the services that import it, through the same import following as `SYS-SERVICES`. The platform reads SQL files only for repositories with the rule, and a SQL file it cannot read fails rather than passes. Agents learn who owns what through the rules block and `get_system_context`, and the draft suggests owners from the migrations that create each table. Not yet at first: reads (`readers` in 21.3), writes through ORMs and query builders, tables named at run time, and checks on topics and buckets.
+
+### 21.22 S4b, ORMs, topics and buckets (built)
+
+The rest of S4's writes. Model and table objects resolve to tables through their definitions (Prisma schemas, Drizzle, TypeORM, SQLAlchemy, Django, GORM), and query builders that name the table (Knex, Kysely, Supabase, GORM's Table) need none. Topics and buckets are checked by the literals in the calls that publish to them or write to them, for the common clients of Kafka, Pub/Sub, SNS, SQS, RabbitMQ, NATS, Redis, S3 and Cloud Storage; only names the map lists are judged, which keeps the many other literals harmless. SQL whose table is worked out at run time is reported, as 21.5 asks, but as a warning: it is usually the service's own table, and a block would make every such query an exception. Not yet: reads, names held in variables or config, and other ORMs.
+
+### 21.23 S2c, calls by URL, config and manifests (built)
+
+The rest of 21.5's call signals. Each repository gets `SYS-URLS`, a `service_calls` rule with the services it uses and every service of the map. Voxium reads hosts of URLs and addresses that can only be internal, environment variables whose names say where a service is, and docker-compose and Kubernetes links, and judges only names that are services of the map. Public hostnames are left out on purpose: a host like `auth.example.com` would make a service called auth a false positive in every repository. A manifest entry belongs to the docker-compose service or workload it is under. Snapshots count these calls with the others, so the diagram shows them. Not yet: names built at run time, and other config formats (Terraform, Helm values resolved through templates).
 
 ### 21.14 Competitive position
 

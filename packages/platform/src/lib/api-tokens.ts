@@ -94,9 +94,9 @@ export async function tokenFromRequest(db: D1Database, req: Request, now = new D
 }
 
 /** The tools of the Voxium MCP server. A report naming any other is refused. */
-export const AGENT_TOOLS = ["get_architecture", "get_rules_for_path", "check_import", "check_change", "propose_architecture_change"] as const;
+export const AGENT_TOOLS = ["get_architecture", "get_rules_for_path", "check_import", "check_change", "propose_architecture_change", "get_system_context", "check_service_call"] as const;
 /** Calling one of these is looking at the rules before writing. */
-export const CHECK_TOOLS = new Set<string>(["get_rules_for_path", "check_import", "check_change"]);
+export const CHECK_TOOLS = new Set<string>(["get_rules_for_path", "check_import", "check_change", "get_system_context", "check_service_call"]);
 export const MAX_REPORT_BYTES = 64 * 1024;
 export const MAX_REPORT_SESSIONS = 100;
 /** The most sessions one token may send in an hour. */

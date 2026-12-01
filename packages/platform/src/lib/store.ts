@@ -870,6 +870,8 @@ export interface SystemDraftRow {
   note: string;
   user_id: number | null;
   updated_at: string;
+  /** Why a drafted map suggests what it does, as JSON. Null for a draft a person wrote. */
+  evidence_json?: string | null;
 }
 
 export async function getSystemDraft(db: D1Database, orgId: number): Promise<SystemDraftRow | null> {
@@ -879,10 +881,11 @@ export async function getSystemDraft(db: D1Database, orgId: number): Promise<Sys
 export async function saveSystemDraft(db: D1Database, d: Omit<SystemDraftRow, "updated_at">): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO org_system_drafts (org_id, based_on, map_json, note, user_id) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (org_id) DO UPDATE SET based_on = excluded.based_on, map_json = excluded.map_json, note = excluded.note, user_id = excluded.user_id, updated_at = datetime('now')`,
+      `INSERT INTO org_system_drafts (org_id, based_on, map_json, note, user_id, evidence_json) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (org_id) DO UPDATE SET based_on = excluded.based_on, map_json = excluded.map_json, note = excluded.note, user_id = excluded.user_id,
+         evidence_json = excluded.evidence_json, updated_at = datetime('now')`,
     )
-    .bind(d.org_id, d.based_on, d.map_json, d.note, d.user_id)
+    .bind(d.org_id, d.based_on, d.map_json, d.note, d.user_id, d.evidence_json ?? null)
     .run();
 }
 

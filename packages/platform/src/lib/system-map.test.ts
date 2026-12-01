@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SystemMap } from "@voxium/core";
-import { describeMapChange, hiddenRepos, readSentMap, redactMap } from "./system-map";
+import { describeMapChange, DIAGRAM, hiddenRepos, layoutSystem, readSentMap, redactMap } from "./system-map";
 
 const MAP: SystemMap = {
   services: [
@@ -46,5 +46,75 @@ describe("what a version changes", () => {
       "api/openapi.yaml of users is no longer used by billing over http",
     ]);
     expect(lines.join()).not.toMatch(/acme\/(billing|ledger)/);
+  });
+});
+
+describe("the map as a picture", () => {
+  it("puts users above what they use, and marks calls the map does not list", () => {
+    const map: SystemMap = {
+      services: [{ name: "web", repo: "a/web" }, { name: "billing", repo: "a/billing" }, { name: "users", repo: "a/users" }],
+      contracts: [
+        { path: "u.yaml", service: "users", consumers: [{ service: "billing", channel: "http" }, { service: "web", channel: "grpc" }] },
+        { path: "b.yaml", service: "billing", consumers: [{ service: "web", channel: "http" }] },
+      ],
+    };
+    const { nodes, edges, height } = layoutSystem(map, [{ from: "users", to: "web", count: 2, known: 1 }, { from: "ghost", to: "web", count: 9, known: 0 }]);
+    const y = (n: string) => nodes.find((x) => x.name === n)!.y;
+    expect(y("web")).toBeLessThan(y("billing"));
+    expect(y("billing")).toBeLessThan(y("users"));
+    expect(height).toBe(3 * DIAGRAM.rowH);
+    expect(edges).toEqual([
+      { from: "billing", to: "users", kind: "uses", channels: ["http"], count: 0, known: 0 },
+      { from: "web", to: "billing", kind: "uses", channels: ["http"], count: 0, known: 0 },
+      { from: "web", to: "users", kind: "uses", channels: ["grpc"], count: 0, known: 0 },
+      { from: "users", to: "web", kind: "undeclared", channels: [], count: 2, known: 1 },
+    ]);
+  });
+
+  it("survives a cycle and wraps long rows", () => {
+    const services = Array.from({ length: 8 }, (_, i) => ({ name: `s${i}`, repo: `a/s${i}` }));
+    const map: SystemMap = { services, contracts: [{ path: "x.yaml", service: "s0", consumers: [{ service: "s1", channel: "http" }] }, { path: "y.yaml", service: "s1", consumers: [{ service: "s0", channel: "http" }] }] };
+    const { nodes } = layoutSystem(map, []);
+    expect(nodes).toHaveLength(8);
+    expect(new Set(nodes.map((n) => n.y)).size).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("data in the map", () => {
+  const WITH_DATA: SystemMap = {
+    ...MAP,
+    data: [
+      { name: "accounts", kind: "table", owner: "users" },
+      { name: "invoices", kind: "table", owner: "billing" },
+      { name: "users.created", kind: "topic", owner: "users" },
+    ],
+  };
+
+  it("keeps the data through a save, and through redaction", () => {
+    const sent = redactMap(WITH_DATA, new Set(visible.keys()));
+    expect(sent.data).toEqual(WITH_DATA.data);
+    sent.services[0] = { ...sent.services[0], repo: "acme/users" };
+    const read = readSentMap(JSON.stringify(sent), WITH_DATA, visible);
+    expect(read.ok && read.map.data).toEqual(WITH_DATA.data);
+    expect(read.ok && JSON.parse(read.text).data).toHaveLength(3);
+    const none = readSentMap(JSON.stringify({ ...sent, data: [] }), WITH_DATA, visible);
+    expect(none.ok && "data" in JSON.parse(none.text)).toBe(false);
+  });
+
+  it("says what a new version does to data", () => {
+    const next: SystemMap = {
+      ...MAP,
+      data: [
+        { name: "accounts", kind: "table", owner: "billing" },
+        { name: "users.created", kind: "topic", owner: "users", description: "Sent when an account opens" },
+        { name: "receipts", kind: "bucket", owner: "billing" },
+      ],
+    };
+    expect(describeMapChange(WITH_DATA, next, (r) => r)).toEqual([
+      "Moves the table accounts from users to billing: only its code may write it",
+      "Changes the description of the topic users.created",
+      "Says billing owns the bucket receipts",
+      "Removes the table invoices, so any service may write it",
+    ]);
   });
 });

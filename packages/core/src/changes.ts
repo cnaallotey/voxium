@@ -153,11 +153,133 @@ function ruleDetails(r: Rule): string[] {
   if (r.type === "placement") return [`Rule ${id} wants files matching ${label(r.files, 600)} in the modules it names`, ...items("modules", "allows module")];
   if (r.type === "public_api") return [`Rule ${id} lets other modules import ${oneLine(r.module, 60)} only through its entries`, ...items("entries", "has the entry")];
   if (r.type === "deny_external" && r.module === EVERY_MODULE) return [`Rule ${id} applies to every module`, ...items("except", "leaves out module")];
+  if (r.type === "service_dependency") {
+    return [
+      ...r.services.map((x) => `${ITEM}Rule ${id} has the service ${oneLine(x.name, 64)}, in ${label(x.paths.join(", "), 600)}`),
+      ...(r.allowed.length ? r.allowed.map((a) => `${ITEM}Rule ${id} lets ${oneLine(a.from, 64)} import ${oneLine(a.to, 64)}`) : [`Rule ${id} lets no service import another`]),
+    ];
+  }
+  if (r.type === "service_calls") {
+    return [
+      ...r.services.map((x) => `${ITEM}Rule ${id} has the service ${oneLine(x.name, 64)}${x.paths?.length ? `, in ${label(x.paths.join(", "), 600)}` : ""}`),
+      ...(r.uses.length ? r.uses.map((u) => `${ITEM}Rule ${id} lets ${oneLine(u.from, 64)} call ${oneLine(u.to, 64)} by URL or config`) : [`Rule ${id} lets no service call another by URL or config`]),
+    ];
+  }
+  if (r.type === "data_ownership") {
+    return [
+      ...r.services.map((x) => `${ITEM}Rule ${id} has the service ${oneLine(x.name, 64)}${x.paths?.length ? `, in ${label(x.paths.join(", "), 600)}` : ""}`),
+      ...ownedItems(r).map(([kind, t]) => `${ITEM}Rule ${id} says ${oneLine(t.owner, 64)} owns the ${kind} ${oneLine(t.name, 255)}`),
+    ];
+  }
   return [];
+}
+
+/** A data_ownership rule's tables, topics and buckets, each with its kind. */
+function ownedItems(r: Extract<Rule, { type: "data_ownership" }>): Array<["table" | "topic" | "bucket", { name: string; owner: string }]> {
+  return [
+    ...(r.tables ?? []).map((t) => ["table", t] as ["table", typeof t]),
+    ...(r.topics ?? []).map((t) => ["topic", t] as ["topic", typeof t]),
+    ...(r.buckets ?? []).map((t) => ["bucket", t] as ["bucket", typeof t]),
+  ];
+}
+
+/**
+ * A data_ownership rule's change: tables that one of the repository's services may now write, those it no longer may,
+ * and where each service's code is. A table no longer listed may be written by anyone.
+ */
+function dataRuleChanges(was: Extract<Rule, { type: "data_ownership" }>, r: Extract<Rule, { type: "data_ownership" }>): string[] {
+  const id = oneLine(r.id, 60);
+  const out: string[] = [];
+  const ownerOf = (x: typeof r) => new Map(ownedItems(x).map(([kind, t]) => [`${kind}\0${t.name.toLowerCase()}`, { kind, ...t }]));
+  const [before, after] = [ownerOf(was), ownerOf(r)];
+  for (const [key, t] of after) {
+    const o = before.get(key);
+    const name = `${t.kind} ${oneLine(t.name, 255)}`;
+    if (!o) out.push(`Rule ${id} now says ${oneLine(t.owner, 64)} owns the ${name}`);
+    else if (o.owner !== t.owner) out.push(`${KEY}Rule ${id} moves the ${name} from ${oneLine(o.owner, 64)} to ${oneLine(t.owner, 64)}, so only ${oneLine(t.owner, 64)} may write it`);
+  }
+  for (const [key, t] of before) if (!after.has(key)) out.push(`${KEY}Rule ${id} no longer lists the ${t.kind} ${oneLine(t.name, 255)}, so any service may write it`);
+  const pathsOf = (x: typeof r) => new Map(x.services.map((s) => [s.name, s.paths ?? []]));
+  const [oldP, newP] = [pathsOf(was), pathsOf(r)];
+  for (const [name, paths] of newP) {
+    const o = oldP.get(name);
+    if (!o) out.push(`${KEY}Rule ${id} now has the service ${oneLine(name, 64)}${paths.length ? `, in ${label(paths.join(", "), 600)}` : ""}`);
+    else if (!same(o, paths)) out.push(`${KEY}Rule ${id} changes where the code of ${oneLine(name, 64)} is, from ${label(o.join(", ") || "the whole repository", 300)} to ${label(paths.join(", ") || "the whole repository", 300)}`);
+  }
+  for (const name of oldP.keys()) if (!newP.has(name)) out.push(`${KEY}Rule ${id} no longer has the service ${oneLine(name, 64)}`);
+  const rest = (x: typeof r) => ({ ...x, services: undefined, tables: undefined, topics: undefined, buckets: undefined, description: undefined, system: undefined, rationale: undefined });
+  if (!same(rest(was), rest(r))) out.push(`${KEY}Changes rule ${id}: ${fieldChanges(rest(was) as never, rest(r) as never, []).join(", ")}`);
+  return out.length ? out : [`Changes rule ${id}: how it is described`];
+}
+
+/** A service_calls rule's change: which services may now be called by URL or config, and which no longer. */
+function urlRuleChanges(was: Extract<Rule, { type: "service_calls" }>, r: Extract<Rule, { type: "service_calls" }>): string[] {
+  const id = oneLine(r.id, 60);
+  const out: string[] = [];
+  const pair = (u: { from: string; to: string }) => `${u.from}\0${u.to}`;
+  const [before, after] = [new Set(was.uses.map(pair)), new Set(r.uses.map(pair))];
+  for (const u of r.uses) if (!before.has(pair(u))) out.push(`${KEY}Rule ${id} now lets ${oneLine(u.from, 64)} call ${oneLine(u.to, 64)} by URL or config`);
+  for (const u of was.uses) if (!after.has(pair(u))) out.push(`Rule ${id} no longer lets ${oneLine(u.from, 64)} call ${oneLine(u.to, 64)} by URL or config`);
+  for (const k of r.known) if (!was.known.includes(k)) out.push(`Rule ${id} now knows the service ${oneLine(k, 64)}`);
+  for (const k of was.known) if (!r.known.includes(k)) out.push(`${KEY}Rule ${id} no longer knows the service ${oneLine(k, 64)}, so calls to it are not seen`);
+  const pathsOf = (x: typeof r) => JSON.stringify(x.services);
+  if (pathsOf(was) !== pathsOf(r)) out.push(`${KEY}Rule ${id} changes the services of this repository or where their code is`);
+  const rest = (x: typeof r) => ({ ...x, services: undefined, uses: undefined, known: undefined, description: undefined, system: undefined, rationale: undefined });
+  if (!same(rest(was), rest(r))) out.push(`${KEY}Changes rule ${id}: ${fieldChanges(rest(was) as never, rest(r) as never, []).join(", ")}`);
+  return out.length ? out : [`Changes rule ${id}: how it is described`];
+}
+
+/** A service_dependency rule's change: which services may now import which, and where each one's code is. */
+function serviceRuleChanges(was: Extract<Rule, { type: "service_dependency" }>, r: Extract<Rule, { type: "service_dependency" }>): string[] {
+  const id = oneLine(r.id, 60);
+  const out: string[] = [];
+  const pair = (a: { from: string; to: string }) => `${a.from}\0${a.to}`;
+  const said = (a: { from: string; to: string }) => `${oneLine(a.from, 64)} import ${oneLine(a.to, 64)}`;
+  const before = new Set(was.allowed.map(pair));
+  const after = new Set(r.allowed.map(pair));
+  for (const a of r.allowed) if (!before.has(pair(a))) out.push(`${KEY}Rule ${id} now lets ${said(a)}`);
+  for (const a of was.allowed) if (!after.has(pair(a))) out.push(`Rule ${id} no longer lets ${said(a)}`);
+  const pathsOf = (x: typeof r) => new Map(x.services.map((s) => [s.name, s.paths]));
+  const [oldP, newP] = [pathsOf(was), pathsOf(r)];
+  for (const [name, paths] of newP) {
+    const o = oldP.get(name);
+    if (!o) out.push(`Rule ${id} now has the service ${oneLine(name, 64)}, in ${label(paths.join(", "), 600)}`);
+    else if (!same(o, paths)) out.push(`${KEY}Rule ${id} changes where the code of ${oneLine(name, 64)} is, from ${label(o.join(", "), 300)} to ${label(paths.join(", "), 300)}`);
+  }
+  for (const name of oldP.keys()) if (!newP.has(name)) out.push(`${KEY}Rule ${id} no longer has the service ${oneLine(name, 64)}, so its code is free to import and be imported`);
+  const rest = (x: typeof r) => ({ ...x, services: undefined, allowed: undefined, description: undefined, system: undefined, rationale: undefined });
+  if (!same(rest(was), rest(r))) out.push(`${KEY}Changes rule ${id}: ${fieldChanges(rest(was) as never, rest(r) as never, []).join(", ")}`);
+  return out.length ? out : [`Changes rule ${id}: how it is described`];
+}
+
+/**
+ * The system map's calls rule, said as calls: the services whose clients it now forbids, and those it allows again. Any
+ * change other than its packages, its description and its marks is said field by field, since it changes what it checks.
+ */
+function callsRuleChanges(was: Extract<Rule, { type: "deny_external" }>, r: Extract<Rule, { type: "deny_external" }>): string[] {
+  const id = oneLine(r.id, 60);
+  const serviceOf = (rule: typeof r, p: string) => oneLine(rule.system?.services?.[p] ?? "a service", 64);
+  const out: string[] = [];
+  const group = (rule: typeof r, list: string[]) => {
+    const by = new Map<string, string[]>();
+    for (const p of list) (by.get(serviceOf(rule, p)) ?? by.set(serviceOf(rule, p), []).get(serviceOf(rule, p))!).push(oneLine(p, 214));
+    return [...by].map(([svc, ps]) => `${svc} (${ps.join(", ")})`);
+  };
+  const added = r.packages.filter((p) => !was.packages.includes(p));
+  const removed = was.packages.filter((p) => !r.packages.includes(p));
+  for (const g of group(r, added)) out.push(`Rule ${id} now forbids calling ${g}`);
+  for (const g of group(was, removed)) out.push(`${KEY}Rule ${id} allows calling ${g} again`);
+  const rest = (x: typeof r) => ({ ...x, packages: undefined, description: undefined, system: undefined });
+  if (!same(rest(was), rest(r))) out.push(`${KEY}Changes rule ${id}: ${fieldChanges(rest(was) as never, rest(r) as never, []).join(", ")}`);
+  return out.length ? out : [`Changes rule ${id}: how it is described`];
 }
 
 /** Every field of a rule that differs, with lists said item by item. */
 function ruleChanges(was: Rule, r: Rule, modules: Architecture["modules"], budget: Budget): string[] {
+  if (was.system && r.system && was.type === "deny_external" && r.type === "deny_external") return callsRuleChanges(was, r);
+  if (was.type === "service_dependency" && r.type === "service_dependency") return serviceRuleChanges(was, r);
+  if (was.type === "data_ownership" && r.type === "data_ownership") return dataRuleChanges(was, r);
+  if (was.type === "service_calls" && r.type === "service_calls") return urlRuleChanges(was, r);
   const id = oneLine(r.id, 60);
   const skip = [...Object.keys(LISTS), ...WHOLE];
   const out: string[] = [];

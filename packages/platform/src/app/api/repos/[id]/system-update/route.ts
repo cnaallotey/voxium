@@ -51,8 +51,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const before = { [ARCH_FILE_PATH]: archText };
     const after = { [ARCH_FILE_PATH]: `${JSON.stringify(applied.arch, null, 2)}\n` };
     const changes = describeRuleChanges(before, after, [ARCH_FILE_PATH]);
-    // The map adds no rules, so nothing new can fail and there is no debt to accept.
-    const acceptDebt = false;
+    // The calls rule can find calls that were there before; they can be accepted as known issues, as for organization rules.
+    const acceptDebt = fields.some(([k, v]) => k === "acceptDebt" && v === "on");
     let p;
     try {
       p = createProposal({

@@ -9,6 +9,8 @@ import path from "node:path";
 import { buildGraphFromFiles, compiledAsLinked, expandSymlinks, IGNORE_DIRS, isSourcePath, type BuildGraphOptions, type FileMap } from "./graph.js";
 import { isConfigPath } from "./resolve.js";
 import { isGoModPath } from "./go.js";
+import { isDataPath } from "./data.js";
+import { isManifestPath } from "./calls.js";
 import { ARCH_FILE_PATH, BASELINE_FILE_PATH, PROTECTED_FILES, parseBaseline, type ProtectedContents } from "./protect.js";
 import { validateArchitecture } from "./schema.js";
 import type { Proposal } from "./tools.js";
@@ -34,7 +36,8 @@ function walk(root: string, dir: string, acc: FileMap, links: Record<string, str
 }
 
 /** Source files, and the config files that say what their imports stand for. */
-const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel) || isGoModPath(rel);
+/** Source and config files, and the SQL and Prisma files whose writes to tables the data_ownership rules judge. */
+const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel) || isGoModPath(rel) || isDataPath(rel) || isManifestPath(rel);
 
 /** No fsmonitor command, which a repository's config could name, runs while Voxium reads it. */
 const SAFE_GIT = ["-c", "core.fsmonitor=false"];

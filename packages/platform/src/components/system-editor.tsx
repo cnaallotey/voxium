@@ -10,6 +10,7 @@ interface Service {
   repo: string;
   description?: string;
   paths?: string[];
+  clients?: string[];
 }
 interface Contract {
   path: string;
@@ -17,9 +18,17 @@ interface Contract {
   kind?: Exclude<Kind, "">;
   consumers: Array<{ service: string; channel: Channel }>;
 }
+type DataKind = "table" | "topic" | "bucket";
+interface DataItem {
+  name: string;
+  kind: DataKind;
+  owner: string;
+  description?: string;
+}
 export interface EditorMap {
   services: Service[];
   contracts: Contract[];
+  data?: DataItem[];
 }
 
 interface Props {
@@ -36,6 +45,11 @@ const CHANNELS: Array<[Channel, string]> = [
   ["grpc", "gRPC"],
   ["event", "Events"],
 ];
+const DATA_KINDS: Array<[DataKind, string]> = [
+  ["table", "Table"],
+  ["topic", "Topic or queue"],
+  ["bucket", "Bucket"],
+];
 const KINDS: Array<[Kind, string]> = [
   ["", "Work it out from the file"],
   ["openapi", "OpenAPI"],
@@ -50,20 +64,30 @@ const KINDS: Array<[Kind, string]> = [
 export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) {
   const [services, setServices] = useState<Service[]>(map.services);
   const [contracts, setContracts] = useState<Contract[]>(map.contracts);
+  const [data, setData] = useState<DataItem[]>(map.data ?? []);
+  // What was typed in each client field, so a trailing comma is not swallowed while typing.
+  const [clientText, setClientText] = useState<Record<number, string>>({});
+  const [pathText, setPathText] = useState<Record<number, string>>({});
   const names = useMemo(() => services.map((s) => s.name.trim()).filter(Boolean), [services]);
 
   const setService = (i: number, patch: Partial<Service>) => setServices((list) => list.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const removeService = (i: number) => {
     const gone = services[i]?.name;
     setServices((list) => list.filter((_, j) => j !== i));
+    setClientText({});
+    setPathText({});
     // A removed service no longer serves or uses anything.
     if (gone) setContracts((list) => list.filter((c) => c.service !== gone).map((c) => ({ ...c, consumers: c.consumers.filter((u) => u.service !== gone) })));
+    // Its data has no owner until someone picks one.
+    if (gone) setData((list) => list.map((d) => (d.owner === gone ? { ...d, owner: "" } : d)));
   };
   const renameService = (i: number, name: string) => {
     const old = services[i]?.name;
     setService(i, { name });
     if (old) setContracts((list) => list.map((c) => ({ ...c, service: c.service === old ? name : c.service, consumers: c.consumers.map((u) => (u.service === old ? { ...u, service: name } : u)) })));
+    if (old) setData((list) => list.map((d) => (d.owner === old ? { ...d, owner: name } : d)));
   };
+  const setItem = (i: number, patch: Partial<DataItem>) => setData((list) => list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const setContract = (i: number, patch: Partial<Contract>) => setContracts((list) => list.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const toggleUser = (i: number, service: string, on: boolean) =>
     setContract(i, { consumers: on ? [...contracts[i].consumers, { service, channel: "http" }] : contracts[i].consumers.filter((u) => u.service !== service) });
@@ -74,6 +98,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       const out: Service = { name: s.name.trim(), repo: s.repo };
       if (s.description?.trim()) out.description = s.description.trim();
       if (s.paths?.length) out.paths = s.paths;
+      if (s.clients?.length) out.clients = s.clients;
       return out;
     }),
     contracts: contracts.map((c) => {
@@ -81,6 +106,15 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       if (c.kind) out.kind = c.kind;
       return out;
     }),
+    ...(data.length
+      ? {
+          data: data.map((d) => {
+            const out: DataItem = { name: d.name.trim(), kind: d.kind, owner: d.owner };
+            if (d.description?.trim()) out.description = d.description.trim();
+            return out;
+          }),
+        }
+      : {}),
   });
 
   return (
@@ -111,6 +145,42 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
           <label className="sys-wide">
             What it does (optional)
             <input type="text" value={s.description ?? ""} maxLength={300} onChange={(e) => setService(i, { description: e.target.value })} />
+          </label>
+          <label className="sys-wide">
+            Its folders, when the repository holds several services (optional, separated by commas)
+            <input
+              type="text"
+              value={pathText[i] ?? (s.paths ?? []).join(", ")}
+              onChange={(e) => {
+                const text = e.target.value;
+                setPathText((t) => ({ ...t, [i]: text }));
+                setService(i, { paths: text.split(/[\s,]+/).filter(Boolean) });
+              }}
+              placeholder="services/billing/**"
+              spellCheck={false}
+            />
+            <span className="muted small">
+              When two or more services in one repository have folders, code of one may import another&apos;s only where it is listed as using that
+              service; otherwise it calls the other&apos;s API.
+            </span>
+          </label>
+          <label className="sys-wide">
+            Its client packages (optional, separated by commas)
+            <input
+              type="text"
+              value={clientText[i] ?? (s.clients ?? []).join(", ")}
+              onChange={(e) => {
+                const text = e.target.value;
+                setClientText((t) => ({ ...t, [i]: text }));
+                setService(i, { clients: text.split(/[\s,]+/).filter(Boolean) });
+              }}
+              placeholder="@acme/users-client, github.com/acme/users/gen/go"
+              spellCheck={false}
+            />
+            <span className="muted small">
+              The generated client, SDK or protobuf stubs other services import to call it. A service that imports one of these without being listed
+              as using one of its contracts fails the check.
+            </span>
           </label>
           <div className="sys-actions">
             <button type="button" className="danger" onClick={() => removeService(i)}>
@@ -157,7 +227,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
             </select>
           </label>
           <div className="sys-wide">
-            <span className="sys-label">Used by</span>
+            <span className="sys-label">Used by (these services may call {c.service || "it"})</span>
             {names.filter((n) => n !== c.service).length === 0 && <p className="muted">Add the services that use it above.</p>}
             <ul className="sys-users">
               {names
@@ -192,6 +262,62 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       ))}
       <button type="button" className="secondary" onClick={() => setContracts((list) => [...list, { path: "", service: "", consumers: [] }])} disabled={!names.length}>
         Add a contract
+      </button>
+
+      <h3>Data</h3>
+      <p className="muted">
+        Tables, topics and buckets, each with the one service that owns it. Only the owner&apos;s code may write a table, in SQL or through an ORM,
+        publish to a topic or queue, or write to a bucket; another service doing so fails the check.
+      </p>
+      {data.length === 0 && <p className="muted">No data yet.</p>}
+      {data.map((d, i) => (
+        <fieldset className="card sys-row" key={i}>
+          <label>
+            Name
+            <input
+              type="text"
+              value={d.name}
+              maxLength={d.kind === "table" ? 128 : 255}
+              onChange={(e) => setItem(i, { name: e.target.value })}
+              placeholder={d.kind === "table" ? "orders or billing.invoices" : d.kind === "topic" ? "orders.created" : "acme-receipts"}
+              spellCheck={false}
+              required
+            />
+          </label>
+          <label>
+            Kind
+            <select value={d.kind} onChange={(e) => setItem(i, { kind: e.target.value as DataKind })}>
+              {DATA_KINDS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Owned by
+            <select value={d.owner} onChange={(e) => setItem(i, { owner: e.target.value })} required>
+              <option value="">Pick a service</option>
+              {names.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="sys-wide">
+            What it holds (optional)
+            <input type="text" value={d.description ?? ""} maxLength={300} onChange={(e) => setItem(i, { description: e.target.value })} />
+          </label>
+          <div className="sys-actions">
+            <button type="button" className="danger" onClick={() => setData((list) => list.filter((_, j) => j !== i))}>
+              Remove {d.name || "this item"}
+            </button>
+          </div>
+        </fieldset>
+      ))}
+      <button type="button" className="secondary" onClick={() => setData((list) => [...list, { name: "", kind: "table", owner: "" }])} disabled={!names.length}>
+        Add a table, topic or bucket
       </button>
 
       <label className="sys-note">

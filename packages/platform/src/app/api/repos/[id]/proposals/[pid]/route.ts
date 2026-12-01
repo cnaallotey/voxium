@@ -52,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return back(page, "This proposal names no change to make. Propose one with the form.");
     }
 
-    const branch = await readBranch(token, repo.full_name, repo.default_branch);
+    const branch = await readBranch(token, repo.full_name, repo.default_branch, change.architecture ?? null);
     if (!branch) return back(page, "The repository is too large to read completely.");
     const archText = branch.protectedFiles[ARCH_FILE_PATH];
     const current = parseArch(archText);

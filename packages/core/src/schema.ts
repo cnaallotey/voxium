@@ -1,4 +1,5 @@
 import { CHANNELS, CONTRACT_KINDS, contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, plainLine, repoNameOk, serviceNameOk } from "./contracts.js";
+import { DATA_KINDS, dataNameOk, MAX_DATA } from "./data.js";
 import { MAX_ORG_RULES, ORG_RULE_TYPES, overrideErrors } from "./org.js";
 import type { Architecture } from "./types.js";
 
@@ -7,7 +8,7 @@ export interface ValidationResult {
   errors: string[];
 }
 
-const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api", "advisory"];
+const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api", "advisory", "service_dependency", "data_ownership", "service_calls"];
 /** Advisory rules are reviewed by a model, which may be wrong, so they can never block. */
 const MAX_ADVISORY_TEXT = 1000;
 export const NAMING_STYLES = ["kebab", "camel", "pascal", "snake"];
@@ -72,6 +73,7 @@ export function validateArchitecture(input: unknown): ValidationResult {
       if (!RULE_TYPES.includes(String(rule.type))) errors.push(`rule ${id} has unknown type "${String(rule.type)}".`);
       if (rule.severity !== "block" && rule.severity !== "warn") errors.push(`rule ${id} severity must be block or warn.`);
       if (rule.org !== undefined) errors.push(...orgMarkErrors(id, rule));
+      if (rule.system !== undefined) errors.push(...systemMarkErrors(id, rule));
       if (rule.type === "advisory") {
         if (rule.severity !== "warn") errors.push(`rule ${id} is advisory, so its severity is warn: a model's review never blocks.`);
         if (typeof rule.description !== "string" || !rule.description.trim() || rule.description.length > MAX_ADVISORY_TEXT) {
@@ -93,6 +95,9 @@ export function validateArchitecture(input: unknown): ValidationResult {
         }
       }
       if (rule.type === "max_file_lines" && typeof rule.max !== "number") errors.push(`rule ${id} needs a numeric max.`);
+      if (rule.type === "service_dependency") errors.push(...serviceRuleErrors(id, rule));
+      if (rule.type === "data_ownership") errors.push(...dataRuleErrors(id, rule));
+      if (rule.type === "service_calls") errors.push(...callsRuleErrors(id, rule));
       if (rule.type === "naming") {
         if (rule.module !== EVERY_MODULE && !isModule(modules, rule.module)) errors.push(`rule ${id} needs a module that exists, or "${EVERY_MODULE}".`);
         errors.push(...globErrors(id, "files", rule.files));
@@ -164,12 +169,44 @@ function consumerOk(c: unknown): boolean {
   return onlyKeys(o, ["service", "repo", "channel"]) && serviceNameOk(o.service) && (o.repo === undefined || repoNameOk(o.repo)) && (o.channel === undefined || CHANNELS.includes(o.channel as never));
 }
 
+/** meta.system.uses: up to 200 services, each with up to 10 client packages and the channels it is used over. */
+function usesOk(v: unknown): boolean {
+  if (!Array.isArray(v) || v.length > 200) return false;
+  const seen = new Set<string>();
+  return v.every((u) => {
+    if (!u || typeof u !== "object" || Array.isArray(u)) return false;
+    const o = u as Record<string, unknown>;
+    if (!onlyKeys(o, ["service", "clients", "channels"]) || !serviceNameOk(o.service) || seen.has(o.service)) return false;
+    seen.add(o.service);
+    const clientsOk = o.clients === undefined || (Array.isArray(o.clients) && o.clients.length <= 10 && o.clients.every(clientPackageOk));
+    const channelsOk = o.channels === undefined || (Array.isArray(o.channels) && o.channels.length <= 3 && o.channels.every((c) => CHANNELS.includes(c as never)));
+    return clientsOk && channelsOk;
+  });
+}
+
+/** meta.system.data: up to MAX_DATA tables, topics and buckets, each once, with the service that owns it. */
+function dataListOk(v: unknown): boolean {
+  if (!Array.isArray(v) || v.length > MAX_DATA) return false;
+  const seen = new Set<string>();
+  return v.every((d) => {
+    if (!d || typeof d !== "object" || Array.isArray(d)) return false;
+    const o = d as Record<string, unknown>;
+    if (!onlyKeys(o, ["name", "kind", "owner"]) || !DATA_KINDS.includes(o.kind as never) || !dataNameOk(o.kind, o.name) || !serviceNameOk(o.owner)) return false;
+    const key = `${o.kind}\0${o.name.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** meta.system: which organization's map, which version, and which of its services this repository is. */
 function metaSystemOk(v: unknown): boolean {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
   return (
-    onlyKeys(o, ["org", "version", "services"]) &&
+    onlyKeys(o, ["org", "version", "services", "uses", "data"]) &&
+    (o.uses === undefined || usesOk(o.uses)) &&
+    (o.data === undefined || dataListOk(o.data)) &&
     plainLine(o.org, 100) &&
     Number.isInteger(o.version) &&
     (o.version as number) >= 1 &&
@@ -215,6 +252,145 @@ function orgMarkErrors(id: string, rule: Record<string, unknown>): string[] {
   if (!/^ORG-[A-Za-z0-9_-]{1,60}$/.test(id)) errors.push(`rule ${id} is marked as an organization rule, whose ids start with "ORG-".`);
   if (!(ORG_RULE_TYPES as readonly string[]).includes(String(rule.type))) errors.push(`rule ${id} is a ${String(rule.type)} rule, which cannot be an organization rule.`);
   if ((rule.type === "deny_external" || rule.type === "naming") && rule.module !== EVERY_MODULE) errors.push(`rule ${id} is an organization rule, so it applies to every module ("${EVERY_MODULE}").`);
+  return errors;
+}
+
+/** The id of the rule the system map gives a repository for calls through client packages. */
+export const SYSTEM_RULE_ID = "SYS-CALLS";
+/** The id of the rule the system map gives a repository that holds several services. */
+export const SERVICES_RULE_ID = "SYS-SERVICES";
+/** The id of the rule the system map gives a repository about which service writes each table. */
+export const DATA_RULE_ID = "SYS-DATA";
+/** The id of the rule the system map gives a repository about calls by URL, address, variable or manifest link. */
+export const URLS_RULE_ID = "SYS-URLS";
+const MAX_RULE_SERVICES = 20;
+
+/** A service_dependency rule: 2 to 20 services, each with its folders, and the pairs that may import each other. */
+function serviceRuleErrors(id: string, rule: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const services = rule.services;
+  if (!Array.isArray(services) || services.length < 2 || services.length > MAX_RULE_SERVICES) return [`rule ${id} needs 2 to ${MAX_RULE_SERVICES} services.`];
+  const names = new Set<string>();
+  for (const s of services as Array<Record<string, unknown>>) {
+    if (!s || typeof s !== "object" || Object.keys(s).some((k) => k !== "name" && k !== "paths") || !serviceNameOk(s.name)) {
+      errors.push(`rule ${id}: each service has a name and paths.`);
+      continue;
+    }
+    if (names.has(s.name)) errors.push(`rule ${id} lists the service ${s.name} twice.`);
+    names.add(s.name);
+    if (!stringList(s.paths, MAX_ENTRIES, true) || s.paths.some((g) => !g || g.length > MAX_GLOB)) errors.push(`rule ${id}: service ${s.name} needs 1 to ${MAX_ENTRIES} globs of at most ${MAX_GLOB} characters.`);
+  }
+  const allowed = rule.allowed;
+  if (!Array.isArray(allowed) || allowed.length > MAX_RULE_SERVICES * MAX_RULE_SERVICES) return [...errors, `rule ${id} needs an allowed list of services that may import others.`];
+  for (const a of allowed as Array<Record<string, unknown>>) {
+    if (!a || typeof a !== "object" || Object.keys(a).some((k) => k !== "from" && k !== "to") || !names.has(a.from as string) || !names.has(a.to as string) || a.from === a.to) {
+      errors.push(`rule ${id}: each allowed entry names two different services of the rule, from and to.`);
+    }
+  }
+  return errors;
+}
+/** A data_ownership rule: 1 to MAX_DATA tables, topics and buckets with their owners, and the 1 to 20 services the repository is. */
+function dataRuleErrors(id: string, rule: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const services = rule.services;
+  if (!Array.isArray(services) || services.length < 1 || services.length > MAX_RULE_SERVICES) return [`rule ${id} needs 1 to ${MAX_RULE_SERVICES} services, the ones this repository is.`];
+  const names = new Set<string>();
+  for (const s of services as Array<Record<string, unknown>>) {
+    if (!s || typeof s !== "object" || Object.keys(s).some((k) => k !== "name" && k !== "paths") || !serviceNameOk(s.name)) {
+      errors.push(`rule ${id}: each service has a name, and paths when the repository is several services.`);
+      continue;
+    }
+    if (names.has(s.name)) errors.push(`rule ${id} lists the service ${s.name} twice.`);
+    names.add(s.name);
+    if (s.paths !== undefined && (!stringList(s.paths, MAX_ENTRIES, false) || s.paths.some((g) => !g || g.length > MAX_GLOB))) {
+      errors.push(`rule ${id}: service ${s.name} has up to ${MAX_ENTRIES} globs of at most ${MAX_GLOB} characters.`);
+    }
+  }
+  let total = 0;
+  for (const [key, kind] of [
+    ["tables", "table"],
+    ["topics", "topic"],
+    ["buckets", "bucket"],
+  ] as const) {
+    const list = rule[key];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      errors.push(`rule ${id}: ${key} is a list.`);
+      continue;
+    }
+    total += list.length;
+    const seen = new Set<string>();
+    for (const t of list as Array<Record<string, unknown>>) {
+      if (!t || typeof t !== "object" || Object.keys(t).some((k) => k !== "name" && k !== "owner") || !dataNameOk(kind, t.name) || !serviceNameOk(t.owner)) {
+        errors.push(kind === "table" ? `rule ${id}: each table has a name, such as orders or billing.invoices, and the service that owns it.` : `rule ${id}: each ${kind} has a name and the service that owns it.`);
+        continue;
+      }
+      if (seen.has(t.name.toLowerCase())) errors.push(`rule ${id} lists the ${kind} ${t.name} twice.`);
+      seen.add(t.name.toLowerCase());
+    }
+  }
+  if (total < 1 || total > MAX_DATA) errors.push(`rule ${id} needs 1 to ${MAX_DATA} tables, topics and buckets, each with its owner.`);
+  return errors;
+}
+
+/** A service_calls rule: the repository's 1 to 20 services, up to MAX_SERVICES known services, and who uses whom. */
+function callsRuleErrors(id: string, rule: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const services = rule.services;
+  if (!Array.isArray(services) || services.length < 1 || services.length > MAX_RULE_SERVICES) return [`rule ${id} needs 1 to ${MAX_RULE_SERVICES} services, the ones this repository is.`];
+  const names = new Set<string>();
+  for (const s of services as Array<Record<string, unknown>>) {
+    if (!s || typeof s !== "object" || Object.keys(s).some((k) => k !== "name" && k !== "paths") || !serviceNameOk(s.name)) {
+      errors.push(`rule ${id}: each service has a name, and paths when the repository is several services.`);
+      continue;
+    }
+    if (names.has(s.name)) errors.push(`rule ${id} lists the service ${s.name} twice.`);
+    names.add(s.name);
+    if (s.paths !== undefined && (!stringList(s.paths, MAX_ENTRIES, false) || s.paths.some((g) => !g || g.length > MAX_GLOB))) {
+      errors.push(`rule ${id}: service ${s.name} has up to ${MAX_ENTRIES} globs of at most ${MAX_GLOB} characters.`);
+    }
+  }
+  const known = rule.known;
+  if (!Array.isArray(known) || known.length < 1 || known.length > 200 || !known.every(serviceNameOk) || new Set(known).size !== known.length) {
+    return [...errors, `rule ${id} needs known: 1 to 200 different service names.`];
+  }
+  const uses = rule.uses;
+  if (!Array.isArray(uses) || uses.length > MAX_RULE_SERVICES * 200) return [...errors, `rule ${id} needs a uses list of the services each of its services may call.`];
+  for (const u of uses as Array<Record<string, unknown>>) {
+    if (!u || typeof u !== "object" || Object.keys(u).some((k) => k !== "from" && k !== "to") || !names.has(u.from as string) || !(known as string[]).includes(u.to as string)) {
+      errors.push(`rule ${id}: each uses entry names one of its services, from, and a known service, to.`);
+    }
+  }
+  return errors;
+}
+
+/** A package name as npm, PyPI or Go write one: no spaces, no "..", at most 214 characters. */
+export const clientPackageOk = (v: unknown): v is string =>
+  typeof v === "string" && /^[@A-Za-z0-9_][A-Za-z0-9._~/@-]{0,213}$/.test(v) && !v.split("/").some((p) => p === "" || p === "." || p === "..");
+
+/** A rule marked as the system map's: the calls rule, over every module, saying which service each package belongs to. */
+function systemMarkErrors(id: string, rule: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const m = rule.system as Record<string, unknown> | null;
+  const servicesOk = (v: unknown) =>
+    v === undefined ||
+    (!!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).length <= 2000 && Object.entries(v).every(([k, x]) => clientPackageOk(k) && serviceNameOk(x)));
+  if (!m || typeof m !== "object" || Array.isArray(m) || Object.keys(m).some((k) => k !== "version" && k !== "services") || !Number.isInteger(m.version) || (m.version as number) < 1 || !servicesOk(m.services)) {
+    errors.push(`rule ${id} system must be { "version": n, "services": { package: service } } from the organization's system map.`);
+  }
+  if (id === URLS_RULE_ID) {
+    if (rule.type !== "service_calls") errors.push(`rule ${id} is the system map's, so it is a service_calls rule.`);
+    if (m && typeof m === "object" && "services" in m) errors.push(`rule ${id} names no packages.`);
+  } else if (id === DATA_RULE_ID) {
+    if (rule.type !== "data_ownership") errors.push(`rule ${id} is the system map's, so it is a data_ownership rule.`);
+    if (m && typeof m === "object" && "services" in m) errors.push(`rule ${id} names no packages.`);
+  } else if (id === SERVICES_RULE_ID) {
+    if (rule.type !== "service_dependency") errors.push(`rule ${id} is the system map's, so it is a service_dependency rule.`);
+    if (m && typeof m === "object" && "services" in m) errors.push(`rule ${id} names no packages.`);
+  } else if (id === SYSTEM_RULE_ID) {
+    if (rule.type !== "deny_external" || rule.module !== EVERY_MODULE || rule.except !== undefined) errors.push(`rule ${id} is the system map's, so it is a deny_external rule over every module ("${EVERY_MODULE}").`);
+  } else errors.push(`rule ${id} is marked as the system map's, whose rules are ${SYSTEM_RULE_ID}, ${SERVICES_RULE_ID}, ${DATA_RULE_ID} and ${URLS_RULE_ID}.`);
+  if (rule.org !== undefined) errors.push(`rule ${id} cannot be both an organization rule and the system map's.`);
   return errors;
 }
 
