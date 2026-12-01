@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "voxium-platform",
   "main": "worker.ts",
-  // Once a day: Slack reminders, and on Mondays the email digests (see worker.ts). For email, add a send_email binding
+  // Every hour: Slack reminders, and on Mondays the email digests (see worker.ts). For email, add a send_email binding
   // named EMAIL with your verified addresses, and the var EMAIL_FROM: Cloudflare Email Routing sends to verified ones only.
   "triggers": { "crons": ["0 * * * *"] },
   "compatibility_date": "2025-09-01",
@@ -24,11 +24,13 @@
       "migrations_dir": "migrations"
     }
   ],
+  // The live site. Local development takes its own values from .dev.vars, which override these.
+  "routes": [{ "pattern": "voxium.clientra.tech", "custom_domain": true }],
   "vars": {
-    "APP_URL": "http://localhost:3000",
-    "GITHUB_APP_ID": "",
-    "GITHUB_APP_SLUG": "voxium",
-    "GITHUB_CLIENT_ID": "",
+    "APP_URL": "https://voxium.clientra.tech",
+    "GITHUB_APP_ID": "6013321",
+    "GITHUB_APP_SLUG": "voxiumreview",
+    "GITHUB_CLIENT_ID": "Iv23liQvUUPMyM5AEnLv",
     // Exact published CLI version for setup pull requests, such as "voxium@1.2.3". Leave empty until it is on npm.
     "VOXIUM_CLI_PACKAGE": ""
   }
