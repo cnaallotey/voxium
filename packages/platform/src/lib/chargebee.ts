@@ -8,6 +8,8 @@ import type { Env } from "./env";
 /** The Chargebee items (Product Catalog 2.0) behind Voxium's paid plans. */
 export const PLAN_ITEMS = { team: "Voxium-Team", org: "Voxium-Org" } as const;
 export type PaidPlan = keyof typeof PLAN_ITEMS;
+/** The add-on, priced per developer, for developers beyond those a plan includes. */
+export const DEVELOPER_ITEM = "Voxium-Developer";
 
 export type ChargebeeEnv = Pick<Env, "CHARGEBEE_SITE" | "CHARGEBEE_API_KEY">;
 
@@ -70,7 +72,7 @@ export interface Subscription {
   id: string;
   customer_id: string;
   status: string;
-  subscription_items?: Array<{ item_price_id: string; item_type?: string }>;
+  subscription_items?: Array<{ item_price_id: string; item_type?: string; quantity?: number }>;
   /** Seconds since the epoch. */
   current_term_end?: number;
 }
@@ -82,7 +84,7 @@ const PRICE_TTL = 10 * 60_000;
 export async function listPlanPrices(env: ChargebeeEnv, now = Date.now()): Promise<ItemPrice[]> {
   if (priceCache && priceCache.site === env.CHARGEBEE_SITE && now - priceCache.at < PRICE_TTL) return priceCache.prices;
   const prices: ItemPrice[] = [];
-  for (const item of Object.values(PLAN_ITEMS)) {
+  for (const item of [...Object.values(PLAN_ITEMS), DEVELOPER_ITEM]) {
     const page = await call<{ list: Array<{ item_price: ItemPrice }> }>(env, "GET", "item_prices", { "item_id[is]": item, "status[is]": "active", limit: 50 });
     prices.push(...page.list.map((l) => l.item_price).filter((p) => p.item_id === item));
   }
@@ -115,14 +117,25 @@ export async function retrieveHostedPage(env: ChargebeeEnv, id: string): Promise
   return (await call<{ hosted_page: HostedPage }>(env, "GET", `hosted_pages/${encodeURIComponent(id)}`)).hosted_page;
 }
 
+/** The developer add-on of a checkout or an update, when there are developers beyond those the plan includes. */
+type Extra = { itemPriceId: string; quantity: number } | null | undefined;
+const extraParams = (extra: Extra): Params =>
+  extra && extra.quantity > 0 ? { "subscription_items[item_price_id][1]": extra.itemPriceId, "subscription_items[quantity][1]": extra.quantity } : {};
+
+/** The developer add-on price that goes with a plan price: the same currency and billing period. */
+export function developerPriceFor(prices: ItemPrice[], plan: ItemPrice): ItemPrice | undefined {
+  return prices.find((p) => p.item_id === DEVELOPER_ITEM && p.currency_code === plan.currency_code && p.period_unit === plan.period_unit && (p.period ?? 1) === (plan.period ?? 1));
+}
+
 /** A checkout page for a new subscription to one plan price, for the customer of one organization. */
 export async function checkoutNew(
   env: ChargebeeEnv,
-  o: { customerId: string; email?: string | null; company?: string; itemPriceId: string; redirectUrl: string; cancelUrl: string },
+  o: { customerId: string; email?: string | null; company?: string; itemPriceId: string; extra?: Extra; redirectUrl: string; cancelUrl: string },
 ): Promise<string> {
   const page = await call<{ hosted_page: HostedPage }>(env, "POST", "hosted_pages/checkout_new_for_items", {
     "subscription_items[item_price_id][0]": o.itemPriceId,
     "subscription_items[quantity][0]": 1,
+    ...extraParams(o.extra),
     "customer[id]": o.customerId,
     "customer[email]": o.email ?? undefined,
     "customer[company]": o.company,
@@ -134,17 +147,33 @@ export async function checkoutNew(
 }
 
 /** A checkout page that moves an existing subscription to another plan price. */
-export async function checkoutExisting(env: ChargebeeEnv, o: { subscriptionId: string; itemPriceId: string; redirectUrl: string; cancelUrl: string }): Promise<string> {
+export async function checkoutExisting(env: ChargebeeEnv, o: { subscriptionId: string; itemPriceId: string; extra?: Extra; redirectUrl: string; cancelUrl: string }): Promise<string> {
   const page = await call<{ hosted_page: HostedPage }>(env, "POST", "hosted_pages/checkout_existing_for_items", {
     "subscription[id]": o.subscriptionId,
     "subscription_items[item_price_id][0]": o.itemPriceId,
     "subscription_items[quantity][0]": 1,
+    ...extraParams(o.extra),
     replace_items_list: true,
     redirect_url: o.redirectUrl,
     cancel_url: o.cancelUrl,
   });
   if (!page.hosted_page.url) throw new ChargebeeError(0, "Chargebee gave no checkout page.");
   return page.hosted_page.url;
+}
+
+/**
+ * Set a subscription to its plan price and the developers beyond those it includes. The new count is billed from the
+ * next renewal: nothing is charged now, and nothing is refunded for a period already paid.
+ */
+export async function updateDevelopers(env: ChargebeeEnv, subscriptionId: string, planPriceId: string, extra: Extra): Promise<void> {
+  await call(env, "POST", `subscriptions/${encodeURIComponent(subscriptionId)}/update_for_items`, {
+    "subscription_items[item_price_id][0]": planPriceId,
+    "subscription_items[quantity][0]": 1,
+    ...extraParams(extra),
+    replace_items_list: true,
+    prorate: false,
+    invoice_immediately: false,
+  });
 }
 
 /** A one-time link to the customer portal, where an Owner changes the card, sees invoices or cancels. */

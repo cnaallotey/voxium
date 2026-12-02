@@ -80,7 +80,7 @@ With a pinned version, Voxium also writes `voxium/gitlab-ci.yml`, a job for merg
 
 ## Billing (Chargebee)
 
-Paid plans are Chargebee subscriptions of an organization or workspace, on the items `Voxium-Team` and `Voxium-Org` (Product Catalog 2.0, flat fee, monthly or yearly). Every call to Chargebee is made by the server with the site's API key; the browser only ever goes to Chargebee's own checkout and portal pages.
+Paid plans are Chargebee subscriptions of an organization or workspace, on the plan items `Voxium-Team` and `Voxium-Org` (Product Catalog 2.0, flat fee, monthly or yearly) and the add-on `Voxium-Developer` (per unit, with a price for each period and currency the plans have). Every call to Chargebee is made by the server with the site's API key; the browser only ever goes to Chargebee's own checkout and portal pages.
 
 * **Settings:** `CHARGEBEE_SITE` in `wrangler.jsonc` (the name before `.chargebee.com`; the test site first), and the secrets `CHARGEBEE_API_KEY`, `CHARGEBEE_WEBHOOK_USER` and `CHARGEBEE_WEBHOOK_PASSWORD`. Without a site and a key, billing is off and nothing is limited.
 * **In Chargebee:** a webhook to `<APP_URL>/api/billing/chargebee` with Basic authentication set to that user and password, sending the subscription events; and **Allow access to customer portal via API** turned on, for **Manage billing**.
@@ -88,6 +88,8 @@ Paid plans are Chargebee subscriptions of an organization or workspace, on the i
 * **Keeping in step:** a webhook only names the subscription; Voxium reads it back from Chargebee and keeps the plan, status and term end in `org_billing`, so a forged, repeated or out of order event cannot give a plan. The return from checkout does the same sooner. The hourly cron reads again any subscription whose term ended a day ago without news. Plan changes go to the audit log.
 * **A plan** is given while the subscription is `active`, `in_trial` or `non_renewing` (cancelled, to the end of the term). Otherwise the organization is on Free.
 * **What Free limits, only for new things:** one private repository or GitLab project checked (a repository already set up or checked keeps its checks; a pull request on another private repository gets a `voxium/rules` error that points to billing); turning on the advisory review, the hosted MCP server on a new token, or Slack needs Team; the first organization rule set, and starting a system map, need Organization. What exists already is never switched off.
+* **Developers:** Team includes 10 and Organization 25 (`PLAN_LIMITS` in `lib/billing.ts`). A developer is the author of a pull request or merge request Voxium checked in the last 30 days, by GitHub id or GitLab host and id, bots left out (`contributors`; rows go after 60 days). The checkout adds the `Voxium-Developer` add-on for those beyond the plan's, and once a day the cron sets its quantity on the subscription with `prorate: false`, so a change is charged from the next renewal. Changes go to the audit log.
+* **AI reviews:** Team includes 300 advisory reviews a month and Organization 1,500, counted per organization over GitHub and GitLab by UTC month. When they are used up, the review posts that it paused and sets a passing status; it starts again on the first of the next month.
 
 ## Accounts and signing in
 

@@ -29,6 +29,7 @@ const DATA: Array<[string, string, string]> = [
   ["What you write", "Proposals, the reasons for approvals and rejections, organization rule sets and their notes, setup drafts", "From you, in the service or in proposal files in your pull requests"],
   ["Decisions and the audit log", "Who changed, approved or merged what, and when", "Recorded as you use the service"],
   ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
+  ["Developers counted for billing", "The GitHub or GitLab id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
   ["Billing", "An organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices are kept by Chargebee, not by Voxium", "From Chargebee, when an Owner subscribes or the subscription changes"],
 ];
 
@@ -89,7 +90,8 @@ export default function Privacy() {
         <li>Cloudflare, which hosts the service and its database.</li>
         <li>
           Chargebee, which runs the subscriptions of paid plans: when an Owner subscribes, it receives the organization's name, the Owner's email
-          address and the payment and billing details they enter in its checkout, and passes payments to the payment processor it uses.
+          address and the payment and billing details they enter in its checkout, and passes payments to the payment processor it uses. It also
+          receives how many developers beyond those included the organization has, as a number, never who they are.
         </li>
         <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, and the weekly email if you ask for it.</li>
         <li>GitLab and Google, when you sign in with them: they tell Voxium your id there, name and email address.</li>
@@ -124,6 +126,7 @@ export default function Privacy() {
       <ul>
         <li>Snapshots of a branch: the newest 400 for each repository.</li>
         <li>Checks of pull requests: the newest 500 for each repository.</li>
+        <li>Developers counted for billing: 60 days after the last pull request or merge request each one opened.</li>
         <li>Account, organization, decision and audit data: while your account or organization uses the service, and <Fill value={LEGAL.retention} /> after.</li>
       </ul>
 

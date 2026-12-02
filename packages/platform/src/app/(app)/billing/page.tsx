@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { getBilling, PLAN_NAMES, planPrices, priceLabel } from "@/lib/billing";
+import { getBilling, PLAN_NAMES, planAllowanceText, planPrices, priceLabel } from "@/lib/billing";
 import { chargebeeOn, type PaidPlan } from "@/lib/chargebee";
 import { getEnv } from "@/lib/env";
 import { listOrgsForUser } from "@/lib/store";
@@ -19,7 +19,8 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
   if (!chargebeeOn(env)) redirect("/pricing");
   const asked = (await searchParams)?.plan;
   const plan: PaidPlan = asked === "org" ? "org" : "team";
-  const prices = (await planPrices(env))?.[plan] ?? [];
+  const all = await planPrices(env);
+  const prices = all?.[plan] ?? [];
   const owned = (await listOrgsForUser(env.DB, user.id)).filter((o) => o.role === "owner");
   const plans = await Promise.all(owned.map(async (o) => (await getBilling(env.DB, o.id))?.plan ?? "free"));
 
@@ -28,7 +29,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], ["Choose a plan"]]}
         title={`The ${PLAN_NAMES[plan]} plan`}
-        lead="Choose the organization that subscribes. You pay in Chargebee's checkout, and can cancel any time in the billing portal."
+        lead={`${planAllowanceText(all, plan)} Choose the organization that subscribes. You pay in Chargebee's checkout, which shows the whole price first, and can cancel any time in the billing portal.`}
       />
       {!prices.length ? (
         <Empty>Plans cannot be shown right now. Try again in a minute, or write to us from the pricing page.</Empty>

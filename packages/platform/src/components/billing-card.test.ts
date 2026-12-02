@@ -8,6 +8,7 @@ const price = (id: string, item: string, cents: number, unit: "month" | "year"):
 const PRICES = {
   team: [price("Voxium-Team-USD-Monthly", "Voxium-Team", 5000, "month"), price("Voxium-Team-USD-Yearly", "Voxium-Team", 50000, "year")],
   org: [price("Voxium-Org-USD-Monthly", "Voxium-Org", 15000, "month")],
+  developer: [price("Voxium-Developer-USD-Monthly", "Voxium-Developer", 1000, "month")],
 };
 
 describe("the plan card", () => {
@@ -27,6 +28,10 @@ describe("the plan card", () => {
     expect(owner).toContain("2 January 2027");
     expect(owner).toContain("Current: $50 a month");
     expect(owner).toContain("Manage billing");
+    expect(owner).toContain("Includes 10 developers, then $10 a month for each one more");
+    const counted = renderToStaticMarkup(createElement(BillingCard, { orgId: 7, owner: true, billing: billing, prices: PRICES, usage: { developers: 13, reviews: 120 } }));
+    expect(counted).toContain("13 in the last 30 days, 10 included, 3 more charged");
+    expect(counted).toContain("120 of 300 this month");
     const member = renderToStaticMarkup(createElement(BillingCard, { orgId: 7, owner: false, billing: billing, prices: PRICES }));
     expect(member).not.toContain("<form");
     expect(member).toContain("$50 a month or $500 a year");

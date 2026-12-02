@@ -49,6 +49,7 @@ import {
 import { openSealed, sealText } from "./notify";
 import { beginCheck, isLatestCheck } from "./store";
 import { readTarGz } from "./tar";
+import { noteContributor, reviewAllowance } from "./billing";
 
 /** GitLab's Maintainer access level: who may approve a change to the rules, as an Owner or Team Leader does on GitHub. */
 export const MAINTAINER = 40;
@@ -162,6 +163,9 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
   const pid = project.project_id;
   const mr = await getMergeRequest(c, pid, ev.iid);
   if (mr.state !== "opened") return null;
+  // The author counts as one of the organization's developers. GitLab's project and group access tokens are bot users.
+  const bot = /^(project|group)_\d+_bot|\[bot\]$/i.test(mr.author.username);
+  await noteContributor(env.DB, connected.org_id, `gitlab:${connected.host}:${mr.author.id}`, bot).catch(() => {});
   const headSha = mr.sha;
   const name = statusName(mr.target_branch, project.default_branch);
   const pageUrl = `${env.APP_URL}/gitlab/${project.id}`;
@@ -294,8 +298,19 @@ async function runGitlabAdvisory(env: Env, c: GlClient, project: GitlabProjectRo
   const call = given !== undefined ? given : env.ANTHROPIC_API_KEY ? anthropicModel(env.ANTHROPIC_API_KEY) : null;
   if (!call || project.advisory_enabled !== 1 || !base) return null;
   const rules = advisoryRules(base);
-  if (!rules.length || !(await claimGitlabReview(env.DB, project.id, sha, MAX_REVIEWS_PER_DAY))) return null;
+  if (!rules.length) return null;
   const pid = project.project_id;
+  // Past the organization's AI reviews for the month: the note says so, and no review runs.
+  const allowance = await reviewAllowance(env, project.org_id);
+  if (!allowance.ok) {
+    const paused: Review = { ok: false, reason: allowance.reason! };
+    const body = renderAdvisory(paused, sha, rules);
+    const note = await getGitlabNote(env.DB, project.id, iid, "advisory");
+    if (!note || !(await updateNote(c, pid, iid, note.note_id, body))) await setGitlabNote(env.DB, project.id, iid, "advisory", await createNote(c, pid, iid, body));
+    await setStatus(c, pid, sha, ADVISORY_CONTEXT, "success", `Not reviewed: the AI reviews of ${new Date().toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })} are used up.`).catch(() => {});
+    return paused;
+  }
+  if (!(await claimGitlabReview(env.DB, project.id, sha, MAX_REVIEWS_PER_DAY))) return null;
   await setStatus(c, pid, sha, ADVISORY_CONTEXT, "running", "Voxium is reviewing the diff against the advisory rules.").catch(() => {});
   let result: Review;
   try {

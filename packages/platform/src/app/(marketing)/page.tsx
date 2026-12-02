@@ -1,6 +1,6 @@
 import { pageMeta, SITE_DESCRIPTION } from "@/lib/seo";
 import { currentUser } from "@/lib/auth";
-import { planPrices, priceHeadline } from "@/lib/billing";
+import { planAllowanceText, planPrices, priceHeadline } from "@/lib/billing";
 import { getEnv } from "@/lib/env";
 import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/components/marketing";
 import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
@@ -376,7 +376,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       {/* 11 Pricing */}
       <section className="mk-section">
         <div className="mk-wrap">
-          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One flat price for the whole organization, monthly or yearly. Cancel any time." : "Plans and prices are not final yet."}>
+          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One price for the whole organization, with developers included, monthly or yearly. Cancel any time. Enterprise by contract." : "Plans and prices are not final yet."}>
             <a className="mk-btn mk-btn-ghost" href="/pricing">
               Compare plans <Icon name="arrow" size={16} />
             </a>
@@ -410,6 +410,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 )}
               </p>
               {team?.more && <p className="more">{team.more}</p>}
+              {team && <p className="more">{planAllowanceText(prices, "team")}</p>}
               <p className="for">For teams that ship with agents.</p>
               <ul>
                 <li>Everything in Free</li>
@@ -439,6 +440,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 )}
               </p>
               {org?.more && <p className="more">{org.more}</p>}
+              {org && <p className="more">{planAllowanceText(prices, "org")}</p>}
               <p className="for">For organizations with many repositories and services.</p>
               <ul>
                 <li>Everything in Team</li>

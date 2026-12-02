@@ -3,6 +3,7 @@ import { ADVISORY_CONTEXT, advisoryRules, anthropicModel, claimReview, renderAdv
 import type { Env } from "./env";
 import { createIssueComment, setCommitStatus, updateIssueComment, type GhPullFile } from "./github";
 import { claimComment, listComments, setComment, type RepoRow } from "./store";
+import { reviewAllowance } from "./billing";
 
 const ADVISORY_COMMENT = "advisory";
 
@@ -32,6 +33,14 @@ export async function runAdvisory(
   if (!call || repo.advisory_enabled !== 1 || ev.baseRef !== ev.defaultBranch || !base) return null;
   const rules = advisoryRules(base);
   if (!rules.length) return null;
+  // Past the organization's AI reviews for the month: the comment says so, and no review runs.
+  const allowance = await reviewAllowance(env, repo.org_id);
+  if (!allowance.ok) {
+    const paused: Review = { ok: false, reason: allowance.reason! };
+    await postComment(env, token, ev, renderAdvisory(paused, ev.headSha, rules));
+    await setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, "success", "Not reviewed: this month's AI reviews are used up.").catch(() => {});
+    return paused;
+  }
   if (!(await claimReview(env.DB, repo.id, ev.headSha))) return null;
   // No "pending" first: a review the Worker cuts short would leave it pending for good. Nothing is shown until it is done.
   const status = (text: string) => setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, "success", text).catch(() => {});

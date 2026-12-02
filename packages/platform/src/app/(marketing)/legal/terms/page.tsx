@@ -75,6 +75,13 @@ export default function Terms() {
         our billing provider, Chargebee, and the payment processors it uses; we never receive your card details.
       </p>
       <p>
+        Each paid plan includes a number of developers, shown on the pricing page. A developer is a person who opened a pull request or merge request
+        that Voxium checked for the organization in the last 30 days; bots are not counted. Developers beyond those included are charged at the price
+        per developer shown on the pricing page. We count once a day, and a change in the count is charged from the next renewal, not for periods
+        already paid for. Each paid plan also includes a number of advisory AI reviews a month; when they are used up, the advisory review pauses until
+        the first day of the next month (UTC), and everything else keeps working.
+      </p>
+      <p>
         A plan renews automatically at the end of each period, at the price then in force, until it is cancelled. An Owner can cancel at any time in
         the billing portal: the plan then stays until the end of the period already paid for and is not renewed. Fees already paid are not refunded,
         including for the rest of a period after cancelling, except where the law requires a refund. We will tell you at least 30 days before a price
