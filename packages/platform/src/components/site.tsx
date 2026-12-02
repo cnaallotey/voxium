@@ -20,6 +20,15 @@ export function Mail({ value }: { value: string }) {
   );
 }
 
+/** The company that operates Voxium, linked to its website. */
+export function Company() {
+  return isPlaceholder(LEGAL.company) ? (
+    <Fill value={LEGAL.company} />
+  ) : (
+    <a href={LEGAL.website}>{LEGAL.company}</a>
+  );
+}
+
 /** Said on every legal page until LEGAL.reviewed is set. */
 export function DraftBanner() {
   if (LEGAL.reviewed) return null;
@@ -97,7 +106,7 @@ export function LegalPage({
           <h1>{title}</h1>
           <div className="meta">
             Effective <Fill value={LEGAL.effectiveDate} /> ·{" "}
-            <Fill value={LEGAL.company} />
+            <Company />
           </div>
         </header>
         <DraftBanner />

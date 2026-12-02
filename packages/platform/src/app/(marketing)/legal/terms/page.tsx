@@ -1,4 +1,4 @@
-import { Fill, LegalPage, Mail } from "@/components/site";
+import { Company, Fill, LegalPage, Mail } from "@/components/site";
 import { LEGAL } from "@/lib/legal";
 
 // The header shows who is signed in, so every page is rendered for its request.
@@ -27,7 +27,7 @@ export default function Terms() {
     <LegalPage title="Terms of Service" sections={SECTIONS}>
       <h2 id="who">1. Who we are</h2>
       <p>
-        Voxium is operated by <Fill value={LEGAL.company} />, <Fill value={LEGAL.address} /> ("we", "us"). These terms govern your use of the Voxium
+        Voxium is operated by <Company />, <Fill value={LEGAL.address} /> ("we", "us"). These terms govern your use of the Voxium
         platform at this website ("the service"). By signing in or installing the Voxium GitHub App you agree to them. If you use the service for an
         organization, you agree on its behalf and confirm that you may.
       </p>
@@ -71,14 +71,14 @@ export default function Terms() {
       <h2 id="plans">6. Plans and fees</h2>
       <p>
         Plans and prices are not final. Any fees, billing periods and payment terms will be agreed with you before you are charged, and will be
-        described here or in an order form. Until then, use of the service is free of charge. <Fill value="[Payment, renewal and refund terms]" />
+        described here or in an order form. Until then, use of the service is free of charge, and there is nothing to pay, renew or refund.
       </p>
 
       <h2 id="availability">7. Availability and changes</h2>
       <p>
         We work to keep the service available, but we do not promise that it will be uninterrupted. Because the rules live in your repository, the
         command line tool keeps enforcing them in your CI when the service is not available. We may change the service and these terms; we will
-        announce material changes to the terms <Fill value="[notice period]" /> before they take effect.
+        announce material changes to the terms 30 days before they take effect.
       </p>
 
       <h2 id="warranty">8. No warranty</h2>
@@ -90,7 +90,8 @@ export default function Terms() {
       <h2 id="liability">9. Limitation of liability</h2>
       <p>
         To the extent the law allows, we are not liable for indirect, incidental or consequential damages, or for lost profits, revenue or data, and our
-        total liability for any claim related to the service is limited to <Fill value="[liability cap]" />. Nothing in these terms limits liability
+        total liability for any claim related to the service is limited to the greater of the fees you paid us for the service in the 12 months
+        before the claim and US$100. Nothing in these terms limits liability
         that cannot be limited by law.
       </p>
 

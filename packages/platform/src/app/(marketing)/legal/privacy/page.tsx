@@ -1,4 +1,4 @@
-import { Fill, LegalPage, Mail } from "@/components/site";
+import { Company, Fill, LegalPage, Mail } from "@/components/site";
 import { TableWrap } from "@/components/ui";
 import { LEGAL } from "@/lib/legal";
 
@@ -36,7 +36,7 @@ export default function Privacy() {
     <LegalPage title="Privacy Policy" sections={SECTIONS}>
       <h2 id="controller">1. Who is responsible</h2>
       <p>
-        <Fill value={LEGAL.company} />, <Fill value={LEGAL.address} />, is responsible for the personal data described here. Contact:{" "}
+        <Company />, <Fill value={LEGAL.address} />, is responsible for the personal data described here. Contact:{" "}
         <Mail value={LEGAL.privacyEmail} />.
       </p>
 
@@ -53,7 +53,7 @@ export default function Privacy() {
       </TableWrap>
       <p>
         We set two cookies that the service needs to work, described in the <a href="/legal/cookies">Cookie Notice</a>. Our hosting provider records
-        technical request data, such as IP addresses, in its logs. <Fill value="[Describe log retention at the hosting provider]" />
+        technical request data, such as IP addresses, in its logs, and deletes them after a short period, currently 7 days.
       </p>
 
       <h2 id="not">3. What we do not collect</h2>
@@ -74,7 +74,10 @@ export default function Privacy() {
         <li>To keep the service secure and working.</li>
       </ul>
       <p>
-        Legal basis: <Fill value="[for example, performance of a contract and legitimate interests, as applicable in your jurisdiction]" />.
+        Legal basis: we use your data to perform our agreement with you, to provide the service you signed up for; for our legitimate interests in
+        keeping the service secure and its decision and audit logs reliable; and with your consent where we ask for it, such as for the weekly
+        email. We process personal data in line with Ghana's Data Protection Act, 2012 (Act 843) and, where it applies to you, the law where you
+        live.
       </p>
 
       <h2 id="share">5. Who we share it with</h2>
@@ -94,7 +97,9 @@ export default function Privacy() {
         </li>
         <li>
           Anthropic, only for repositories where an Owner or Team Leader turned on the advisory review: it receives each pull request's diff, at most
-          60,000 characters, and the repository's advisory rules, to review them with its Claude models. <Fill value="[Anthropic's data retention terms for API use]" />
+          60,000 characters, and the repository's advisory rules, to review them with its Claude models. Under Anthropic's commercial terms it does not
+          train its models on this data, and it deletes it within 30 days unless the data is flagged under its usage policy or the law requires it to
+          keep it longer.
         </li>
         <li>
           Anthropic, also when someone asks Voxium to draft a rule from a sentence: it receives that sentence and the repository's rules (module
@@ -105,7 +110,8 @@ export default function Privacy() {
         The operators of this Voxium can see accounts (address, name, ways to sign in, organizations and roles) to run the service, for example to
         help someone who cannot sign in or to suspend an account that is misused; what they do is logged. Within an organization, what you do in
         Voxium is visible to the people who can see it there: for example, your proposals to those who can open
-        the repository, and the audit log to the organization's Owners. <Fill value="[International transfers, if any]" />
+        the repository, and the audit log to the organization's Owners. These providers store and process data outside Ghana, mainly in the United States
+        and, for Cloudflare, in its data centres around the world, under data protection terms that require them to keep it safe.
       </p>
 
       <h2 id="keep">6. How long we keep it</h2>
@@ -118,8 +124,8 @@ export default function Privacy() {
       <h2 id="rights">7. Your rights</h2>
       <p>
         Depending on where you live, you may have the right to access, correct, delete or export your personal data, and to object to or restrict its
-        use. Write to <Mail value={LEGAL.privacyEmail} />. You can also complain to your data protection authority.{" "}
-        <Fill value="[Name the authority, if required]" />
+        use. Write to <Mail value={LEGAL.privacyEmail} />. You can also complain to your data protection authority: in Ghana, the Data Protection
+        Commission.
       </p>
 
       <h2 id="changes">8. Changes</h2>
