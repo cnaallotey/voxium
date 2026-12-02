@@ -1,6 +1,7 @@
 import { inSystemMap, type DraftEvidence, type SystemMap } from "@voxium/core";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
+import { needPlan } from "@/lib/billing";
 import { openManagedOrg } from "@/lib/open-org";
 import { MAX_NOTE } from "@/lib/org-rules";
 import { snapshotData } from "@/lib/snapshot-view";
@@ -37,6 +38,8 @@ export default async function SystemPage({ params, searchParams }: Props) {
   const versions = await listSystemMaps(env.DB, org.id);
   const current = versions[0] ?? null;
   const currentMap = mapOf(current);
+  // Starting a map needs the Organization plan; one that exists can always be changed.
+  const planNeeded = current ? null : await needPlan(env, org.id, "org", "Starting a system map");
   const draft = await getSystemDraft(env.DB, org.id);
   const draftMap = mapOf(draft);
   const fresh = draft && draft.based_on === (current?.version ?? 0) ? draftMap : null;
@@ -86,6 +89,12 @@ export default async function SystemPage({ params, searchParams }: Props) {
       />
       <OrgTabs id={org.id} current="system" role={role} />
       <ErrorNotice error={error} />
+      {planNeeded && !error && (
+        <Notice tone="info">
+          {planNeeded.replace("An Owner can subscribe on the organization's settings page.", "")}
+          <a href={`/orgs/${org.id}/settings#billing`}>See plans</a>
+        </Notice>
+      )}
 
       {current && (
         <p className="muted small">

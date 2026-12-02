@@ -390,8 +390,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               <p className="for">For solo developers, and to try Voxium.</p>
               <ul>
                 <li>CLI and MCP server, offline</li>
-                <li>Agent rules for Claude Code, Cursor, AGENTS.md</li>
-                <li>The platform for public repositories, or one private one</li>
+                <li>Public repositories, and one private one</li>
+                <li>Checks, proposals, history and the audit log</li>
               </ul>
               <a className="mk-btn mk-btn-dark" href="/signup">Start free</a>
             </article>
@@ -412,11 +412,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               {team?.more && <p className="more">{team.more}</p>}
               <p className="for">For teams that ship with agents.</p>
               <ul>
+                <li>Everything in Free</li>
                 <li>Private repositories and GitLab projects without a limit</li>
-                <li>Checks, statuses and comments on every pull request</li>
-                <li>Proposals approved in Voxium, and a decision log</li>
-                <li>Drift history and the diagram</li>
                 <li>Advisory AI review of pull requests, if you turn it on</li>
+                <li>Slack notifications</li>
+                <li>The hosted MCP server for cloud agents</li>
               </ul>
               {team ? (
                 <a className="mk-btn mk-btn-light" href={signedIn ? "/billing?plan=team" : "/signup"}>
@@ -439,12 +439,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 )}
               </p>
               {org?.more && <p className="more">{org.more}</p>}
-              <p className="for">For organizations with many repositories.</p>
+              <p className="for">For organizations with many repositories and services.</p>
               <ul>
                 <li>Everything in Team</li>
                 <li>Organization rule sets with overrides that expire</li>
-                <li>An overview across repositories</li>
-                <li>Audit log with CSV and JSON export</li>
+                <li>The system map: API contracts across repositories</li>
+                <li>Who owns each table, topic and bucket</li>
               </ul>
               {org ? (
                 <a className="mk-btn mk-btn-dark" href={signedIn ? "/billing?plan=org" : "/signup"}>

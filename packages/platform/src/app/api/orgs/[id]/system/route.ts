@@ -1,5 +1,6 @@
 import { draftSystemMap, systemMapErrors } from "@voxium/core";
 import { NextResponse, type NextRequest } from "next/server";
+import { needPlan } from "@/lib/billing";
 import { getEnv } from "@/lib/env";
 import { isWorkspace, openManagedOrg } from "@/lib/open-org";
 import { cleanNote, MAX_NOTE } from "@/lib/org-rules";
@@ -32,6 +33,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const value = (k: string) => fields.find(([name]) => name === k)?.[1];
   const current = await latestSystemMap(env.DB, org.id);
   const version = current?.version ?? 0;
+  // Changing a map the organization has already is never stopped; starting one needs the Organization plan.
+  if (!current && value("action") !== "discard") {
+    const why = await needPlan(env, org.id, "org", "The system map");
+    if (why) return back(page, why);
+  }
 
   if (value("action") === "check") {
     // The page was made from the draft when there was one on this version, else from the newest version.

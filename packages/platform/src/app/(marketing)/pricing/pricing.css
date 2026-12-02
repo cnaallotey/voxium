@@ -1,0 +1,12 @@
+/* The plan comparison on the pricing page: the plan columns centred, a mark per cell. */
+.mk-plans-cmp td, .mk-plans-cmp thead th:not(:first-child) { text-align: center; }
+.mk-plans-cmp .mk-cmp-mark { float: none; margin: 0; }
+.mk-plans-cmp td { color: var(--fg); font-weight: 500; vertical-align: middle; }
+@media (max-width: 720px) {
+  /* On a phone: the feature on its own line, then the three plans side by side. */
+  .mk-cmp.mk-plans-cmp tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
+  .mk-cmp.mk-plans-cmp tbody th { grid-column: 1 / -1; order: 0; padding: 16px 18px 10px; font-size: 16px; }
+  .mk-cmp.mk-plans-cmp td { order: 1; padding: 6px 10px 14px; text-align: center; font-size: 14px; }
+  .mk-cmp.mk-plans-cmp td::before { margin-bottom: 6px; font-size: 10px; }
+  .mk-cmp.mk-plans-cmp .us { order: 1; margin: 0; border: 0 !important; border-radius: 0; background: rgba(255, 90, 31, 0.08); }
+}
