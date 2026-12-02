@@ -37,12 +37,12 @@ Add the MCP server to `.mcp.json` (Claude Code) or `.cursor/mcp.json` (Cursor), 
 ```json
 {
   "mcpServers": {
-    "voxium": { "command": "npx", "args": ["--yes", "voxium@0.1.0", "mcp"] }
+    "voxium": { "command": "npx", "args": ["--yes", "voxium@0.2.0", "mcp"] }
   }
 }
 ```
 
-`voxium generate --cli-package voxium@0.1.0` writes it for you, with the CI workflow and the pre-commit hook pinned to the same version.
+`voxium generate --cli-package voxium@0.2.0` writes it for you, with the CI workflow and the pre-commit hook pinned to the same version.
 
 The tools: `get_architecture`, `get_rules_for_path`, `check_import`, `check_change`, `get_system_context`, `check_service_call` and `propose_architecture_change`.
 
