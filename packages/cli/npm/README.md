@@ -4,7 +4,7 @@ Keep developers and coding agents inside your architecture.
 
 Voxium writes your architecture to `voxium/architecture.json`, gives it to coding agents in `CLAUDE.md`, `AGENTS.md` and the Cursor rules, answers them through an MCP server while they work, and checks every change against it in CI and before a commit. Everything runs from your repository, offline.
 
-Works on TypeScript, JavaScript, Vue, Python, Go, Java, Kotlin and C#.
+Works on TypeScript, JavaScript (React included), Vue, Python, Go, Java, Kotlin, C#, PHP and Rust.
 
 ## Start
 
@@ -37,12 +37,12 @@ Add the MCP server to `.mcp.json` (Claude Code) or `.cursor/mcp.json` (Cursor), 
 ```json
 {
   "mcpServers": {
-    "voxium": { "command": "npx", "args": ["--yes", "voxium@0.3.0", "mcp"] }
+    "voxium": { "command": "npx", "args": ["--yes", "voxium@0.4.0", "mcp"] }
   }
 }
 ```
 
-`voxium generate --cli-package voxium@0.3.0` writes it for you, with the CI workflow and the pre-commit hook pinned to the same version.
+`voxium generate --cli-package voxium@0.4.0` writes it for you, with the CI workflow and the pre-commit hook pinned to the same version.
 
 The tools: `get_architecture`, `get_rules_for_path`, `check_import`, `check_change`, `get_system_context`, `check_service_call` and `propose_architecture_change`.
 
