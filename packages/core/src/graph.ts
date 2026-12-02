@@ -2,6 +2,7 @@ import { expandImports, newBudget } from "./expand.js";
 import { MAX_OPAQUE, scanFile, type ImportScan, type ManyImports } from "./imports.js";
 import { pythonLinkText, resolvePython } from "./python.js";
 import { goContext, goContextWith, goModuleOf, isGoModPath, resolveGo, type GoContext } from "./go.js";
+import { isJvmPath, jvmIndex, resolveJvmImport, resolveJvmRef, type JvmIndex, type JvmResolved } from "./jvm.js";
 import { compileGlobs } from "./glob.js";
 import { tableWritesOf } from "./data.js";
 import { serviceRefsOf } from "./calls.js";
@@ -11,7 +12,7 @@ import type { ImportEdge, OpaqueUse, ProjectGraph, UnparsedFile } from "./types.
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go", ".java", ".kt", ".kts"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -50,11 +51,11 @@ export function isSourcePath(p: string): boolean {
   return dot !== -1 && SOURCE_EXT.includes(name.slice(dot));
 }
 
-/** Go and Python compile a file that is a symlink as what it leads to, whatever that is named. */
-export const compiledAsLinked = (p: string) => isSourcePath(p) && (p.endsWith(".go") || p.endsWith(".py"));
+/** Go, Python, Java and Kotlin compile a file that is a symlink as what it leads to, whatever that is named. */
+export const compiledAsLinked = (p: string) => isSourcePath(p) && (p.endsWith(".go") || p.endsWith(".py") || isJvmPath(p));
 
 /** What a Go or Python file holds that leads to contents that are not known: code that cannot be read, never a pass. */
-const unknownCode = (p: string) => (p.endsWith(".go") ? "/*" : "(\n");
+const unknownCode = (p: string) => (p.endsWith(".go") || isJvmPath(p) ? "/*" : "(\n");
 
 /**
  * Make symlinks visible to the import graph. A link to a source file becomes a file that re-exports it, and a
@@ -72,6 +73,11 @@ export function expandSymlinks(files: FileMap, links: Record<string, string>, ta
       return;
     }
     if (!isSourcePath(from) || !isSourcePath(to)) return;
+    if (isJvmPath(from) || isJvmPath(to)) {
+      // Java and Kotlin compile a linked file as a file of the tree with what it leads to; a link between them and other code cannot be read.
+      out[from] = isJvmPath(from) && isJvmPath(to) && Object.hasOwn(files, to) ? files[to] : isJvmPath(from) ? "/*" : "throw (\n";
+      return;
+    }
     if (from.endsWith(".go") || to.endsWith(".go")) {
       // Go compiles a linked file as a file of the folder the link is in, so it holds what it leads to. A link between Go
       // and other code cannot be read.
@@ -289,15 +295,61 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   /** Go files with no go.mod above them that no module covers. */
   const strays: string[] = [];
   let covered: ((file: string) => boolean) | undefined;
-  for (const file of files) {
+  /** Each file read once, even when the Java and Kotlin index reads them before their turn. */
+  const scanned = new Map<string, ImportScan>();
+  const scanOf = (file: string): ImportScan => {
+    const done = scanned.get(file);
+    if (done) return done;
     const raw = input[file];
-    lines[file] = raw.split("\n").length;
     const kept = opts.scans?.get(file);
     const scan = kept && kept.raw === raw ? kept.scan : scanFile(file, raw);
     if (opts.scans && kept?.scan !== scan) opts.scans.set(file, { raw, scan });
+    scanned.set(file, scan);
+    return scan;
+  };
+  /** What each Java and Kotlin file of the tree declares, worked out once, when the first one is read. */
+  let jvm: JvmIndex | undefined;
+  for (const file of files) {
+    const raw = input[file];
+    lines[file] = raw.split("\n").length;
+    const scan = scanOf(file);
     if (scan.unparsed !== undefined) {
       // What was found up to there may not be what the code says, so it counts for nothing, like a file that is missing.
       unparsed.push({ file, reason: scan.unparsed });
+      continue;
+    }
+    if (scan.jvm) {
+      // Java and Kotlin: an import names a package and a type, found through what the tree's files declare.
+      jvm ??= jvmIndex(
+        files
+          .filter(isJvmPath)
+          .map((f) => ({ file: f, scan: scanOf(f) }))
+          .filter((x) => x.scan.jvm && x.scan.unparsed === undefined)
+          .map((x) => ({ file: x.file, scan: x.scan.jvm! })),
+      );
+      const seen = new Set<string>();
+      const add = (r: JvmResolved, spec: string, line: number) => {
+        for (const to of r.files) {
+          if (to === file || seen.has(to)) continue;
+          seen.add(to);
+          edges.push({ from: file, to, specifier: spec, line });
+        }
+        if (r.pkg && !seen.has(`\0${r.pkg}`)) {
+          seen.add(`\0${r.pkg}`);
+          edges.push({ from: file, pkg: r.pkg, specifier: spec, line });
+        }
+      };
+      for (const imp of scan.jvm.imports) {
+        const r = resolveJvmImport(jvm, imp);
+        add(r, imp.wildcard ? `${imp.name}.*` : imp.name, imp.line);
+        if (r.unresolved) unresolved++;
+      }
+      // A name written out in full is an import too, or the rules could be got around by not importing.
+      for (const ref of scan.jvm.refs) {
+        const r = resolveJvmRef(jvm, ref.name);
+        if (r && (r.files.length || r.pkg)) add(r, ref.name, ref.line);
+      }
+      opaque.push(...scan.opaque.slice(0, MAX_OPAQUE).map((o) => ({ file, ...o })));
       continue;
     }
     if (scan.go) {

@@ -18,7 +18,35 @@ export function sanitize(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "module";
 }
 
+/**
+ * The folder whose sub folders are the modules of a Java or Kotlin project with one main source set, such as
+ * src/main/java/com/acme/shop for com.acme.shop.web and com.acme.shop.billing. Empty when there is none, or several
+ * source sets (a multi-module build, whose top folders are then the modules).
+ */
+function javaSourceRoot(files: string[]): string {
+  const main = files.filter((f) => /\.(java|kt)$/.test(f) && /(^|\/)src\/main\/(java|kotlin)\//.test(f));
+  if (main.length < 2) return "";
+  const bases = new Set(main.map((f) => f.slice(0, f.search(/src\/main\/(java|kotlin)\//)) + f.match(/src\/main\/(java|kotlin)\//)![0]));
+  if (bases.size !== 1) return "";
+  const base = [...bases][0];
+  const dirs = main.map((f) => f.slice(base.length).split("/").slice(0, -1));
+  // The folders every file is under.
+  let common = dirs[0];
+  for (const d of dirs) {
+    let n = 0;
+    while (n < common.length && n < d.length && common[n] === d[n]) n++;
+    common = common.slice(0, n);
+  }
+  const kids = new Set(dirs.filter((d) => d.length > common.length).map((d) => d[common.length]));
+  return kids.size >= 2 ? `${base}${common.join("/")}`.replace(/\/$/, "") : "";
+}
+
 function pickSourceRoot(files: string[]): string {
+  // First, since its src/ holds main/ and test/: a Java or Kotlin project keeps its code
+  // under src/main/java (or kotlin), then its package folders: with one such
+  // source set, the folders under the packages all files share are the modules.
+  const jvmRoot = javaSourceRoot(files);
+  if (jvmRoot) return jvmRoot;
   // Prefer src/ whenever it holds at least two sub folders of code, even if tests or
   // scripts elsewhere outnumber it. Those other folders are intentionally not modules.
   const subs = new Set<string>();

@@ -34,7 +34,7 @@ const COMPARE: Array<{ row: string; linter: [Mark, string]; reviewer: [Mark, str
     row: "Languages",
     linter: ["part", "Usually one ecosystem"],
     reviewer: ["yes", "Many"],
-    voxium: "TypeScript, JavaScript, Vue, Python and Go",
+    voxium: "TypeScript, JavaScript, Vue, Python, Go, Java and Kotlin",
   },
   {
     row: "Keeps working without the service",

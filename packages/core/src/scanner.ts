@@ -9,7 +9,7 @@ import {
 
 export { WILD } from "./scope.js";
 
-export type OpaqueKind = "import" | "require" | "require_value" | "glob" | "url";
+export type OpaqueKind = "import" | "require" | "require_value" | "glob" | "url" | "reflect";
 
 export type Found =
   | { type: "import"; pos: number; specifier: string }

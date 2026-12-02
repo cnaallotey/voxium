@@ -114,7 +114,7 @@ const EXAMPLES = [
 const FAQS: Record<string, Array<[string, string]>> = {
   General: [
     ["What is Voxium?", "A platform where a team defines its architecture once, gives it to every developer and coding agent, checks every pull request against it, and changes it only through an approved proposal."],
-    ["Which languages?", "TypeScript, JavaScript, Vue single file components, Python and Go. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
+    ["Which languages?", "TypeScript, JavaScript, Vue single file components, Python, Go, Java and Kotlin. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
     ["Do I have to write the rules?", "No. Voxium reads your import graph and proposes modules, a layer order and rules, each with how sure it is. You review the draft before anything is written."],
     ["Can it protect our APIs?", "Yes. List your OpenAPI, protobuf or JSON Schema files as contracts. A pull request that adds to one passes; one that removes an endpoint, renames a field or changes a type needs an Owner or Team Leader to approve that exact commit, and the approver sees what breaks and who uses it."],
     ["We have many repositories. Does that work?", "Yes. Describe your services once on the System page: which repository each lives in, the APIs it offers and who uses them. Each repository takes its part through a pull request, and a breaking change then names the services in other repositories it would break."],

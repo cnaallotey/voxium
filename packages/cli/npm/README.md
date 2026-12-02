@@ -4,7 +4,7 @@ Keep developers and coding agents inside your architecture.
 
 Voxium writes your architecture to `voxium/architecture.json`, gives it to coding agents in `CLAUDE.md`, `AGENTS.md` and the Cursor rules, answers them through an MCP server while they work, and checks every change against it in CI and before a commit. Everything runs from your repository, offline.
 
-Works on TypeScript, JavaScript, Vue, Python and Go.
+Works on TypeScript, JavaScript, Vue, Python, Go, Java and Kotlin.
 
 ## Start
 

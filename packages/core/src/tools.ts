@@ -13,6 +13,7 @@ import { EVERY_MODULE, exceptionErrors, validateArchitecture } from "./schema.js
 import { sameTable } from "./data.js";
 import { refNames, serviceKey } from "./calls.js";
 import type { Architecture, Exception, Rule, SystemData, Violation } from "./types.js";
+import { isJvmPath, jvmIndex, resolveJvmImport, scanJvm, type JvmIndex } from "./jvm.js";
 
 export interface ToolContext {
   arch: Architecture;
@@ -305,9 +306,31 @@ function goTarget(ctx: ToolContext, fromPath: string, target: string): GoTarget 
   return { files: r.files.filter((f) => f !== fromPath), ...(r.dir !== undefined ? { dir: r.dir } : {}), pkgs: [r.pkg, r.also].filter((p): p is string => !!p) };
 }
 
+const jvmIndexes = new WeakMap<FileMap, { key: string; index: JvmIndex }>();
+
+/**
+ * For a Java or Kotlin file, a dotted name (com.acme.data.Orders, or com.acme.data.* for a package) as the files of the
+ * tree that declare it and the package outside it names, as the check resolves it. Null for other files and for paths.
+ */
+function jvmTarget(ctx: ToolContext, fromPath: string, target: string): { files: string[]; pkgs: string[] } | null {
+  if (!isJvmPath(fromPath) || target.includes("/")) return null;
+  const jvmFiles = Object.keys(ctx.files).filter(isJvmPath).sort();
+  // The map may have been changed in place since: the same files with the same lengths, or work it out again.
+  const key = jvmFiles.map((f) => `${f}:${ctx.files[f].length}`).join("\n");
+  let kept = jvmIndexes.get(ctx.files);
+  if (!kept || kept.key !== key) {
+    const scans = jvmFiles.map((file) => ({ file, scan: scanJvm(ctx.files[file], !file.endsWith(".java")) })).filter((x) => x.scan.unparsed === undefined);
+    kept = { key, index: jvmIndex(scans) };
+    jvmIndexes.set(ctx.files, kept);
+  }
+  const wildcard = target.endsWith(".*");
+  const r = resolveJvmImport(kept.index, { name: wildcard ? target.slice(0, -2) : target, wildcard, static: false });
+  return { files: r.files.filter((f) => f !== fromPath), pkgs: r.pkg ? [r.pkg] : [] };
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
 export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
-  const go = goTarget(ctx, fromPath, asked);
+  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked);
   if (go && "problem" in go) {
     // As in the check: what the file imports is not known, so the answer is no, with the reason.
     return { allowed: false, fromModule: assignModules(ctx.arch, [fromPath]).get(fromPath) ?? null, toModule: null, problems: [], unparsed: [{ file: fromPath, reason: go.problem }] };
@@ -319,7 +342,11 @@ export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
   const files = [fromPath, ...targets];
   type Planned = { from: string; to?: string; pkg?: string; specifier: string; goPackage?: string };
   const planned: Planned[] = go
-    ? [...go.files.map((to) => ({ from: fromPath, to, specifier: asked, goPackage: go.dir ?? "" })), ...go.pkgs.map((pkg) => ({ from: fromPath, pkg, specifier: asked }))]
+    ? [
+        // Only a Go import is judged once for its whole package folder; a Java or Kotlin one is an import of a file.
+        ...go.files.map((to) => ({ from: fromPath, to, specifier: asked, ...(fromPath.endsWith(".go") ? { goPackage: (go as { dir?: string }).dir ?? "" } : {}) })),
+        ...go.pkgs.map((pkg) => ({ from: fromPath, pkg, specifier: asked })),
+      ]
     : [isPackage ? { from: fromPath, pkg: target, specifier: target } : { from: fromPath, to: toPath, specifier: target }];
   // A target outside every module stands for whatever it leads to, so include the existing code around it. So does a
   // target in no service of a service_dependency rule: a shared file can lead into another service's code.

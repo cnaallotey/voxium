@@ -611,7 +611,7 @@ const pullRequests: Guide = {
       <p>
         On the drift page, <strong>Open the fix pull request</strong> points every import that skips a module's entry at the entry its{" "}
         <code>public_api</code> rule names, new violations and accepted debt alike, in one pull request on <code>voxium/fix-imports</code>. Only the
-        quoted name changes; imports covered by an exception, Python and Go are left alone. Your tests decide whether each entry exports what is used.
+        quoted name changes; imports covered by an exception, Python, Go, Java and Kotlin are left alone. Your tests decide whether each entry exports what is used.
       </p>
     </>
   ),
@@ -1213,7 +1213,90 @@ const gitlab: Guide = {
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, cli, ci];
+const jvm: Guide = {
+  slug: "java-kotlin",
+  group: "Reference",
+  icon: "terminal",
+  title: "Java and Kotlin",
+  summary: "How Voxium reads Java and Kotlin imports and resolves them through the packages your files declare, and what it cannot see.",
+  sections: [
+    ["reading", "How imports are read"],
+    ["resolving", "How names resolve"],
+    ["modules", "Modules"],
+    ["opaque", "Reflection"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <p className="lead">
+        Java (<code>.java</code>) and Kotlin (<code>.kt</code>, <code>.kts</code>) files are checked by the same rules as the rest of your code, with
+        Maven, Gradle or no build at all.
+      </p>
+
+      <h2 id="reading">How imports are read</h2>
+      <p>
+        Voxium reads them with a tokenizer that knows their comments (nested in Kotlin), strings, Java text blocks, Kotlin raw strings and the code in{" "}
+        <code>{"${…}"}</code> templates, char literals and backtick names, so text in a string or a comment is never taken for an import. The{" "}
+        <code>package</code> line and the imports count, in every form:
+      </p>
+      <Code>{`import com.acme.shop.data.Orders;
+import static com.acme.shop.billing.Prices.format;
+import com.acme.shop.data.*;
+import com.acme.shop.data.Orders as Repo   // Kotlin`}</Code>
+      <p>
+        A name written out in full in the code, such as <code>new com.acme.ui.Button()</code>, counts as an import of what it names, so leaving out
+        the import does not get around a rule. A file it cannot read to its end makes the check an error, never a pass.
+      </p>
+
+      <h2 id="resolving">How names resolve</h2>
+      <ul>
+        <li>
+          An import names a package and a type, not a file, so it resolves through what each file declares: its <code>package</code> and its top level
+          types, and in Kotlin its top level functions and properties too. Where the files are does not matter.
+        </li>
+        <li>
+          <code>com.acme.data.Orders.Status</code> and <code>import static com.acme.data.Orders.find</code> lead to the file that declares{" "}
+          <code>Orders</code>; <code>com.acme.data.*</code> to every file of the package.
+        </li>
+        <li>
+          A name in none of your packages is a package from outside, by the parts before its first capitalised one, and a{" "}
+          <code>deny_external</code> rule covers the packages under the one it names: <code>org.springframework.jdbc</code> covers{" "}
+          <code>org.springframework.jdbc.core</code>.
+        </li>
+        <li>A name in one of your packages that no file declares, as generated code would be, is counted as unresolved.</li>
+      </ul>
+
+      <h2 id="modules">Modules</h2>
+      <p>
+        At setup, a project with one <code>src/main/java</code> (or <code>kotlin</code>) source set gets the folders under the packages all its files
+        share as modules. A multi-module build gets its top folders.
+      </p>
+      <Code>{`{ "modules": {
+    "web":     { "paths": ["src/main/java/com/acme/shop/web/**"] },
+    "billing": { "paths": ["src/main/java/com/acme/shop/billing/**"] },
+    "data":    { "paths": ["src/main/java/com/acme/shop/data/**"] } },
+  "layers": ["web", "billing", "data"] }`}</Code>
+      <p>
+        <code>check_import</code> takes dotted names for Java and Kotlin files, such as <code>com.acme.shop.data.Orders</code>.
+      </p>
+
+      <h2 id="opaque">Reflection</h2>
+      <p>
+        <code>Class.forName</code> and <code>loadClass</code> with a literal name import that class. With any other argument they load a class by a
+        name worked out when the code runs, so they are opaque imports, reported by <code>no_opaque_imports</code>.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>A type of the same package used without an import is not seen. It is in the same folder, so almost always the same module.</li>
+        <li>Generated sources that are not committed, and what annotation processors add, are not read.</li>
+        <li>Reflection through anything other than <code>Class.forName</code> and <code>loadClass</code>, and dependency injection by name, are not seen.</li>
+      </ul>
+    </>
+  ),
+};
+
+export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, cli, ci];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);
