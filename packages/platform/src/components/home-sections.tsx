@@ -348,3 +348,21 @@ export function GetStarted({ n, signedIn }: { n: string; signedIn: boolean }) {
     </section>
   );
 }
+
+/** The explainer film: what Voxium is and does in under 30 seconds, narrated. It plays only when asked, with its sound. */
+export function Explainer() {
+  return (
+    <figure className="mk-film" data-reveal>
+      <video
+        controls
+        preload="none"
+        playsInline
+        poster="/video/voxium-explainer.jpg"
+        aria-label="Voxium in under 30 seconds: an agent checks the rules before it writes, each pull request is checked on the line that broke a rule, and services keep to the system map."
+      >
+        <source src="/video/voxium-explainer.mp4" type="video/mp4" />
+      </video>
+      <figcaption className="mk-note">Voxium in under 30 seconds · with sound</figcaption>
+    </figure>
+  );
+}

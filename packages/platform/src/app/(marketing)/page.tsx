@@ -6,7 +6,7 @@ import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/componen
 import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
 import { LogoStrip } from "@/components/logo-strip";
 import { ShaderCanvas } from "@/components/shader-canvas";
-import { Compare, GetStarted, Services, Trust } from "@/components/home-sections";
+import { Compare, Explainer, GetStarted, Services, Trust } from "@/components/home-sections";
 import "./home.css";
 
 export const dynamic = "force-dynamic";
@@ -209,6 +209,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
             Good architecture feels invisible. Voxium keeps the design your team agreed on in front of every agent, on every pull request.{" "}
             <span>Fewer upward imports. No quiet rule changes. One source of truth that lives in your repository, with your team in control.</span>
           </p>
+          <Explainer />
           <div className="mk-stats" data-reveal>
             <div>
               <p>Architecture file, in your repo</p>
