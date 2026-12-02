@@ -32,6 +32,8 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: [{ url: "/apple-icon.png", sizes: "180x180" }],
     },
     manifest: "/manifest.webmanifest",
+    // Proves to Google that the owner of the Google Cloud project behind "Sign in with Google" owns this site.
+    verification: { google: "rEt7rTy_VZkMOE79FJGp07ykyXYvQuhvlcccr7L4FFk" },
   };
 }
 
