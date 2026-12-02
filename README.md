@@ -65,9 +65,9 @@ Repository settings that this depends on: require the `voxium/rules` status **wi
 
 ## Running the CLI from npm
 
-The CLI is published on npm as `voxium`, with `@voxium/core` bundled into it; the current release is `voxium@0.2.0`, under a proprietary license (`packages/cli/npm/LICENSE`). To release a new version:
+The CLI is published on npm as `voxium`, with `@voxium/core` bundled into it; the current release is `voxium@0.3.0`, under a proprietary license (`packages/cli/npm/LICENSE`). To release a new version:
 
-    npm run package:cli -- 0.2.1        # bundles it into packages/cli/.publish
+    npm run package:cli -- 0.3.1        # bundles it into packages/cli/.publish
     npm publish packages/cli/.publish   # from an npm account that owns "voxium"
 
 Then set the same version in `VOXIUM_CLI_PACKAGE` (`packages/platform/wrangler.jsonc`), which setup pull requests pin, and in `CLI_RELEASE` (`packages/platform/src/lib/cli-release.ts`), which the site's examples name, and deploy.
