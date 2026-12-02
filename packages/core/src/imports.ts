@@ -8,6 +8,8 @@ import { scanPython, type PyImport } from "./python.js";
 import { scanGo, type GoImport } from "./go.js";
 import { isJvmPath, scanJvm, type JvmScan } from "./jvm.js";
 import { isCsPath, scanCs, type CsScan } from "./csharp.js";
+import { isPhpPath, scanPhp, type PhpScan } from "./php.js";
+import { isRustPath, scanRust, type RustScan } from "./rust.js";
 import { Scope, walk } from "./scope.js";
 import { blankExcept, styleExpressions, templateExpressions, vueScripts, type TemplateExpression, type VueStyle, type VueTemplate } from "./vue.js";
 
@@ -42,6 +44,10 @@ export interface ImportScan {
   jvm?: Omit<JvmScan, "opaque" | "unparsed">;
   /** What a C# file declares and uses, which resolves through the namespaces and types the tree's files declare. */
   cs?: Omit<CsScan, "opaque" | "unparsed">;
+  /** What a PHP file declares, uses, names and includes, which resolves through what the tree's files declare. */
+  php?: Omit<PhpScan, "opaque" | "unparsed">;
+  /** What a Rust file uses and declares, which resolves through its crate's module tree. */
+  rust?: Omit<RustScan, "opaque" | "unparsed">;
   /** Why the file could not be read to its end. What it imports is not known then. */
   unparsed?: string;
 }
@@ -264,6 +270,14 @@ function readableOf(candidates: TemplateExpression[], at: number | undefined, gr
 
 /** The same for a file, by the kind of file it is. */
 export function scanFile(path: string, content: string): ImportScan {
+  if (isPhpPath(path)) {
+    const { opaque, unparsed, ...php } = scanPhp(content, path);
+    return { imports: [], many: [], opaque, php, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
+  if (isRustPath(path)) {
+    const { opaque, unparsed, ...rust } = scanRust(content);
+    return { imports: [], many: [], opaque, rust, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
   if (isCsPath(path)) {
     const { opaque, unparsed, ...cs } = scanCs(content);
     return { imports: [], many: [], opaque, cs, ...(unparsed !== undefined ? { unparsed } : {}) };

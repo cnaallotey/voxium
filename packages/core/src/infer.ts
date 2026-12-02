@@ -47,6 +47,12 @@ function pickSourceRoot(files: string[]): string {
   // source set, the folders under the packages all files share are the modules.
   const jvmRoot = javaSourceRoot(files);
   if (jvmRoot) return jvmRoot;
+  // A Laravel project keeps its code under app/ (Http, Models, Services), and a Rust workspace its crates under crates/:
+  // their sub folders are the modules.
+  for (const [base, ext] of [["app", ".php"], ["crates", ".rs"]]) {
+    const kids = new Set(files.filter((f) => f.endsWith(ext) && f.startsWith(`${base}/`) && f.split("/").length >= 3).map((f) => f.split("/")[1]));
+    if (kids.size >= 2) return base;
+  }
   // Prefer src/ whenever it holds at least two sub folders of code, even if tests or
   // scripts elsewhere outnumber it. Those other folders are intentionally not modules.
   const subs = new Set<string>();
@@ -190,9 +196,10 @@ const FRAMEWORKS: Array<[string, string[]]> = [
   ["express", ["express"]],
   ["nest", ["@nestjs/core"]],
   ["vite", ["vite"]],
+  ["react", ["react", "react-native", "expo"]],
 ];
 /** Frameworks that have a template of their own. */
-const FRAMEWORK_TEMPLATES = new Set(["next", "nuxt"]);
+const FRAMEWORK_TEMPLATES = new Set(["next", "nuxt", "react"]);
 
 const round = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 100) / 100;
 /** A module with this many files or more is as certain as a module can be. */
@@ -280,7 +287,8 @@ export function inferArchitecture(graph: ProjectGraph, opts: { unread?: string[]
   const frameworks = typeof opts.packageJson === "string" ? detectFrameworks(opts.packageJson) : [];
   if (frameworks === null) notes.push("The root package.json could not be read, so no framework was detected.");
   else if (frameworks.length) {
-    const templates = frameworks.filter((f) => FRAMEWORK_TEMPLATES.has(f));
+    // A Next.js app uses React too: its own template fits it better.
+    const templates = frameworks.filter((f) => FRAMEWORK_TEMPLATES.has(f) && !(f === "react" && frameworks.includes("next")));
     const offer = templates.length ? ` A template fits it: ${templates.join(", ")}.` : "";
     notes.push(`package.json uses ${frameworks.join(", ")}.${offer}`);
   }

@@ -4,6 +4,8 @@ import { pythonLinkText, resolvePython } from "./python.js";
 import { goContext, goContextWith, goModuleOf, isGoModPath, resolveGo, type GoContext } from "./go.js";
 import { isJvmPath, jvmIndex, resolveJvmImport, resolveJvmRef, type JvmIndex, type JvmResolved } from "./jvm.js";
 import { csIndex, isCsPath, resolveCsRef, resolveCsUsing, type CsIndex } from "./csharp.js";
+import { isPhpPath, phpIndex, resolvePhpName, type PhpIndex } from "./php.js";
+import { isCargoPath, isRustPath, resolveRustPath, rustIndex, type RustIndex } from "./rust.js";
 import { compileGlobs } from "./glob.js";
 import { tableWritesOf } from "./data.js";
 import { serviceRefsOf } from "./calls.js";
@@ -13,7 +15,7 @@ import type { ImportEdge, OpaqueUse, ProjectGraph, UnparsedFile } from "./types.
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go", ".java", ".kt", ".kts", ".cs"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go", ".java", ".kt", ".kts", ".cs", ".php", ".rs"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -53,7 +55,7 @@ export function isSourcePath(p: string): boolean {
 }
 
 /** Go, Python, Java, Kotlin and C# compile a file that is a symlink as what it leads to, whatever that is named. */
-const compiledLikeJvm = (p: string) => isJvmPath(p) || isCsPath(p);
+const compiledLikeJvm = (p: string) => isJvmPath(p) || isCsPath(p) || isPhpPath(p) || isRustPath(p);
 export const compiledAsLinked = (p: string) => isSourcePath(p) && (p.endsWith(".go") || p.endsWith(".py") || compiledLikeJvm(p));
 
 /** What a Go or Python file holds that leads to contents that are not known: code that cannot be read, never a pass. */
@@ -77,7 +79,7 @@ export function expandSymlinks(files: FileMap, links: Record<string, string>, ta
     if (!isSourcePath(from) || !isSourcePath(to)) return;
     if (compiledLikeJvm(from) || compiledLikeJvm(to)) {
       // Java, Kotlin and C# compile a linked file as a file of the tree with what it leads to; a link between them and other code cannot be read.
-      const same = (isJvmPath(from) && isJvmPath(to)) || (isCsPath(from) && isCsPath(to));
+      const same = (isJvmPath(from) && isJvmPath(to)) || (isCsPath(from) && isCsPath(to)) || (isPhpPath(from) && isPhpPath(to)) || (isRustPath(from) && isRustPath(to));
       out[from] = same && Object.hasOwn(files, to) ? files[to] : compiledLikeJvm(from) ? "/*" : "throw (\n";
       return;
     }
@@ -314,6 +316,9 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   let jvm: JvmIndex | undefined;
   /** What each C# file declares, worked out once, when the first one is read. */
   let cs: CsIndex | undefined;
+  /** What each PHP file declares, and each Rust file's place in its crate, worked out once. */
+  let php: PhpIndex | undefined;
+  let rust: RustIndex | undefined;
   for (const file of files) {
     const raw = input[file];
     lines[file] = raw.split("\n").length;
@@ -321,6 +326,60 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     if (scan.unparsed !== undefined) {
       // What was found up to there may not be what the code says, so it counts for nothing, like a file that is missing.
       unparsed.push({ file, reason: scan.unparsed });
+      continue;
+    }
+    if (scan.php || scan.rust) {
+      const seen = new Set<string>();
+      const add = (r: { files: string[]; pkg?: string }, spec: string, line: number) => {
+        for (const to of r.files) {
+          if (to === file || seen.has(to)) continue;
+          seen.add(to);
+          edges.push({ from: file, to, specifier: spec, line });
+        }
+        if (r.pkg && !seen.has(`\0${r.pkg}`)) {
+          seen.add(`\0${r.pkg}`);
+          edges.push({ from: file, pkg: r.pkg, specifier: spec, line });
+        }
+      };
+      const ready = (f: string) => scanOf(f).unparsed === undefined;
+      if (scan.php) {
+        // PHP: a use names a class, function or constant, found through what the tree's files declare.
+        php ??= phpIndex(files.filter((f) => isPhpPath(f) && ready(f)).map((f) => ({ file: f, scan: scanOf(f).php! })));
+        for (const u of scan.php.uses) {
+          const r = resolvePhpName(php, u.name, true);
+          if (r) add(r, u.name, u.line);
+          if (r?.unresolved) unresolved++;
+        }
+        for (const ref of scan.php.refs) {
+          const r = resolvePhpName(php, ref.name, false);
+          if (r && (r.files.length || r.pkg)) add(r, ref.name, ref.line);
+        }
+        for (const inc of scan.php.includes) {
+          if (fileSet.has(inc.path)) add({ files: [inc.path] }, inc.path, inc.line);
+          else if (isSourcePath(inc.path) && exists(inc.path)) opaque.push({ file, line: inc.line, kind: "require" });
+        }
+      } else if (scan.rust) {
+        // Rust: a path resolves through the crate's module tree; a crate of the tree by its Cargo.toml name.
+        rust ??= rustIndex(
+          Object.keys(input).filter(isCargoPath).map((p) => ({ path: p, text: input[p] })),
+          files.filter((f) => isRustPath(f) && ready(f)).map((f) => ({ file: f, scan: scanOf(f).rust! })),
+        );
+        for (const u of scan.rust.uses) {
+          const r = resolveRustPath(rust, file, u.path, true);
+          if (r) add(r, u.path.join("::"), u.line);
+          if (r?.unresolved) unresolved++;
+        }
+        for (const ref of scan.rust.refs) {
+          const r = resolveRustPath(rust, file, ref.path, false);
+          if (r && (r.files.length || r.pkg)) add(r, ref.path.join("::"), ref.line);
+        }
+        const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+        for (const inc of scan.rust.includes) {
+          const target = [dir, inc.path].filter(Boolean).join("/").split("/").reduce<string[]>((a, s) => (s === ".." ? a.slice(0, -1) : s === "." ? a : [...a, s]), []).join("/");
+          if (fileSet.has(target)) add({ files: [target] }, inc.path, inc.line);
+        }
+      }
+      opaque.push(...scan.opaque.slice(0, MAX_OPAQUE).map((o) => ({ file, ...o })));
       continue;
     }
     if (scan.cs) {

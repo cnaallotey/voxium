@@ -611,7 +611,7 @@ const pullRequests: Guide = {
       <p>
         On the drift page, <strong>Open the fix pull request</strong> points every import that skips a module's entry at the entry its{" "}
         <code>public_api</code> rule names, new violations and accepted debt alike, in one pull request on <code>voxium/fix-imports</code>. Only the
-        quoted name changes; imports covered by an exception, Python, Go, Java, Kotlin and C# are left alone. Your tests decide whether each entry exports what is used.
+        quoted name changes; imports covered by an exception, and code other than TypeScript, JavaScript and Vue, are left alone. Your tests decide whether each entry exports what is used.
       </p>
     </>
   ),
@@ -889,7 +889,7 @@ voxium check --update-baseline       # accept today's violations as debt`}</Code
       <ul>
         <li>
           <code>--template &lt;name&gt;</code> starts from a template: <code>layered</code>, <code>hexagonal</code>, <code>feature_sliced</code>,{" "}
-          <code>modular_monolith</code>, <code>next</code> or <code>nuxt</code>.
+          <code>modular_monolith</code>, <code>next</code>, <code>nuxt</code> or <code>react</code> (Vite, Create React App and React Native: app, pages, features, components, hooks, services and a lib kept free of React).
         </li>
         <li>
           <code>--cli-package {CLI_RELEASE}</code> also writes the CI workflow, a GitLab job, a pre-commit hook and <code>.mcp.json</code>, running that
@@ -1372,7 +1372,136 @@ using Repo = Acme.Shop.Data.OrderRepository;`}</Code>
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, cli, ci];
+const php: Guide = {
+  slug: "php",
+  group: "Reference",
+  icon: "terminal",
+  title: "PHP",
+  summary: "How Voxium reads PHP uses and resolves them through the classes your files declare, with Laravel, Symfony or any Composer layout.",
+  sections: [
+    ["reading", "How uses are read"],
+    ["resolving", "How names resolve"],
+    ["modules", "Modules"],
+    ["opaque", "Dynamic code"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <p className="lead">PHP files (<code>.php</code>) are checked by the same rules as the rest of your code.</p>
+
+      <h2 id="reading">How uses are read</h2>
+      <p>
+        Voxium reads PHP with a tokenizer that knows its open and close tags, comments, strings with their interpolation, heredocs and nowdocs, so text in
+        a string, a comment or the HTML around the code is never taken for a use. Every form counts:
+      </p>
+      <Code>{`use App\\Models\\User;
+use App\\Services\\{Billing, Mail as Mailer, function send_receipt};
+class OrderController { use HasFactory; }
+$order = new \\App\\Models\\Order();`}</Code>
+      <p>A file it cannot read to its end makes the check an error, never a pass.</p>
+
+      <h2 id="resolving">How names resolve</h2>
+      <ul>
+        <li>
+          A use names a class, function or constant, so it leads to the file that declares it, found by the namespace and declarations of every file,
+          without case. Composer&apos;s PSR-4 layout needs nothing read.
+        </li>
+        <li>A qualified name in the code, such as <code>Models\Refund::class</code>, resolves through the file&apos;s aliases and namespace.</li>
+        <li>
+          A name found nowhere in the tree is a package by its namespace, and a <code>deny_external</code> rule covers the namespaces under the one it
+          names: <code>Illuminate\Database</code> covers <code>Illuminate\Database\Eloquent</code>.
+        </li>
+        <li><code>require</code> and <code>include</code> of a literal path, or of <code>__DIR__ . &apos;…&apos;</code>, import that file.</li>
+      </ul>
+
+      <h2 id="modules">Modules</h2>
+      <p>
+        At setup, a Laravel project gets the folders under <code>app/</code> as modules (<code>Http</code>, <code>Services</code>, <code>Models</code>),
+        and a Symfony project those under <code>src/</code>. <code>check_import</code> takes full names such as <code>App\Models\User</code>.
+      </p>
+
+      <h2 id="opaque">Dynamic code</h2>
+      <p>
+        <code>new $class</code>, and <code>require</code> or <code>include</code> of a computed path, load code by a name worked out when it runs, so
+        they are opaque imports, reported by <code>no_opaque_imports</code>.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>Classes named in strings, as container bindings and some routes are, are not seen.</li>
+        <li>A facade is an import of the facade, not of the class behind it.</li>
+      </ul>
+    </>
+  ),
+};
+
+const rust: Guide = {
+  slug: "rust",
+  group: "Reference",
+  icon: "terminal",
+  title: "Rust",
+  summary: "How Voxium reads Rust uses and resolves them through your crates' module trees and workspaces.",
+  sections: [
+    ["reading", "How uses are read"],
+    ["resolving", "How paths resolve"],
+    ["modules", "Modules"],
+    ["opaque", "include!"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <p className="lead">Rust files (<code>.rs</code>) are checked by the same rules as the rest of your code, across the crates of a workspace.</p>
+
+      <h2 id="reading">How uses are read</h2>
+      <p>
+        Voxium reads Rust with a tokenizer that knows its nested comments, strings, raw strings, char literals and lifetimes, so text in a string or a
+        comment is never taken for a use. Use trees count in full, and so do paths written in the code:
+      </p>
+      <Code>{`use crate::db::{self, orders::Order, Pool as P};
+use super::*;
+let invoice = crate::billing::invoice::create();`}</Code>
+      <p>A file it cannot read to its end makes the check an error, never a pass.</p>
+
+      <h2 id="resolving">How paths resolve</h2>
+      <ul>
+        <li>
+          Through the module tree, as rustc builds it: each <code>Cargo.toml</code> is a crate, whose root is <code>src/lib.rs</code> or{" "}
+          <code>src/main.rs</code>; <code>db::orders</code> is <code>src/db/orders.rs</code> or <code>src/db/orders/mod.rs</code>.{" "}
+          <code>#[path]</code> attributes and inline modules count.
+        </li>
+        <li>
+          <code>crate::</code>, <code>self::</code>, <code>super::</code> and a module the current one declares lead into the crate; a workspace
+          member&apos;s name leads to that crate.
+        </li>
+        <li>
+          Anything else is a crate from outside, and a <code>deny_external</code> rule covers the paths under the one it names: <code>sqlx</code>{" "}
+          covers <code>sqlx::postgres</code>. A path in the code counts as a crate only when the <code>Cargo.toml</code> lists it, so{" "}
+          <code>Vec::new</code> is not one.
+        </li>
+      </ul>
+
+      <h2 id="modules">Modules</h2>
+      <p>
+        At setup, a workspace gets the crates under <code>crates/</code> as modules, and a single crate the folders under <code>src/</code>.{" "}
+        <code>check_import</code> takes paths such as <code>crate::db::orders</code>.
+      </p>
+
+      <h2 id="opaque">include!</h2>
+      <p>
+        <code>include!</code> of a literal path imports that file. Of anything else, such as <code>concat!(env!(&quot;OUT_DIR&quot;), …)</code>, it is
+        an opaque import, reported by <code>no_opaque_imports</code>.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>Paths that macros build, and code generated by build scripts, are not seen.</li>
+        <li><code>cfg</code> attributes are not applied: every file counts.</li>
+      </ul>
+    </>
+  ),
+};
+
+export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, php, rust, cli, ci];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);

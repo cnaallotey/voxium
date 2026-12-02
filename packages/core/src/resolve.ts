@@ -7,13 +7,14 @@ import { compileGlobs } from "./glob.js";
 import { aliasNameOk, aliasTargetOk, MAX_ALIAS_TARGETS, MAX_ALIASES } from "./schema.js";
 import type { UnparsedFile } from "./types.js";
 import { isGoModPath } from "./go.js";
+import { isCargoPath } from "./rust.js";
 
 /**
  * Files that say how module names resolve. They are read along with the code, but they are not code. go.mod and go.work
  * count, so the versions of the commit a change started from apply too (see BuildGraphOptions.configBefore).
  */
 export function isConfigPath(p: string): boolean {
-  if (isGoModPath(p)) return true;
+  if (isGoModPath(p) || isCargoPath(p)) return true;
   const parts = p.split("/");
   for (let i = 0; i < parts.length - 1; i++) if (parts[i] === "node_modules" || parts[i] === ".git") return false;
   const name = parts[parts.length - 1];

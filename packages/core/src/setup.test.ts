@@ -91,6 +91,7 @@ const FIXTURES: Record<TemplateName, string[]> = {
   modular_monolith: ["src/main.ts", "src/app/server.ts", "src/modules/billing/index.ts", "src/modules/billing/charge.ts", "src/modules/users/index.ts", "src/shared/log.ts"],
   next: ["app/page.tsx", "app/api/route.ts", "components/button.tsx", "hooks/use-user.ts", "lib/db.ts", "types/user.ts", "dist/app.js"],
   nuxt: ["pages/index.vue", "layouts/default.vue", "components/Card.vue", "composables/useUser.ts", "stores/user.ts", "server/api/user.ts", "utils/date.ts"],
+  react: ["src/app/App.tsx", "src/pages/Home.tsx", "src/features/cart/Cart.tsx", "src/components/Button.tsx", "src/hooks/useCart.ts", "src/services/api.ts", "src/lib/money.ts", "src/types/cart.ts"],
 };
 
 describe("templates", () => {

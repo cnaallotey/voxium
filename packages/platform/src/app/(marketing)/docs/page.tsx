@@ -6,7 +6,7 @@ import { Icon } from "@/components/marketing";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Docs", description: "Guides to setting up Voxium, writing architecture rules, API contracts, pull requests, coding agents and MCP, GitLab, Python, Go, Java and Kotlin, C#, the CLI and CI.", path: "/docs", image: "docs" });
+export const metadata = pageMeta({ title: "Docs", description: "Guides to setting up Voxium, writing architecture rules, API contracts, pull requests, coding agents and MCP, GitLab, Python, Go, Java and Kotlin, C#, PHP, Rust, the CLI and CI.", path: "/docs", image: "docs" });
 
 export default function Docs() {
   return (

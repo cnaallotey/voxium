@@ -76,7 +76,7 @@ const MORE: Array<[IconName, string, string]> = [
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
   ["branch", "GitLab merge requests", "Connect a project on GitLab.com or your own GitLab with an access token. Each merge request gets the voxium/rules status and a note."],
   ["chart", "A visual layer editor", "Drag layers into order, or move them from the keyboard, and see which modules sit where before anything is written."],
-  ["terminal", "Python, Go, Java, Kotlin and C# too", "Python packages, Go modules through go.mod and go.work, and Java, Kotlin and C# packages and namespaces wherever their files are, by the same rules as TypeScript, JavaScript and Vue."],
+  ["terminal", "Ten languages", "TypeScript, JavaScript and React, Vue, Python, Go, Java, Kotlin, C#, PHP and Rust, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
   ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
   ["cycle", "Fix and preview in bulk", "See what a proposed rule would fail before it is proposed, and point every import that skips a module's entry at it in one pull request."],
 ];

@@ -15,6 +15,8 @@ import { refNames, serviceKey } from "./calls.js";
 import type { Architecture, Exception, Rule, SystemData, Violation } from "./types.js";
 import { isJvmPath, jvmIndex, resolveJvmImport, scanJvm, type JvmIndex } from "./jvm.js";
 import { csIndex, isCsPath, resolveCsUsing, scanCs, type CsIndex } from "./csharp.js";
+import { isPhpPath, phpIndex, resolvePhpName, scanPhp, type PhpIndex } from "./php.js";
+import { isCargoPath, isRustPath, resolveRustPath, rustIndex, scanRust, type RustIndex } from "./rust.js";
 
 export interface ToolContext {
   arch: Architecture;
@@ -348,9 +350,50 @@ function csTarget(ctx: ToolContext, fromPath: string, target: string): { files: 
   return { files: r.files.filter((f) => f !== fromPath), pkgs: r.pkg ? [r.pkg] : [] };
 }
 
+const phpIndexes = new WeakMap<FileMap, { key: string; index: PhpIndex }>();
+const rustIndexes = new WeakMap<FileMap, { key: string; index: RustIndex }>();
+/** A key that changes when a file of the kind is added, removed or changed in length, so an index is worked out again. */
+const filesKey = (files: FileMap, keep: (p: string) => boolean) =>
+  Object.keys(files)
+    .filter(keep)
+    .sort()
+    .map((f) => `${f}:${files[f].length}`)
+    .join("\n");
+
+/** For a PHP file, a class, function or constant (App\Models\User) as the check resolves a use of it. */
+function phpTarget(ctx: ToolContext, fromPath: string, target: string): { files: string[]; pkgs: string[] } | null {
+  if (!isPhpPath(fromPath) || target.includes("/")) return null;
+  const key = filesKey(ctx.files, isPhpPath);
+  let kept = phpIndexes.get(ctx.files);
+  if (!kept || kept.key !== key) {
+    const scans = Object.keys(ctx.files).filter(isPhpPath).map((file) => ({ file, scan: scanPhp(ctx.files[file], file) })).filter((x) => x.scan.unparsed === undefined);
+    kept = { key, index: phpIndex(scans) };
+    phpIndexes.set(ctx.files, kept);
+  }
+  const r = resolvePhpName(kept.index, target.replace(/^\\/, ""), true);
+  return { files: (r?.files ?? []).filter((f) => f !== fromPath), pkgs: r?.pkg ? [r.pkg] : [] };
+}
+
+/** For a Rust file, a path (crate::db::orders, super::x, serde::Serialize) as the check resolves a use of it there. */
+function rustTarget(ctx: ToolContext, fromPath: string, target: string): { files: string[]; pkgs: string[] } | null {
+  if (!isRustPath(fromPath) || !target.includes("::")) return null;
+  const key = filesKey(ctx.files, (p) => isRustPath(p) || isCargoPath(p));
+  let kept = rustIndexes.get(ctx.files);
+  if (!kept || kept.key !== key) {
+    const rs = Object.keys(ctx.files).filter(isRustPath);
+    const scans = rs.map((file) => ({ file, scan: scanRust(ctx.files[file]) })).filter((x) => x.scan.unparsed === undefined);
+    // The file asked about takes its place in the tree even before it exists.
+    if (!rs.includes(fromPath)) scans.push({ file: fromPath, scan: scanRust("") });
+    kept = { key: `${key}\n${fromPath}`, index: rustIndex(Object.keys(ctx.files).filter(isCargoPath).map((p) => ({ path: p, text: ctx.files[p] })), scans) };
+    rustIndexes.set(ctx.files, kept);
+  }
+  const r = resolveRustPath(kept.index, fromPath, target.split("::"), true);
+  return { files: (r?.files ?? []).filter((f) => f !== fromPath), pkgs: r?.pkg ? [r.pkg] : [] };
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
 export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
-  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked) ?? csTarget(ctx, fromPath, asked);
+  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked) ?? csTarget(ctx, fromPath, asked) ?? phpTarget(ctx, fromPath, asked) ?? rustTarget(ctx, fromPath, asked);
   if (go && "problem" in go) {
     // As in the check: what the file imports is not known, so the answer is no, with the reason.
     return { allowed: false, fromModule: assignModules(ctx.arch, [fromPath]).get(fromPath) ?? null, toModule: null, problems: [], unparsed: [{ file: fromPath, reason: go.problem }] };

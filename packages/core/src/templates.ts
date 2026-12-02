@@ -1,8 +1,8 @@
 import { compileGlob, compileGlobs } from "./glob.js";
 import { defaultRules, detectBuildOutput, sanitize } from "./infer.js";
-import type { Architecture, ModuleDef } from "./types.js";
+import type { Architecture, ModuleDef, Rule } from "./types.js";
 
-export const TEMPLATE_NAMES = ["layered", "hexagonal", "feature_sliced", "modular_monolith", "next", "nuxt"] as const;
+export const TEMPLATE_NAMES = ["layered", "hexagonal", "feature_sliced", "modular_monolith", "next", "nuxt", "react"] as const;
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 
 export function isTemplateName(name: unknown): name is TemplateName {
@@ -48,6 +48,16 @@ const LAYERS: Record<Exclude<TemplateName, "modular_monolith">, Slot[]> = {
     { name: "components", folders: ["components"], description: "React components" },
     { name: "hooks", folders: ["hooks"], description: "React hooks" },
     { name: "lib", folders: ["lib", "utils", "helpers"], description: "Helpers and clients without React" },
+    { name: "types", folders: ["types"], description: "Shared types" },
+  ],
+  react: [
+    { name: "app", folders: ["app", "router", "routes", "providers"], description: "App setup: providers, routing and global styles" },
+    { name: "pages", folders: ["pages", "screens", "views"], description: "Whole pages or screens" },
+    { name: "features", folders: ["features", "modules"], description: "Features, each with its components, hooks and state" },
+    { name: "components", folders: ["components", "ui"], description: "Shared React components" },
+    { name: "hooks", folders: ["hooks"], description: "Shared React hooks" },
+    { name: "services", folders: ["services", "api", "store", "stores", "state"], description: "Data fetching, API clients and state" },
+    { name: "lib", folders: ["lib", "utils", "helpers"], description: "Helpers without React" },
     { name: "types", folders: ["types"], description: "Shared types" },
   ],
   nuxt: [
@@ -152,6 +162,17 @@ export function applyTemplate(name: TemplateName, files: string[], extra: Pick<A
         rationale: "Feature-Sliced Design gives every slice a public API, so its insides can change without touching the layers above.",
       });
     }
+  }
+  if (name === "react" && modules.lib) {
+    rules.push({
+      id: "LIB_NO_REACT",
+      type: "deny_external",
+      module: "lib",
+      packages: ["react", "react-dom", "react-native"],
+      severity: "block",
+      description: "lib holds helpers without React.",
+      rationale: "Helpers that do not depend on React are easy to test and to reuse, in a worker, on the server or in another app.",
+    } as Rule);
   }
   if (name === "nuxt" && modules.server) {
     for (const m of NUXT_CLIENT.filter((m) => modules[m])) {
