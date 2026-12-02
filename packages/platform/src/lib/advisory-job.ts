@@ -3,7 +3,7 @@ import { ADVISORY_CONTEXT, advisoryRules, anthropicModel, claimReview, renderAdv
 import type { Env } from "./env";
 import { createIssueComment, setCommitStatus, updateIssueComment, type GhPullFile } from "./github";
 import { claimComment, listComments, setComment, type RepoRow } from "./store";
-import { reviewAllowance } from "./billing";
+import { reviewAllowance, reviewsHeadsUp } from "./billing";
 
 const ADVISORY_COMMENT = "advisory";
 
@@ -39,9 +39,12 @@ export async function runAdvisory(
     const paused: Review = { ok: false, reason: allowance.reason! };
     await postComment(env, token, ev, renderAdvisory(paused, ev.headSha, rules));
     await setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, "success", "Not reviewed: this month's AI reviews are used up.").catch(() => {});
+    await reviewsHeadsUp(env, repo.org_id, allowance.plan, allowance.used, allowance.limit).catch(() => false);
     return paused;
   }
   if (!(await claimReview(env.DB, repo.id, ev.headSha))) return null;
+  // Owners hear at 80% of the month's reviews and when they are used up, counting this one.
+  await reviewsHeadsUp(env, repo.org_id, allowance.plan, allowance.used + 1, allowance.limit).catch(() => false);
   // No "pending" first: a review the Worker cuts short would leave it pending for good. Nothing is shown until it is done.
   const status = (text: string) => setCommitStatus(token, ev.fullName, ev.headSha, ADVISORY_CONTEXT, "success", text).catch(() => {});
   let result: Review;

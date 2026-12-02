@@ -93,7 +93,7 @@ export default function Privacy() {
           address and the payment and billing details they enter in its checkout, and passes payments to the payment processor it uses. It also
           receives how many developers beyond those included the organization has, as a number, never who they are.
         </li>
-        <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, and the weekly email if you ask for it.</li>
+        <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, tell an organization's Owners before its bill changes or its AI reviews run out, and the weekly email if you ask for it.</li>
         <li>GitLab and Google, when you sign in with them: they tell Voxium your id there, name and email address.</li>
         <li>
           GitLab, or the GitLab instance an organization names, when it connects a project: Voxium reads from it and writes commit statuses and

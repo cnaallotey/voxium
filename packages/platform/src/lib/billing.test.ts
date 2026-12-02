@@ -5,7 +5,10 @@ import {
   activeDevelopers,
   customerIdFor,
   entitlement,
+  developersHeadsUp,
   noteContributor,
+  ownerEmails,
+  reviewsHeadsUp,
   planAllowanceText,
   pruneContributors,
   reviewAllowance,
@@ -24,7 +27,8 @@ import { clearPriceCache, webhookAuthorized, type ItemPrice, type Subscription }
 let db: D1Database;
 let raw: Sqlite;
 const ON = { CHARGEBEE_SITE: "voxium-test", CHARGEBEE_API_KEY: "test_key" };
-const env = () => ({ DB: db, ...ON });
+const MAIL = { APP_URL: "https://voxium.example", RESEND_API_KEY: "re_test", EMAIL_FROM: "noreply@voxium.example" };
+const env = () => ({ DB: db, ...ON, ...MAIL });
 
 const PRICES: ItemPrice[] = [
   { id: "Voxium-Team-USD-Monthly", item_id: "Voxium-Team", price: 5000, currency_code: "USD", period: 1, period_unit: "month", status: "active" },
@@ -38,9 +42,16 @@ const PRICES: ItemPrice[] = [
 let subs: Record<string, Subscription> = {};
 let calls: string[] = [];
 let posted: Array<Record<string, string>> = [];
+let mails: Array<{ to: string[]; subject: string; text: string }> = [];
+let mailFails = false;
 function fakeChargebee() {
   vi.stubGlobal("fetch", async (input: URL | string, init?: RequestInit) => {
     const url = new URL(String(input));
+    if (url.host === "api.resend.com") {
+      if (mailFails) return new Response("no", { status: 500 });
+      mails.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: "m" });
+    }
     calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
     expect(url.host).toBe("voxium-test.chargebee.com");
     expect((init?.headers as Record<string, string>).authorization).toBe(`Basic ${btoa("test_key:")}`);
@@ -80,6 +91,8 @@ beforeEach(() => {
   subs = {};
   calls = [];
   posted = [];
+  mails = [];
+  mailFails = false;
   clearPriceCache();
   fakeChargebee();
   addOrg(1);
@@ -262,14 +275,14 @@ describe("developers and AI reviews", () => {
     for (let i = 0; i < 299; i++) insert.run(`sha${i}`, "2026-12-01 10:00:00");
     insert.run("old", "2026-11-30 23:59:59");
     const now = at("2026-12-15T00:00:00Z");
-    expect(await reviewAllowance(env(), 1, now)).toEqual({ ok: true, used: 299, limit: 300 });
+    expect(await reviewAllowance(env(), 1, now)).toEqual({ ok: true, plan: "team", used: 299, limit: 300 });
     insert.run("last", "2026-12-14 00:00:00");
     const full = await reviewAllowance(env(), 1, now);
     expect(full).toMatchObject({ ok: false, used: 300, limit: 300 });
     expect(full.reason).toBe("this organization has used the 300 AI reviews its Team plan includes this month. They start again on 1 January.");
     expect((await reviewAllowance(env(), 1, at("2027-01-01T00:00:00Z"))).ok).toBe(true);
     // Without billing, nothing is counted or paused.
-    expect(await reviewAllowance({ DB: db }, 1, now)).toEqual({ ok: true, used: 0, limit: Infinity });
+    expect(await reviewAllowance({ DB: db }, 1, now)).toEqual({ ok: true, plan: "org", used: 0, limit: Infinity });
   });
 
   it("says what each plan includes, with Chargebee's price per developer", () => {
@@ -280,3 +293,67 @@ describe("developers and AI reviews", () => {
     expect(planAllowanceText({ ...prices, developer: [] }, "org")).toBe("Includes 25 developers, and 1,500 AI reviews a month.");
   });
 });
+
+describe("heads-ups to Owners before billing changes", () => {
+  function addUser(id: number, orgId: number, role: string, email: string | null, verified = 1, suspended: string | null = null) {
+    raw.prepare("INSERT INTO users (id, github_id, login, email, email_verified, suspended_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, 100 + id, `u${id}`, email, verified, suspended);
+    raw.prepare("INSERT INTO memberships (user_id, org_id, role, state) VALUES (?, ?, ?, 'active')").run(id, orgId, role);
+  }
+  beforeEach(() => {
+    addUser(1, 1, "owner", "boss@acme.test");
+    addUser(2, 1, "owner", "unverified@acme.test", 0);
+    addUser(3, 1, "member", "dev@acme.test");
+    addUser(4, 1, "owner", "gone@acme.test", 1, "2026-11-01 00:00:00");
+    addUser(5, 1, "team_leader", "lead@acme.test");
+  });
+
+  it("writes only to Owners with a verified address and an account in use", async () => {
+    expect(await ownerEmails(db, 1)).toEqual(["boss@acme.test"]);
+    expect(await ownerEmails(db, 2)).toEqual([]);
+  });
+
+  it("tells Owners before a renewal charges more developers, once for each new count", async () => {
+    subs.sub_1 = sub("sub_1", 1, "active");
+    await syncSubscription(env(), "sub_1");
+    const now = new Date("2026-12-02T00:00:00Z");
+    for (let i = 0; i < 12; i++) await noteContributor(db, 1, `github:${i}`, false, now);
+    await syncDevelopers(env(), now);
+    expect(mails).toHaveLength(1);
+    expect(mails[0].to).toEqual(["boss@acme.test"]);
+    expect(mails[0].subject).toBe("acme1: 2 developers beyond the Team plan");
+    expect(mails[0].text).toContain("acme1 has 12 developers");
+    expect(mails[0].text).toContain("So from the renewal on 2 January 2027, 2 more developers are charged at $10 a month each.");
+    expect(mails[0].text).toContain("https://voxium.example/orgs/1/settings#billing");
+    // Fewer developers: no email. The same count again in the term: no second email.
+    raw.prepare("DELETE FROM contributors WHERE who = 'github:0'").run();
+    await syncDevelopers(env(), new Date("2026-12-03T01:00:00Z"));
+    raw.prepare("INSERT INTO contributors (org_id, who, last_seen) VALUES (1, 'github:0', '2026-12-04 00:00:00')").run();
+    await syncDevelopers(env(), new Date("2026-12-04T02:00:00Z"));
+    expect(mails).toHaveLength(1);
+  });
+
+  it("tells Owners at 80% of the month's AI reviews and when they are used up, each once a month", async () => {
+    const now = new Date("2026-12-15T00:00:00Z");
+    expect(await reviewsHeadsUp(env(), 1, "team", 239, 300, now)).toBe(false);
+    expect(await reviewsHeadsUp(env(), 1, "team", 240, 300, now)).toBe(true);
+    expect(await reviewsHeadsUp(env(), 1, "team", 250, 300, now)).toBe(false);
+    expect(await reviewsHeadsUp(env(), 1, "team", 300, 300, now)).toBe(true);
+    expect(await reviewsHeadsUp(env(), 1, "team", 301, 300, now)).toBe(false);
+    expect(mails.map((m) => m.subject)).toEqual(["acme1: 80% of December's AI reviews used", "acme1: the AI reviews of December are used up"]);
+    expect(mails[1].text).toContain("The advisory review is paused until 1 January");
+    // A new month starts over; no limit, no email.
+    expect(await reviewsHeadsUp(env(), 1, "team", 240, 300, new Date("2027-01-20T00:00:00Z"))).toBe(true);
+    expect(await reviewsHeadsUp(env(), 1, "team", 9999, Infinity, now)).toBe(false);
+  });
+
+  it("tries again next time when no Owner could be written to", async () => {
+    const row = { org_id: 1, customer_id: "voxium-org-1", subscription_id: "s", plan: "team" as const, item_price_id: "Voxium-Team-USD-Monthly", status: "active", term_end: null, updated_at: "" };
+    mailFails = true;
+    expect(await developersHeadsUp(env(), row, 11, 1, PRICES[3])).toBe(false);
+    mailFails = false;
+    expect(await developersHeadsUp(env(), row, 11, 1, PRICES[3])).toBe(true);
+    expect(mails[0].text).toContain("So from the next renewal, 1 more developer is charged at $10 a month each.");
+    expect(await developersHeadsUp(env(), row, 11, 1, PRICES[3])).toBe(false);
+  });
+});
+

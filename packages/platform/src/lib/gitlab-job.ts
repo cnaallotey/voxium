@@ -49,7 +49,7 @@ import {
 import { openSealed, sealText } from "./notify";
 import { beginCheck, isLatestCheck } from "./store";
 import { readTarGz } from "./tar";
-import { noteContributor, reviewAllowance } from "./billing";
+import { noteContributor, reviewAllowance, reviewsHeadsUp } from "./billing";
 
 /** GitLab's Maintainer access level: who may approve a change to the rules, as an Owner or Team Leader does on GitHub. */
 export const MAINTAINER = 40;
@@ -308,9 +308,12 @@ async function runGitlabAdvisory(env: Env, c: GlClient, project: GitlabProjectRo
     const note = await getGitlabNote(env.DB, project.id, iid, "advisory");
     if (!note || !(await updateNote(c, pid, iid, note.note_id, body))) await setGitlabNote(env.DB, project.id, iid, "advisory", await createNote(c, pid, iid, body));
     await setStatus(c, pid, sha, ADVISORY_CONTEXT, "success", `Not reviewed: the AI reviews of ${new Date().toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })} are used up.`).catch(() => {});
+    await reviewsHeadsUp(env, project.org_id, allowance.plan, allowance.used, allowance.limit).catch(() => false);
     return paused;
   }
   if (!(await claimGitlabReview(env.DB, project.id, sha, MAX_REVIEWS_PER_DAY))) return null;
+  // Owners hear at 80% of the month's reviews and when they are used up, counting this one.
+  await reviewsHeadsUp(env, project.org_id, allowance.plan, allowance.used + 1, allowance.limit).catch(() => false);
   await setStatus(c, pid, sha, ADVISORY_CONTEXT, "running", "Voxium is reviewing the diff against the advisory rules.").catch(() => {});
   let result: Review;
   try {

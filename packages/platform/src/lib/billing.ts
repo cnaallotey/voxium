@@ -5,6 +5,8 @@
 import { chargebeeOn, DEVELOPER_ITEM, developerPriceFor, listPlanPrices, PLAN_ITEMS, retrieveSubscription, updateDevelopers, type ChargebeeEnv, type ItemPrice, type PaidPlan, type Subscription } from "./chargebee";
 import type { D1Database } from "./d1";
 import type { Env } from "./env";
+import { sendMail } from "./mail";
+import { claimNotice } from "./notify";
 import { audit } from "./store";
 
 export type Plan = "free" | PaidPlan;
@@ -55,18 +57,18 @@ export const extraDevelopers = (plan: Plan, developers: number) => Math.max(0, d
  * The AI reviews an organization has used this month (UTC), its allowance, and whether one more may run. Billing that
  * is not set up limits nothing.
  */
-export async function reviewAllowance(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "CHARGEBEE_API_KEY">, orgId: number, now = new Date()): Promise<{ ok: boolean; used: number; limit: number; reason?: string }> {
+export async function reviewAllowance(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "CHARGEBEE_API_KEY">, orgId: number, now = new Date()): Promise<{ ok: boolean; plan: Plan; used: number; limit: number; reason?: string }> {
   const e = await entitlement(env, orgId);
   const limit = PLAN_LIMITS[e.plan].reviews;
-  if (!e.enforced) return { ok: true, used: 0, limit: Infinity };
+  if (!e.enforced) return { ok: true, plan: e.plan, used: 0, limit: Infinity };
   const start = sqlTime(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
   const n = async (sql: string) => (await env.DB.prepare(sql).bind(orgId, start).first<{ n: number }>())?.n ?? 0;
   const used =
     (await n("SELECT COUNT(*) AS n FROM advisory_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ?")) +
     (await n("SELECT COUNT(*) AS n FROM gitlab_advisory_runs a JOIN gitlab_projects p ON p.id = a.gl_project_id WHERE p.org_id = ? AND a.created_at >= ?"));
-  if (used < limit) return { ok: true, used, limit };
+  if (used < limit) return { ok: true, plan: e.plan, used, limit };
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-  return { ok: false, used, limit, reason: `this organization has used the ${limit} AI reviews its ${PLAN_NAMES[e.plan]} plan includes this month. They start again on ${next}.` };
+  return { ok: false, plan: e.plan, used, limit, reason: `this organization has used the ${limit} AI reviews its ${PLAN_NAMES[e.plan]} plan includes this month. They start again on ${next}.` };
 }
 
 /** Statuses in which a subscription gives its plan. A cancelled one still gives it to the end of its term (non_renewing). */
@@ -276,7 +278,7 @@ export function priceHeadline(prices: ItemPrice[]): { price: string; unit: strin
  * Bring each paying organization's developer count in step with Chargebee, at most once a day each: the developers
  * beyond those its plan includes, billed from the next renewal. At most `limit` organizations a run.
  */
-export async function syncDevelopers(env: Pick<Env, "DB"> & ChargebeeEnv, now: Date, limit = 20): Promise<number> {
+export async function syncDevelopers(env: Pick<Env, "DB" | "APP_URL" | "RESEND_API_KEY" | "EMAIL_FROM"> & ChargebeeEnv, now: Date, limit = 20): Promise<number> {
   if (!chargebeeOn(env)) return 0;
   const dayAgo = sqlTime(new Date(now.getTime() - 86_400_000));
   const rows = (
@@ -290,7 +292,8 @@ export async function syncDevelopers(env: Pick<Env, "DB"> & ChargebeeEnv, now: D
   const prices = rows.length ? await listPlanPrices(env) : [];
   for (const row of rows) {
     try {
-      const extra = extraDevelopers(row.plan!, await activeDevelopers(env.DB, row.org_id, now));
+      const developers = await activeDevelopers(env.DB, row.org_id, now);
+      const extra = extraDevelopers(row.plan!, developers);
       if (extra !== (row.extra_developers ?? 0)) {
         const plan = prices.find((p) => p.id === row.item_price_id);
         const dev = plan && developerPriceFor(prices, plan);
@@ -298,6 +301,7 @@ export async function syncDevelopers(env: Pick<Env, "DB"> & ChargebeeEnv, now: D
         await updateDevelopers(env, row.subscription_id!, plan.id, dev ? { itemPriceId: dev.id, quantity: extra } : null);
         await env.DB.prepare("UPDATE org_billing SET extra_developers = ? WHERE org_id = ?").bind(extra, row.org_id).run();
         await audit(env.DB, row.org_id, null, "billing_developers_changed", `${row.extra_developers ?? 0} to ${extra} developers beyond the plan`);
+        if (extra > (row.extra_developers ?? 0) && dev) await developersHeadsUp(env, row, developers, extra, dev, now);
         changed++;
       }
       await env.DB.prepare("UPDATE org_billing SET developers_synced_at = ? WHERE org_id = ?").bind(sqlTime(now), row.org_id).run();
@@ -318,4 +322,75 @@ export function planAllowanceText(prices: PlanPrices | null, plan: PaidPlan): st
   const dev = first && prices ? developerPriceFor(prices.developer, first) : undefined;
   const more = dev ? `, then ${priceLabel(dev)} for each one more` : "";
   return `Includes ${l.developers} developers${more}, and ${l.reviews.toLocaleString("en-US")} AI reviews a month.`;
+}
+
+type MailEnv = Pick<Env, "DB" | "APP_URL" | "RESEND_API_KEY" | "EMAIL_FROM">;
+
+/** The verified addresses of an organization's Owners in Voxium: billing news goes to nobody else. */
+export async function ownerEmails(db: D1Database, orgId: number): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      "SELECT DISTINCT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND m.role = 'owner' AND m.state = 'active' AND u.email_verified = 1 AND u.email IS NOT NULL AND u.suspended_at IS NULL ORDER BY u.email LIMIT 20",
+    )
+    .bind(orgId)
+    .all<{ email: string }>();
+  return rows.results.map((r) => r.email);
+}
+
+/**
+ * Email an organization's Owners once for `key`. The key is claimed first, so that two runs at once send it once;
+ * when no Owner could be written to, it is let go again to be tried next time. True when it was sent now.
+ */
+async function mailOwners(env: MailEnv, orgId: number, key: string, subject: string, lines: string[]): Promise<boolean> {
+  const to = await ownerEmails(env.DB, orgId);
+  if (!to.length || !(await claimNotice(env.DB, key))) return false;
+  const text = [...lines, "", `Plan and billing: ${env.APP_URL}/orgs/${orgId}/settings#billing`, "", "You get this email as an Owner of the organization in Voxium."].join("\n");
+  let sent = 0;
+  for (const address of to) if (await sendMail(env as Env, { to: address, subject, text })) sent++;
+  if (!sent) await env.DB.prepare("DELETE FROM notify_sent WHERE key = ?").bind(key).run();
+  return sent > 0;
+}
+
+const longDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const orgName = async (db: D1Database, orgId: number) => (await db.prepare("SELECT account_login FROM orgs WHERE id = ?").bind(orgId).first<{ account_login: string }>())?.account_login ?? `organization ${orgId}`;
+
+/**
+ * Before a bigger charge: the organization has more developers beyond its plan than it pays for now. Told once for
+ * each new count in a term, before the renewal that charges it.
+ */
+export async function developersHeadsUp(env: MailEnv, row: BillingRow, developers: number, extra: number, dev: ItemPrice, now = new Date()): Promise<boolean> {
+  const plan = row.plan!;
+  const name = await orgName(env.DB, row.org_id);
+  const when = row.term_end && Date.parse(row.term_end) > now.getTime() ? `from the renewal on ${longDay(row.term_end)}` : "from the next renewal";
+  const each = priceLabel(dev);
+  return mailOwners(env, row.org_id, `billing-developers:${row.org_id}:${extra}:${row.term_end ?? ""}`, `${name}: ${extra} developer${extra === 1 ? "" : "s"} beyond the ${PLAN_NAMES[plan]} plan`, [
+    `${name} has ${developers} developers: people who opened a pull request or merge request Voxium checked in the last 30 days. The ${PLAN_NAMES[plan]} plan includes ${PLAN_LIMITS[plan].developers}.`,
+    "",
+    `So ${when}, ${extra} more developer${extra === 1 ? " is" : "s are"} charged at ${each} each. Nothing more is charged for the period already paid for. If fewer people open pull requests by then, the count goes down before the renewal.`,
+    "",
+    "Bots are not counted, and neither are people who only review. Write to us if the count looks wrong.",
+  ]);
+}
+
+/**
+ * When an organization has used 80% of the month's AI reviews, and when it has used them all. Each told once a month.
+ * `used` counts the review that just ran.
+ */
+export async function reviewsHeadsUp(env: MailEnv, orgId: number, plan: Plan, used: number, limit: number, now = new Date()): Promise<boolean> {
+  if (!Number.isFinite(limit) || used < Math.ceil(limit * 0.8)) return false;
+  const month = now.toISOString().slice(0, 7);
+  const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  const name = await orgName(env.DB, orgId);
+  const all = used >= limit;
+  const subject = all ? `${name}: the AI reviews of ${monthName} are used up` : `${name}: ${Math.floor((used / limit) * 100)}% of ${monthName}'s AI reviews used`;
+  return mailOwners(env, orgId, `billing-reviews-${all ? 100 : 80}:${orgId}:${month}`, subject, [
+    `${name} has used ${Math.min(used, limit).toLocaleString("en-US")} of the ${limit.toLocaleString("en-US")} AI reviews the ${PLAN_NAMES[plan]} plan includes in ${monthName}.`,
+    "",
+    all
+      ? `The advisory review is paused until ${next}, and says so on each pull request. Checks, statuses and everything else go on as before.`
+      : `When they are used up, the advisory review pauses until ${next}. Checks, statuses and everything else go on as before.`,
+    "",
+    plan === "team" ? "The Organization plan includes 1,500 a month. For more than that, write to us." : "For more reviews a month, write to us.",
+  ]);
 }
