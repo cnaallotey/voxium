@@ -717,8 +717,8 @@ voxium report --url https://your-voxium`}</Code>
 }`}</Code>
       <ul>
         <li>
-          It offers <code>get_architecture</code>, <code>get_rules_for_path</code>, <code>check_import</code> and <code>check_change</code>, against the
-          default branch of the token's repository. Proposing is left to a pull request.
+          It offers <code>get_architecture</code>, <code>get_rules_for_path</code>, <code>check_import</code>, <code>check_change</code>,{" "}
+          <code>get_system_context</code> and <code>check_service_call</code>, against the default branch of the token's repository. Proposing is left to a pull request.
         </li>
         <li>It answers with rules, module names and violations, never with code, and it cannot write anything.</li>
         <li>

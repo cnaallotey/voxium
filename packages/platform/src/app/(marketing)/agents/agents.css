@@ -1,0 +1,40 @@
+/* The Agents page sections that are not on other pages: an example session and the setup snippets. */
+
+/* ── A session ───────────────────────────────────────────── */
+.mk-session { border-radius: var(--r-xl); border: 1px solid var(--hair-2); background: radial-gradient(80% 60% at 100% 0%, rgba(255, 90, 31, 0.1), transparent 70%), #0b0b0b; padding: 28px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 40px 100px -50px rgba(255, 90, 31, 0.45); }
+.mk-session .who { flex: none; font: 500 11px/1 var(--mono-f); letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-3); padding-top: 4px; min-width: 64px; }
+.mk-session-ask, .mk-session-done { display: flex; gap: 14px; align-items: flex-start; }
+.mk-session-ask p { color: var(--fg); font-size: 17px; letter-spacing: -0.015em; }
+.mk-session-done p { color: var(--fg); font-size: 15.5px; }
+.mk-session-calls { list-style: none; margin: 0 0 0 78px; padding: 0; display: flex; flex-direction: column; gap: 10px; border-left: 1px dashed var(--hair-2); padding-left: 20px; }
+.mk-session-calls li { position: relative; padding: 14px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--hair); }
+.mk-session-calls li::before { content: ""; position: absolute; left: -25px; top: 20px; width: 9px; height: 9px; border-radius: 50%; background: var(--fg-3); }
+.mk-session-calls li.bad { border-color: rgba(255, 107, 94, 0.3); background: rgba(255, 107, 94, 0.06); }
+.mk-session-calls li.bad::before { background: var(--bad-c); }
+.mk-session-calls li.ok { border-color: rgba(94, 224, 143, 0.28); background: rgba(94, 224, 143, 0.05); }
+.mk-session-calls li.ok::before { background: var(--ok-c); }
+.mk-session-calls .call { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.mk-session-calls code { color: var(--sig-3); font-size: 13px; }
+.mk-session-calls .call span { font: 12px/1.5 var(--mono-f); color: var(--fg-3); overflow-wrap: anywhere; }
+.mk-session-calls p { color: var(--fg-2); font-size: 14.5px; margin-top: 6px; }
+.mk-session-calls li.bad p { color: #ffb4ab; }
+.mk-session-calls li.ok p { color: #a6f2c2; }
+.mk-session-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-left: 78px; padding-top: 4px; }
+
+/* ── Connect your agent ──────────────────────────────────── */
+.mk-connect:has(#connect-0:checked) label[for="connect-0"],
+.mk-connect:has(#connect-1:checked) label[for="connect-1"],
+.mk-connect:has(#connect-2:checked) label[for="connect-2"],
+.mk-connect:has(#connect-3:checked) label[for="connect-3"] { background: var(--fg); color: #0a0a0a; }
+#connect-0:checked ~ .c0, #connect-1:checked ~ .c1, #connect-2:checked ~ .c2, #connect-3:checked ~ .c3 { display: block; }
+.mk-connect .mk-terminal pre { white-space: pre; overflow-x: auto; color: var(--fg); }
+.mk-connect-note { color: var(--fg-2); font-size: 15px; margin-top: 14px; max-width: 760px; }
+
+@media (max-width: 720px) {
+  .mk-session { padding: 20px 16px; }
+  .mk-session-ask, .mk-session-done { flex-direction: column; gap: 6px; }
+  .mk-session-calls { margin-left: 4px; padding-left: 16px; }
+  .mk-session-calls li::before { left: -21px; }
+  .mk-session-foot { margin-left: 0; }
+  .mk-connect .mk-terminal pre { font-size: 12px; padding: 18px 16px; }
+}
