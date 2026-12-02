@@ -4,6 +4,8 @@ import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/componen
 import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
 import { LogoStrip } from "@/components/logo-strip";
 import { ShaderCanvas } from "@/components/shader-canvas";
+import { Compare, GetStarted, Services, Trust } from "@/components/home-sections";
+import "./home.css";
 
 export const dynamic = "force-dynamic";
 
@@ -313,10 +315,61 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      {/* 06 Pricing */}
+      {/* 06 In the pull request */}
       <section className="mk-section">
         <div className="mk-wrap">
-          <SectionHead n="06" label="Room to grow" title="Free on one repository. Plans for every team." sub="Plans and prices are not final yet.">
+          <SectionHead n="06" label="In the pull request" title="A clear, fixable reason. On the line that broke it." />
+        </div>
+        <div className="mk-rail mk-rail-wide" tabIndex={0} aria-label="Example pull request comments, scroll sideways for more">
+          {EXAMPLES.map((e) => (
+            <article key={e.rule} className="mk-example">
+              <div className="mk-example-text">
+                <Eyebrow>{e.eyebrow}</Eyebrow>
+                <p className="mk-quote">“{e.why}”</p>
+                <p className="who">
+                  <b>Rule {e.rule}</b>
+                  <span>with its rationale, written by your team</span>
+                </p>
+              </div>
+              <div className="mk-example-art">
+                <PrComment {...e} />
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="mk-wrap">
+          <div className="mk-proof" data-reveal>
+            <div className="mk-proof-lead">
+              <p>The same message, everywhere.</p>
+              <span>In the status, in a comment on the line, and to an agent before it writes.</span>
+            </div>
+            <div>
+              <strong>Base branch</strong>
+              <p>A pull request is judged by the rules it would merge into</p>
+            </div>
+            <div>
+              <strong>One commit</strong>
+              <p>Every approval is for an exact commit, and only that commit</p>
+            </div>
+            <div>
+              <strong>Zero</strong>
+              <p>Lines of your source code that Voxium stores</p>
+            </div>
+          </div>
+          <p className="mk-note left">Example comments.</p>
+        </div>
+      </section>
+
+      {/* 07 to 10: how it compares, across services, why it is safe, and how to start */}
+      <Compare n="07" />
+      <Services n="08" />
+      <Trust n="09" />
+      <GetStarted n="10" signedIn={signedIn} />
+
+      {/* 11 Pricing */}
+      <section className="mk-section">
+        <div className="mk-wrap">
+          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub="Plans and prices are not final yet.">
             <a className="mk-btn mk-btn-ghost" href="/pricing">
               Compare plans <Icon name="arrow" size={16} />
             </a>
@@ -366,55 +419,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      {/* 07 In the pull request */}
-      <section className="mk-section">
-        <div className="mk-wrap">
-          <SectionHead n="07" label="In the pull request" title="A clear, fixable reason. On the line that broke it." />
-        </div>
-        <div className="mk-rail mk-rail-wide" tabIndex={0} aria-label="Example pull request comments, scroll sideways for more">
-          {EXAMPLES.map((e) => (
-            <article key={e.rule} className="mk-example">
-              <div className="mk-example-text">
-                <Eyebrow>{e.eyebrow}</Eyebrow>
-                <p className="mk-quote">“{e.why}”</p>
-                <p className="who">
-                  <b>Rule {e.rule}</b>
-                  <span>with its rationale, written by your team</span>
-                </p>
-              </div>
-              <div className="mk-example-art">
-                <PrComment {...e} />
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="mk-wrap">
-          <div className="mk-proof" data-reveal>
-            <div className="mk-proof-lead">
-              <p>The same message, everywhere.</p>
-              <span>In the status, in a comment on the line, and to an agent before it writes.</span>
-            </div>
-            <div>
-              <strong>Base branch</strong>
-              <p>A pull request is judged by the rules it would merge into</p>
-            </div>
-            <div>
-              <strong>One commit</strong>
-              <p>Every approval is for an exact commit, and only that commit</p>
-            </div>
-            <div>
-              <strong>Zero</strong>
-              <p>Lines of your source code that Voxium stores</p>
-            </div>
-          </div>
-          <p className="mk-note left">Example comments.</p>
-        </div>
-      </section>
-
-      {/* 08 FAQ */}
+      {/* 12 FAQ */}
       <section className="mk-section" id="faq">
         <div className="mk-wrap">
-          <SectionHead n="08" label="A little more clarity" title="Answers to the questions that come up first." center />
+          <SectionHead n="12" label="A little more clarity" title="Answers to the questions that come up first." center />
           <div className="mk-faq-layout">
             <aside className="mk-ask-card" data-reveal>
               <h3>Got questions?</h3>
