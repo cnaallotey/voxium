@@ -35,6 +35,9 @@ const MAX_OPAQUE = 1000;
 
 export const isJvmPath = (p: string) => p.endsWith(".java") || p.endsWith(".kt") || p.endsWith(".kts");
 
+/** Languages whose imports name dotted packages or namespaces, so a package rule also covers the ones under it. */
+export const dottedPackages = (p: string) => isJvmPath(p) || p.endsWith(".cs");
+
 interface Tok {
   t: "id" | "p" | "s";
   v: string;

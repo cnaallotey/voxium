@@ -5,7 +5,7 @@ import { connection, locateCycle, moduleGraph } from "./cycles.js";
 import { compileGlob, compileGlobs } from "./glob.js";
 import { effectiveRules } from "./org.js";
 import { EVERY_MODULE } from "./schema.js";
-import { isJvmPath } from "./jvm.js";
+import { dottedPackages } from "./jvm.js";
 import type {
   Architecture,
   CheckResult,
@@ -459,7 +459,7 @@ export function checkArchitecture(
       for (const r of denyExt) {
         const applies = r.module === EVERY_MODULE ? !r.except?.includes(d.fromMod) : r.module === d.fromMod;
         // A Go import path is under the module a rule names, as github.com/aws/aws-sdk-go/service/s3 is under github.com/aws/aws-sdk-go.
-        const hit = applies ? r.packages.find((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)) || (isJvmPath(d.from) && d.pkg!.startsWith(`${p}.`))) : undefined;
+        const hit = applies ? r.packages.find((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)) || (dottedPackages(d.from) && d.pkg!.startsWith(`${p}.`))) : undefined;
         if (hit) {
           // The system map's rule says which service the package is the client of.
           const service = r.system?.services && Object.hasOwn(r.system.services, hit) ? r.system.services[hit] : undefined;

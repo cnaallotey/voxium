@@ -14,6 +14,7 @@ import { sameTable } from "./data.js";
 import { refNames, serviceKey } from "./calls.js";
 import type { Architecture, Exception, Rule, SystemData, Violation } from "./types.js";
 import { isJvmPath, jvmIndex, resolveJvmImport, scanJvm, type JvmIndex } from "./jvm.js";
+import { csIndex, isCsPath, resolveCsUsing, scanCs, type CsIndex } from "./csharp.js";
 
 export interface ToolContext {
   arch: Architecture;
@@ -328,9 +329,28 @@ function jvmTarget(ctx: ToolContext, fromPath: string, target: string): { files:
   return { files: r.files.filter((f) => f !== fromPath), pkgs: r.pkg ? [r.pkg] : [] };
 }
 
+const csIndexes = new WeakMap<FileMap, { key: string; index: CsIndex }>();
+
+/** For a C# file, a namespace or type (Acme.Shop.Data, or Acme.Shop.Data.Orders) as the check resolves a using of it. */
+function csTarget(ctx: ToolContext, fromPath: string, target: string): { files: string[]; pkgs: string[] } | null {
+  if (!isCsPath(fromPath) || target.includes("/")) return null;
+  const csFiles = Object.keys(ctx.files).filter(isCsPath).sort();
+  const key = csFiles.map((f) => `${f}:${ctx.files[f].length}`).join("\n");
+  let kept = csIndexes.get(ctx.files);
+  if (!kept || kept.key !== key) {
+    const scans = csFiles.map((file) => ({ file, scan: scanCs(ctx.files[file]) })).filter((x) => x.scan.unparsed === undefined);
+    kept = { key, index: csIndex(scans) };
+    csIndexes.set(ctx.files, kept);
+  }
+  // A namespace first, as a using names one; else the type, as a static using or an alias does.
+  const asNamespace = resolveCsUsing(kept.index, { name: target, static: false });
+  const r = asNamespace.files.length || asNamespace.pkg ? asNamespace : resolveCsUsing(kept.index, { name: target, static: true });
+  return { files: r.files.filter((f) => f !== fromPath), pkgs: r.pkg ? [r.pkg] : [] };
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
 export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
-  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked);
+  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked) ?? csTarget(ctx, fromPath, asked);
   if (go && "problem" in go) {
     // As in the check: what the file imports is not known, so the answer is no, with the reason.
     return { allowed: false, fromModule: assignModules(ctx.arch, [fromPath]).get(fromPath) ?? null, toModule: null, problems: [], unparsed: [{ file: fromPath, reason: go.problem }] };

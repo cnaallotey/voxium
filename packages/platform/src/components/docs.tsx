@@ -611,7 +611,7 @@ const pullRequests: Guide = {
       <p>
         On the drift page, <strong>Open the fix pull request</strong> points every import that skips a module's entry at the entry its{" "}
         <code>public_api</code> rule names, new violations and accepted debt alike, in one pull request on <code>voxium/fix-imports</code>. Only the
-        quoted name changes; imports covered by an exception, Python, Go, Java and Kotlin are left alone. Your tests decide whether each entry exports what is used.
+        quoted name changes; imports covered by an exception, Python, Go, Java, Kotlin and C# are left alone. Your tests decide whether each entry exports what is used.
       </p>
     </>
   ),
@@ -1296,7 +1296,83 @@ import com.acme.shop.data.Orders as Repo   // Kotlin`}</Code>
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, cli, ci];
+const csharp: Guide = {
+  slug: "csharp",
+  group: "Reference",
+  icon: "terminal",
+  title: "C#",
+  summary: "How Voxium reads C# usings and resolves them through the namespaces your files declare, and what it cannot see.",
+  sections: [
+    ["reading", "How usings are read"],
+    ["resolving", "How names resolve"],
+    ["modules", "Modules"],
+    ["opaque", "Reflection"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <p className="lead">
+        C# files (<code>.cs</code>) are checked by the same rules as the rest of your code, across the projects of a solution.
+      </p>
+
+      <h2 id="reading">How usings are read</h2>
+      <p>
+        Voxium reads C# with a tokenizer that knows its comments, preprocessor lines, regular, verbatim, interpolated and raw strings (with the code in
+        their holes) and char literals, so text in a string or a comment is never taken for a using. Every directive counts, at the top of a file or
+        inside a namespace block:
+      </p>
+      <Code>{`using Acme.Shop.Data;
+global using Acme.Shop.Billing;
+using static Acme.Shop.Billing.Prices;
+using Repo = Acme.Shop.Data.OrderRepository;`}</Code>
+      <p>
+        <code>using</code> statements inside code are not imports. A name written out in full, such as{" "}
+        <code>typeof(Acme.Shop.Web.OrderController)</code>, counts as an import of what it names. A file it cannot read to its end makes the check an
+        error, never a pass.
+      </p>
+
+      <h2 id="resolving">How names resolve</h2>
+      <ul>
+        <li>
+          A using names a namespace, so it leads to every file that declares that namespace, file scoped or in a block. <code>using static</code> and
+          an alias name a type, so they lead to the file that declares it. Where the files are does not matter.
+        </li>
+        <li>
+          A namespace in none of your files is a package from outside, and a <code>deny_external</code> rule covers the namespaces under the one it
+          names: <code>Microsoft.EntityFrameworkCore</code> covers <code>Microsoft.EntityFrameworkCore.Storage</code>.
+        </li>
+        <li>A name in your namespaces that no file declares is counted as unresolved.</li>
+      </ul>
+
+      <h2 id="modules">Modules</h2>
+      <p>At setup, the folders under <code>src/</code> (one per project, in the usual layout) become modules, in their layer order:</p>
+      <Code>{`{ "modules": {
+    "shop_web":     { "paths": ["src/Shop.Web/**"] },
+    "shop_billing": { "paths": ["src/Shop.Billing/**"] },
+    "shop_data":    { "paths": ["src/Shop.Data/**"] } },
+  "layers": ["shop_web", "shop_billing", "shop_data"] }`}</Code>
+      <p>
+        <code>check_import</code> takes namespaces and types for C# files, such as <code>Acme.Shop.Data</code>.
+      </p>
+
+      <h2 id="opaque">Reflection</h2>
+      <p>
+        <code>Type.GetType</code> with a literal name imports that type. With any other argument, and <code>Assembly.Load</code>,{" "}
+        <code>LoadFrom</code> and <code>LoadFile</code>, the code loads a type or an assembly by a name worked out when it runs, so it is an opaque
+        import, reported by <code>no_opaque_imports</code>.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>A type of the same namespace, or of a parent namespace, used without a using is not seen. It is almost always in the same module.</li>
+        <li>Implicit usings the SDK adds, source generators and references between projects in <code>.csproj</code> files are not read.</li>
+        <li>Dependency injection that finds types by name is not seen.</li>
+      </ul>
+    </>
+  ),
+};
+
+export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, cli, ci];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);

@@ -7,6 +7,7 @@ import { scanPieces, scanTokens, WILD, type Found, type OpaqueKind } from "./sca
 import { scanPython, type PyImport } from "./python.js";
 import { scanGo, type GoImport } from "./go.js";
 import { isJvmPath, scanJvm, type JvmScan } from "./jvm.js";
+import { isCsPath, scanCs, type CsScan } from "./csharp.js";
 import { Scope, walk } from "./scope.js";
 import { blankExcept, styleExpressions, templateExpressions, vueScripts, type TemplateExpression, type VueStyle, type VueTemplate } from "./vue.js";
 
@@ -39,6 +40,8 @@ export interface ImportScan {
   go?: GoImport[];
   /** What a Java or Kotlin file declares and imports, which resolves through what the tree's files declare. */
   jvm?: Omit<JvmScan, "opaque" | "unparsed">;
+  /** What a C# file declares and uses, which resolves through the namespaces and types the tree's files declare. */
+  cs?: Omit<CsScan, "opaque" | "unparsed">;
   /** Why the file could not be read to its end. What it imports is not known then. */
   unparsed?: string;
 }
@@ -261,6 +264,10 @@ function readableOf(candidates: TemplateExpression[], at: number | undefined, gr
 
 /** The same for a file, by the kind of file it is. */
 export function scanFile(path: string, content: string): ImportScan {
+  if (isCsPath(path)) {
+    const { opaque, unparsed, ...cs } = scanCs(content);
+    return { imports: [], many: [], opaque, cs, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
   if (isJvmPath(path)) {
     const j = scanJvm(content, !path.endsWith(".java"));
     const { opaque, unparsed, ...jvm } = j;
