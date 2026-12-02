@@ -13,6 +13,7 @@ import {
 } from "@voxium/core";
 import { loadArchitecture, loadBaseline, readProjectFiles, saveProposal } from "@voxium/core/node";
 import { sessionLog } from "./agent-log.js";
+import { VERSION } from "./version.js";
 
 /** Read the project fresh on every call, so the agent always sees the current code and rules. */
 function context(root: string): ToolContext {
@@ -47,7 +48,7 @@ function cleanPath(p: string): string {
 }
 
 export function createServer(root: string, env: NodeJS.ProcessEnv = process.env): McpServer {
-  const server = new McpServer({ name: "voxium", version: "0.0.1" });
+  const server = new McpServer({ name: "voxium", version: VERSION });
   // Every tool call is noted for `voxium report`: which tool, never its arguments or answer.
   const note = sessionLog(root, env);
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;

@@ -6,6 +6,7 @@ import "./agents.css";
 
 // The header shows who is signed in, so every page is rendered for its request.
 import { pageMeta } from "@/lib/seo";
+import { CLI_RELEASE } from "@/lib/cli-release";
 export const dynamic = "force-dynamic";
 
 export const metadata = pageMeta({ title: "For coding agents", description: "Give Claude Code, Cursor, Copilot and Codex your architecture before they write: CLAUDE.md, AGENTS.md, Cursor rules and an MCP server that checks imports, changes and calls between services.", path: "/agents", image: "agents" });
@@ -33,10 +34,10 @@ const CONNECT: Array<{ id: string; tab: string; file: string; note: string; code
     id: "claude",
     tab: "Claude Code",
     file: ".mcp.json",
-    note: "voxium generate writes this file when you give it a published CLI version, next to your other servers.",
+    note: `voxium generate --cli-package ${CLI_RELEASE} writes this file, next to your other servers. The setup pull request writes it too.`,
     code: `{
   "mcpServers": {
-    "voxium": { "command": "npx", "args": ["--yes", "voxium@1.2.3", "mcp"] }
+    "voxium": { "command": "npx", "args": ["--yes", "${CLI_RELEASE}", "mcp"] }
   }
 }`,
   },
@@ -47,7 +48,7 @@ const CONNECT: Array<{ id: string; tab: string; file: string; note: string; code
     note: "Cursor also reads the rules from .cursor/rules/voxium.mdc, which Voxium keeps up to date.",
     code: `{
   "mcpServers": {
-    "voxium": { "command": "npx", "args": ["--yes", "voxium@1.2.3", "mcp"] }
+    "voxium": { "command": "npx", "args": ["--yes", "${CLI_RELEASE}", "mcp"] }
   }
 }`,
   },
@@ -58,7 +59,7 @@ const CONNECT: Array<{ id: string; tab: string; file: string; note: string; code
     note: "Codex reads the rules from AGENTS.md at the start of every session.",
     code: `[mcp_servers.voxium]
 command = "npx"
-args = ["--yes", "voxium@1.2.3", "mcp"]`,
+args = ["--yes", "${CLI_RELEASE}", "mcp"]`,
   },
   {
     id: "cloud",
@@ -247,7 +248,9 @@ export default async function Agents() {
               </div>
             ))}
           </div>
-          <p className="mk-note left">voxium@1.2.3 stands for the exact published version you pin. See the docs for every option.</p>
+          <p className="mk-note left">
+            Pinned to the current release, <a href="https://www.npmjs.com/package/voxium">{CLI_RELEASE}</a>. Pin an exact version, never voxium@latest. See the docs for every option.
+          </p>
         </div>
       </section>
 

@@ -65,6 +65,13 @@ Repository settings that this depends on: require the `voxium/rules` status **wi
 
 ## Running the CLI from npm
 
+The CLI is published on npm as `voxium`, with `@voxium/core` bundled into it; the current release is `voxium@0.1.0`, under a proprietary license (`packages/cli/npm/LICENSE`). To release a new version:
+
+    npm run package:cli -- 0.1.1        # bundles it into packages/cli/.publish
+    npm publish packages/cli/.publish   # from an npm account that owns "voxium"
+
+Then set the same version in `VOXIUM_CLI_PACKAGE` (`packages/platform/wrangler.jsonc`), which setup pull requests pin, and in `CLI_RELEASE` (`packages/platform/src/lib/cli-release.ts`), which the site's examples name, and deploy.
+
 Generated files never tell a machine to run an unpinned package. `.github/workflows/voxium.yml`, the `.mcp.json` entry and the `npx` line in the agent rules are only written when you name an exact published version, such as `voxium@1.2.3`: set `VOXIUM_CLI_PACKAGE` for the platform, or pass `--cli-package` to `init` and `generate`. Leave it empty until the CLI is on npm under an account you control. Anyone can register a name that is not taken, and those files would run their code. The `voxium/rules` status does not use npm.
 
 That GitHub Actions job uses the rules from the default branch, but a PR can still edit workflow files. Without the platform, CODEOWNERS review is what protects them.

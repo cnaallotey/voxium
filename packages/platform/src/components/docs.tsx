@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { IconName } from "./marketing";
+import { CLI_RELEASE } from "@/lib/cli-release";
 
 /**
  * The guides of /docs: what Voxium does and how to use it, written from what the product does today. Each guide has
@@ -115,12 +116,13 @@ const gettingStarted: Guide = {
 
       <h2 id="cli-only">Using only the CLI</h2>
       <p>The CLI works on its own, offline, for any repository:</p>
-      <Code>{`voxium init            # infer the rules and write them
-voxium check           # exit 1 on new blocking violations
-voxium mcp             # the MCP server for coding agents`}</Code>
+      <Code>{`npx ${CLI_RELEASE} init     # infer the rules and write them
+npx ${CLI_RELEASE} check    # exit 1 on new blocking violations
+npx ${CLI_RELEASE} mcp      # the MCP server for coding agents`}</Code>
       <Note tone="warn">
-        Generated files only ever run an exact published version of the CLI, such as <code>voxium@1.2.3</code>, never an unpinned name. Until the CLI is
-        published under an account you trust, leave the version out: anyone can register a name that is not taken.
+        The CLI is published on npm as <a href="https://www.npmjs.com/package/voxium">voxium</a>, and the current release is <code>{CLI_RELEASE}</code>.
+        Generated files only ever run an exact version, never an unpinned name such as <code>voxium@latest</code>, so a new release reaches a repository
+        only through a pull request.
       </Note>
     </>
   ),
@@ -645,7 +647,7 @@ const agents: Guide = {
       </p>
       <Code label=".mcp.json">{`{
   "mcpServers": {
-    "voxium": { "command": "npx", "args": ["--yes", "voxium@1.2.3", "mcp"] }
+    "voxium": { "command": "npx", "args": ["--yes", "${CLI_RELEASE}", "mcp"] }
   }
 }`}</Code>
 
@@ -890,7 +892,7 @@ voxium check --update-baseline       # accept today's violations as debt`}</Code
           <code>modular_monolith</code>, <code>next</code> or <code>nuxt</code>.
         </li>
         <li>
-          <code>--cli-package voxium@1.2.3</code> also writes the CI workflow, a GitLab job, a pre-commit hook and <code>.mcp.json</code>, running that
+          <code>--cli-package {CLI_RELEASE}</code> also writes the CI workflow, a GitLab job, a pre-commit hook and <code>.mcp.json</code>, running that
           exact version.
         </li>
         <li>
@@ -944,7 +946,7 @@ const ci: Guide = {
   working-directory: \${{ runner.temp }}
   env:
     RULES_FROM: refs/remotes/origin/\${{ github.event.repository.default_branch }}
-  run: npx --yes voxium@1.2.3 check --root "$GITHUB_WORKSPACE/repo" --rules-from "$RULES_FROM" --format github`}</Code>
+  run: npx --yes ${CLI_RELEASE} check --root "$GITHUB_WORKSPACE/repo" --rules-from "$RULES_FROM" --format github`}</Code>
       <p>
         It runs from an empty folder, so <code>npx</code> cannot pick up a <code>voxium</code> the pull request ships itself. A pull request can still
         edit workflow files: with the platform, changing this one needs approval; without it, protect it with code owner review.

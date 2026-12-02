@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { report as sendReport, reportUrl } from "./agent-log.js";
+import { VERSION } from "./version.js";
 import fs from "node:fs";
 import path from "node:path";
 import { runMcp } from "./mcp.js";
@@ -97,6 +98,7 @@ Options:
   --url <address>     report: where your Voxium is (or set VOXIUM_URL). The token is only ever
                       read from VOXIUM_TOKEN, so that it is not in your shell history
   -h, --help          Show this help
+  -v, --version       Show the version
 `;
 
 interface Args {
@@ -109,6 +111,7 @@ interface Args {
   force: boolean;
   template?: TemplateName;
   help: boolean;
+  version: boolean;
   title?: string;
   summary?: string;
   rationale?: string;
@@ -121,10 +124,11 @@ interface Args {
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { root: process.cwd(), format: "text", updateBaseline: false, force: false, help: false, acceptDebt: false, staged: false, withTests: false };
+  const args: Args = { root: process.cwd(), format: "text", updateBaseline: false, force: false, help: false, version: false, acceptDebt: false, staged: false, withTests: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "-h" || a === "--help") args.help = true;
+    else if (a === "-v" || a === "--version") args.version = true;
     else if (a === "--root") args.root = path.resolve(argv[++i] ?? ".");
     else if (a === "--format") {
       const f = argv[++i];
@@ -447,6 +451,10 @@ function infer(root: string, graph: ProjectGraph): InferResult {
 
 function main(): number {
   const args = parseArgs(process.argv.slice(2));
+  if (args.version) {
+    console.log(VERSION);
+    return 0;
+  }
   if (args.help || !args.cmd) {
     console.log(HELP);
     return args.cmd || args.help ? 0 : 1;

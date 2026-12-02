@@ -17,7 +17,7 @@ const call = async (name, args = {}) => {
 };
 
 const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-assert.deepEqual(tools, ["check_change", "check_import", "get_architecture", "get_rules_for_path", "propose_architecture_change"]);
+assert.deepEqual(tools, ["check_change", "check_import", "check_service_call", "get_architecture", "get_rules_for_path", "get_system_context", "propose_architecture_change"]);
 
 const arch = await call("get_architecture");
 assert.deepEqual(arch.data.layers, ["ui", "services", "data", "shared"]);

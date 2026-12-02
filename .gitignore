@@ -4,3 +4,6 @@ dist
 .DS_Store
 # GitHub App credentials written by convert-manifest.mjs when run from the repo root
 github-app/out/
+
+# The npm package of the CLI, built by packages/cli/scripts/package.mjs
+packages/cli/.publish/
