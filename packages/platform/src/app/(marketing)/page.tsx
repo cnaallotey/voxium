@@ -1,5 +1,7 @@
 import { pageMeta, SITE_DESCRIPTION } from "@/lib/seo";
 import { currentUser } from "@/lib/auth";
+import { planPrices, priceHeadline } from "@/lib/billing";
+import { getEnv } from "@/lib/env";
 import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/components/marketing";
 import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
 import { LogoStrip } from "@/components/logo-strip";
@@ -157,6 +159,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const message = error ? ERRORS[error] : undefined;
   const user = await currentUser().catch(() => null);
   const signedIn = Boolean(user);
+  // The paid plans' prices, from Chargebee. Without billing, or when Chargebee cannot be reached, they show as Soon.
+  const prices = await planPrices(getEnv());
+  const team = prices ? priceHeadline(prices.team) : null;
+  const org = prices ? priceHeadline(prices.org) : null;
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: STRUCTURED }} />
@@ -369,7 +375,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       {/* 11 Pricing */}
       <section className="mk-section">
         <div className="mk-wrap">
-          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub="Plans and prices are not final yet.">
+          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One flat price for the whole organization, monthly or yearly. Cancel any time." : "Plans and prices are not final yet."}>
             <a className="mk-btn mk-btn-ghost" href="/pricing">
               Compare plans <Icon name="arrow" size={16} />
             </a>
@@ -392,20 +398,46 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               <h3>
                 Team <span className="tag">Most teams</span>
               </h3>
-              <p className="price">Soon</p>
+              <p className="price">
+                {team ? (
+                  <>
+                    {team.price}
+                    <span>{team.unit}</span>
+                  </>
+                ) : (
+                  "Soon"
+                )}
+              </p>
+              {team?.more && <p className="more">{team.more}</p>}
               <p className="for">For teams that ship with agents.</p>
               <ul>
-                <li>The GitHub App on many repositories</li>
+                <li>Private repositories and GitLab projects without a limit</li>
                 <li>Checks, statuses and comments on every pull request</li>
                 <li>Proposals approved in Voxium, and a decision log</li>
                 <li>Drift history and the diagram</li>
                 <li>Advisory AI review of pull requests, if you turn it on</li>
               </ul>
-              <a className="mk-btn mk-btn-light" href="/pricing">Talk to us</a>
+              {team ? (
+                <a className="mk-btn mk-btn-light" href={signedIn ? "/billing?plan=team" : "/signup"}>
+                  Choose Team
+                </a>
+              ) : (
+                <a className="mk-btn mk-btn-light" href="/pricing">Talk to us</a>
+              )}
             </article>
             <article className="mk-plan" data-reveal>
               <h3>Organization</h3>
-              <p className="price">Soon</p>
+              <p className="price">
+                {org ? (
+                  <>
+                    {org.price}
+                    <span>{org.unit}</span>
+                  </>
+                ) : (
+                  "Soon"
+                )}
+              </p>
+              {org?.more && <p className="more">{org.more}</p>}
               <p className="for">For organizations with many repositories.</p>
               <ul>
                 <li>Everything in Team</li>
@@ -413,7 +445,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 <li>An overview across repositories</li>
                 <li>Audit log with CSV and JSON export</li>
               </ul>
-              <a className="mk-btn mk-btn-dark" href="/pricing">Talk to us</a>
+              {org ? (
+                <a className="mk-btn mk-btn-dark" href={signedIn ? "/billing?plan=org" : "/signup"}>
+                  Choose Organization
+                </a>
+              ) : (
+                <a className="mk-btn mk-btn-dark" href="/pricing">Talk to us</a>
+              )}
             </article>
           </div>
         </div>

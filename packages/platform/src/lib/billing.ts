@@ -202,3 +202,10 @@ export async function planPrices(env: ChargebeeEnv): Promise<Record<PaidPlan, It
     return null;
   }
 }
+
+/** A plan's first price as the headline ("$50", " / month"), and the others as a line under it ("or $500 a year"). */
+export function priceHeadline(prices: ItemPrice[]): { price: string; unit: string; more: string } | null {
+  if (!prices.length) return null;
+  const [amount, ...rest] = priceLabel(prices[0]).split(" ");
+  return { price: amount, unit: ` ${rest.join(" ").replace(/^a /, "/ ")}`, more: prices.slice(1).map((p) => `or ${priceLabel(p)}`).join(", ") };
+}

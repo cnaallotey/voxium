@@ -2,8 +2,8 @@ import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketing";
 import { LEGAL } from "@/lib/legal";
-import { planPrices, priceLabel } from "@/lib/billing";
-import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
+import { planPrices, priceHeadline } from "@/lib/billing";
+import type { PaidPlan } from "@/lib/chargebee";
 import { getEnv } from "@/lib/env";
 
 // The header shows who is signed in, so every page is rendered for its request.
@@ -76,14 +76,6 @@ const FAQ_BILLING: Array<[string, string]> = [
   ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, tokens and Slack stay. Only new private repositories, and turning on Team features, wait for a plan."],
 ];
 
-/** The plan's monthly price as the headline, and the others as a line under it. */
-function headline(prices: ItemPrice[]): { price: string; unit: string; more: string } | null {
-  if (!prices.length) return null;
-  const first = prices[0];
-  const [amount, ...rest] = priceLabel(first).split(" ");
-  return { price: amount, unit: ` ${rest.join(" ").replace(/^a /, "/ ")}`, more: prices.slice(1).map((p) => `or ${priceLabel(p)}`).join(", ") };
-}
-
 export default async function Pricing() {
   const signedIn = Boolean(await currentUser().catch(() => null));
   const prices = await planPrices(getEnv());
@@ -113,7 +105,7 @@ export default async function Pricing() {
         <div className="mk-wrap">
           <div className="mk-plans">
             {TIERS.map((t) => {
-              const live = t.plan && prices ? headline(prices[t.plan]) : null;
+              const live = t.plan && prices ? priceHeadline(prices[t.plan]) : null;
               return (
               <article key={t.name} className={`mk-plan${t.featured ? " featured" : ""}`} data-reveal>
                 <h3>
