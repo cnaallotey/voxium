@@ -1,0 +1,35 @@
+/* The How it works sections that are not on other pages: the pull request flow, the agent tools and the system rules. */
+
+/* ── On every pull request ───────────────────────────────── */
+.mk-pr-flow { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+.mk-pr-art { min-height: 0; padding: 30px 26px 22px; display: flex; flex-direction: column; gap: 18px; position: sticky; top: 120px; }
+.mk-pr-art > * { position: relative; }
+.mk-pr-status { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ── What your agents get ────────────────────────────────── */
+.mk-agent-files { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.mk-agent-files .chip { font: 500 12.5px/1.4 var(--mono-f); padding: 6px 12px; text-transform: none; letter-spacing: 0; }
+.mk-agent-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.mk-agent-tools article { padding: 26px 24px; border-radius: var(--r-lg); background: linear-gradient(180deg, var(--card), #0d0d0d); border: 1px solid var(--hair); display: flex; flex-direction: column; gap: 10px; transition: border-color 0.3s, transform 0.4s var(--ease); }
+.mk-agent-tools article:hover { border-color: var(--hair-2); transform: translateY(-3px); }
+.mk-agent-tools h3 { font-size: 17px; font-weight: 500; color: var(--sig-3); overflow-wrap: anywhere; }
+.mk-agent-tools p:not(.mk-eyebrow) { color: var(--fg-2); font-size: 14.5px; }
+
+/* ── Across services ─────────────────────────────────────── */
+.mk-sys-rules { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.mk-sys-rules li { display: flex; align-items: baseline; gap: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--hair); }
+.mk-sys-rules code { flex: none; min-width: 104px; color: var(--sig-3); font-size: 12.5px; }
+.mk-sys-rules span { color: var(--fg-2); font-size: 14px; }
+
+@media (max-width: 1080px) {
+  .mk-pr-flow { grid-template-columns: 1fr; gap: 36px; }
+  .mk-pr-art { position: static; }
+  .mk-agent-tools { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .mk-agent-tools { grid-template-columns: 1fr; }
+  .mk-pr-art { padding: 22px 16px 18px; }
+  .mk-sys-rules li { flex-direction: column; gap: 4px; }
+  .mk-sys-rules code { min-width: 0; }
+}

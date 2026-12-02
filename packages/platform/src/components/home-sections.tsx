@@ -133,7 +133,7 @@ const SERVICE_FEATURES: Array<{ icon: IconName; title: string; text: string; chi
 ];
 
 /** Four services and the calls between them: the allowed ones solid, one the map does not list dashed in red. */
-function ServiceMapArt() {
+export function ServiceMapArt() {
   const nodes: Array<[string, number, number, string]> = [
     ["web", 260, 64, "acme/web"],
     ["billing", 112, 214, "acme/billing"],
