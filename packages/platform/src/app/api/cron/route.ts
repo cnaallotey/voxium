@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { resyncEnded } from "@/lib/billing";
 import { CRON_HEADER, cronToken } from "@/lib/cron";
 import { safeEqual } from "@/lib/crypto";
 import { buildDigests, claimNotices, isDigestKey, metered, pruneNotices, sendReminders, type DigestEmail } from "@/lib/digest";
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error("pruning failed", (err as Error).message);
   }
+  // A subscription whose term ended without a webhook saying what became of it is read again from Chargebee.
+  await resyncEnded(env, now).catch((err) => console.error("billing resync failed", (err as Error).message));
   const reminders = await sendReminders(env, now, meter).catch((err) => {
     console.error("reminders failed", (err as Error).message);
     return 0;

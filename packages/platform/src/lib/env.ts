@@ -27,6 +27,14 @@ export interface Env {
   VOXIUM_CLI_PACKAGE?: string;
   /** Key for the advisory review of pull requests. Without it, no review runs, whatever a repository has turned on. */
   ANTHROPIC_API_KEY?: string;
+  /**
+   * Chargebee: the site (the name before .chargebee.com) and its API key. Without both, billing is off and no plan
+   * limits anything. The webhook user and password are the Basic authentication set on Chargebee's webhook.
+   */
+  CHARGEBEE_SITE?: string;
+  CHARGEBEE_API_KEY?: string;
+  CHARGEBEE_WEBHOOK_USER?: string;
+  CHARGEBEE_WEBHOOK_PASSWORD?: string;
 }
 
 /** Only call inside a request handler. Bindings do not exist at build time. */

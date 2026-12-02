@@ -5,6 +5,7 @@ import { cleanNote, draftHash, MAX_NOTE, parseSetRules, setRules } from "@/lib/o
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit, deleteOrgRuleDraft, getOrgRuleDraft, latestOrgRuleSet, saveOrgRuleDraft, saveOrgRuleSet } from "@/lib/store";
+import { needPlan } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const value = (k: string) => fields.find(([name]) => name === k)?.[1];
   const current = await latestOrgRuleSet(env.DB, org.id);
   const version = current?.version ?? 0;
+
+  // Changing a rule set the organization has already is never stopped.
+  if (!current) {
+    const why = await needPlan(env, org.id, "org", "Organization rule sets");
+    if (why) return back(page, why);
+  }
 
   if (value("action") === "check") {
     const parsed = parseSetRules(value("rules"));

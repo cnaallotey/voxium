@@ -433,6 +433,7 @@ html:has(.mk) body { background: #070707; }
 .mk-plan .tag { font: 500 11px/1 var(--sans); padding: 6px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff; letter-spacing: 0; }
 .mk-plan .price { font-size: 64px; letter-spacing: -0.055em; line-height: 1; margin-top: 30px; font-weight: 400; }
 .mk-plan .price span { font-size: 15px; letter-spacing: -0.01em; color: var(--fg-2); }
+.mk-plan .more { color: var(--fg-2); font-size: 14px; margin-top: 10px; }
 .mk-plan .for { color: var(--fg-2); margin-top: 14px; padding-bottom: 24px; border-bottom: 1px solid var(--hair); }
 .mk-plan ul { list-style: none; padding: 0; margin: 24px 0 32px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
 .mk-plan li { position: relative; padding-left: 26px; color: var(--fg); font-size: 15px; }
@@ -447,7 +448,7 @@ html:has(.mk) body { background: #070707; }
 }
 .mk-plan.featured::before { content: ""; position: absolute; inset: 0; background: var(--noise); opacity: 0.2; mix-blend-mode: overlay; pointer-events: none; }
 .mk-plan.featured > * { position: relative; }
-.mk-plan.featured .for, .mk-plan.featured .price span { color: rgba(255, 255, 255, 0.85); }
+.mk-plan.featured .for, .mk-plan.featured .price span, .mk-plan.featured .more { color: rgba(255, 255, 255, 0.85); }
 .mk-plan.featured .for { border-color: rgba(255, 255, 255, 0.25); }
 .mk-plan.featured li::before { border-color: #fff; }
 

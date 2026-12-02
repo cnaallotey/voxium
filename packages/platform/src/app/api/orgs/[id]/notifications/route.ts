@@ -5,6 +5,7 @@ import { openOwnedOrg } from "@/lib/open-org";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit } from "@/lib/store";
+import { needPlan } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (action === "save") {
     const url = text("slack").trim();
     if (url && !isSlackWebhook(url)) return back(page, "That is not a Slack incoming webhook. It starts with https://hooks.slack.com/services/.");
+    if (url && !(await getNotifications(env.DB, org.id)).slack) {
+      const why = await needPlan(env, org.id, "team", "Slack notifications");
+      if (why) return back(page, why);
+    }
     await saveNotifications(env, org.id, user.id, url || undefined, events);
     await audit(env.DB, org.id, user.id, "notifications_changed", url ? "slack webhook set" : "events changed");
     return back(page);

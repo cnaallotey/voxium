@@ -70,8 +70,19 @@ export default function Terms() {
 
       <h2 id="plans">6. Plans and fees</h2>
       <p>
-        Plans and prices are not final. Any fees, billing periods and payment terms will be agreed with you before you are charged, and will be
-        described here or in an order form. Until then, use of the service is free of charge, and there is nothing to pay, renew or refund.
+        The Free plan costs nothing. Paid plans are subscribed to by an organization or workspace, for the price shown on the{" "}
+        <a href="/pricing">pricing page</a> and in the checkout when you subscribe, monthly or yearly, plus any taxes that apply. Payments are taken by
+        our billing provider, Chargebee, and the payment processors it uses; we never receive your card details.
+      </p>
+      <p>
+        A plan renews automatically at the end of each period, at the price then in force, until it is cancelled. An Owner can cancel at any time in
+        the billing portal: the plan then stays until the end of the period already paid for and is not renewed. Fees already paid are not refunded,
+        including for the rest of a period after cancelling, except where the law requires a refund. We will tell you at least 30 days before a price
+        change applies to your plan, and you can cancel before it does.
+      </p>
+      <p>
+        If a payment fails or a plan ends, the organization returns to the Free plan. What it set up keeps working; only what the Free plan does not
+        include, such as checking more private repositories, waits until it subscribes again.
       </p>
 
       <h2 id="availability">7. Availability and changes</h2>

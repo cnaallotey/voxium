@@ -6,12 +6,15 @@ import { getNotifications } from "@/lib/notify";
 import { openMemberOrg } from "@/lib/open-org";
 import { listGitlabProjects } from "@/lib/gitlab-store";
 import { ErrorNotice, Notice, OrgTabs, PageHeader } from "@/components/ui";
+import { BillingCard } from "@/components/billing-card";
+import { getBilling, planPrices } from "@/lib/billing";
+import { chargebeeOn } from "@/lib/chargebee";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ error?: string; sent?: string }>;
+  searchParams?: Promise<{ error?: string; sent?: string; subscribed?: string }>;
 }
 
 const ROLE: Record<string, string> = { owner: "Owner", team_leader: "Team Leader", member: "Member" };
@@ -44,7 +47,10 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   const notify = await getNotifications(env.DB, org.id);
   // The organization's GitLab projects are listed only for someone GitHub confirms right now is one of its people.
   const gitlab = (await openMemberOrg(org.id)) ? await listGitlabProjects(env.DB, org.id) : [];
-  const { error, sent } = (await searchParams) ?? {};
+  const { error, sent, subscribed } = (await searchParams) ?? {};
+  const billingOn = chargebeeOn(env);
+  const billing = billingOn ? await getBilling(env.DB, org.id) : null;
+  const prices = billingOn ? await planPrices(env) : null;
   const manager = owner || role === "team_leader";
 
   return (
@@ -52,11 +58,12 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]}
         title="Settings"
-        lead="Your account details, Slack messages and GitLab projects for this organization."
+        lead="Your account details, plan, Slack messages and GitLab projects for this organization."
       />
       <OrgTabs id={org.id} current="settings" role={role} />
       <ErrorNotice error={error} />
       {sent && <Notice tone="info">The test message was sent to Slack.</Notice>}
+      {subscribed && <Notice tone="info">Thank you. The plan below is what Chargebee has now; it can take a minute to show a new subscription.</Notice>}
 
       <section className="card settings-card" id="account">
         <h3>Account</h3>
@@ -83,6 +90,8 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
           </dd>
         </dl>
       </section>
+
+      {billingOn && <BillingCard orgId={org.id} owner={owner} billing={billing} prices={prices} />}
 
       {!workspace && (
       <section className="card settings-card" id="installation">

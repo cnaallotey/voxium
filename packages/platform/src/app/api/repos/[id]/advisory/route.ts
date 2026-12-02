@@ -6,6 +6,7 @@ import { openRepo } from "@/lib/open-repo";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit } from "@/lib/store";
+import { needPlan } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
   } catch {
     return back(page, "GitHub could not confirm your role. Try again.");
+  }
+  if (action === "on" && !repo.advisory_enabled) {
+    const why = await needPlan(env, org.id, "team", "The advisory review");
+    if (why) return back(page, why);
   }
   await setAdvisory(env.DB, repo.id, action === "on");
   await audit(env.DB, org.id, user.id, action === "on" ? "advisory_enabled" : "advisory_disabled", repo.full_name);

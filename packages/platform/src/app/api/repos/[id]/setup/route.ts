@@ -6,6 +6,7 @@ import { createSetupPr } from "@/lib/github";
 import { fromThisSite } from "@/lib/same-origin";
 import { draftHash, openSetup, parseEditForm, readDefaultBranch, readForm, ruleOwners, setupPrBody, type StoredDraft } from "@/lib/setup";
 import { audit, getSetupDraft, saveAnalysis, setRepoSetup, updateSetupDraft } from "@/lib/store";
+import { privateRepoBlocked, PRIVATE_LIMIT_TEXT } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!access.ok) return back(env, "/dashboard", access.error);
   const { user, org, repo } = access.open;
   const review = `/repos/${repo.id}/setup`;
+  if (await privateRepoBlocked(env, org.id, repo)) return back(env, review, PRIVATE_LIMIT_TEXT);
 
   try {
     let cliPackage: string | undefined;

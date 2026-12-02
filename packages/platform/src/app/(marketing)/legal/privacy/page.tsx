@@ -29,6 +29,7 @@ const DATA: Array<[string, string, string]> = [
   ["What you write", "Proposals, the reasons for approvals and rejections, organization rule sets and their notes, setup drafts", "From you, in the service or in proposal files in your pull requests"],
   ["Decisions and the audit log", "Who changed, approved or merged what, and when", "Recorded as you use the service"],
   ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
+  ["Billing", "An organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices are kept by Chargebee, not by Voxium", "From Chargebee, when an Owner subscribes or the subscription changes"],
 ];
 
 export default function Privacy() {
@@ -70,6 +71,7 @@ export default function Privacy() {
       <h2 id="why">4. Why we use it</h2>
       <ul>
         <li>To provide the service: to sign you in, to show you what you may see, to check pull requests and to open the pull requests you ask for.</li>
+        <li>To bill organizations that subscribe to a paid plan, and to give them what their plan includes.</li>
         <li>To keep the rules trustworthy: to decide who may approve a change, and to keep the decision log and the audit log that your organization's Owners read.</li>
         <li>To keep the service secure and working.</li>
       </ul>
@@ -85,6 +87,10 @@ export default function Privacy() {
       <ul>
         <li>GitHub, which Voxium reads from and writes pull requests, statuses and comments to, as you ask.</li>
         <li>Cloudflare, which hosts the service and its database.</li>
+        <li>
+          Chargebee, which runs the subscriptions of paid plans: when an Owner subscribes, it receives the organization's name, the Owner's email
+          address and the payment and billing details they enter in its checkout, and passes payments to the payment processor it uses.
+        </li>
         <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, and the weekly email if you ask for it.</li>
         <li>GitLab and Google, when you sign in with them: they tell Voxium your id there, name and email address.</li>
         <li>

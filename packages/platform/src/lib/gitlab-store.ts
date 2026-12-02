@@ -37,14 +37,14 @@ export async function listGitlabProjects(db: D1Database, orgId: number): Promise
 /** Add a project, or null when it is connected already. */
 export async function insertGitlabProject(
   db: D1Database,
-  p: { org_id: number; host: string; project_id: number; path: string; default_branch: string; token_enc: string; hook_secret_hash: string; connected_by: number },
+  p: { org_id: number; host: string; project_id: number; path: string; default_branch: string; token_enc: string; hook_secret_hash: string; connected_by: number; is_private?: boolean },
 ): Promise<number | null> {
   const row = await db
     .prepare(
-      `INSERT INTO gitlab_projects (org_id, host, project_id, path, default_branch, token_enc, hook_secret_hash, connected_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (host, project_id) DO NOTHING RETURNING id`,
+      `INSERT INTO gitlab_projects (org_id, host, project_id, path, default_branch, token_enc, hook_secret_hash, connected_by, is_private)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (host, project_id) DO NOTHING RETURNING id`,
     )
-    .bind(p.org_id, p.host, p.project_id, p.path, p.default_branch, p.token_enc, p.hook_secret_hash, p.connected_by)
+    .bind(p.org_id, p.host, p.project_id, p.path, p.default_branch, p.token_enc, p.hook_secret_hash, p.connected_by, p.is_private === false ? 0 : 1)
     .first<{ id: number }>();
   return row?.id ?? null;
 }

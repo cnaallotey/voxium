@@ -2,6 +2,9 @@ import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketing";
 import { LEGAL } from "@/lib/legal";
+import { planPrices, priceLabel } from "@/lib/billing";
+import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
+import { getEnv } from "@/lib/env";
 
 // The header shows who is signed in, so every page is rendered for its request.
 import { pageMeta } from "@/lib/seo";
@@ -9,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free for solo developers and open source. Team and Organization plans add pull request checks on many repositories, organization rules, notifications and audit logs.", path: "/pricing", image: "pricing" });
 
-const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean }> = [
+const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean; plan?: PaidPlan }> = [
   {
     name: "Free",
     price: "$0",
@@ -29,8 +32,9 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     for: "For teams that ship with agents.",
     featured: true,
     contact: true,
+    plan: "team",
     items: [
-      "The GitHub App on many repositories",
+      "Private repositories and GitLab projects without a limit",
       "Inference with a visual review editor and templates",
       "Pull request checks, status and comments",
       "Proposals approved in Voxium, and a decision log",
@@ -45,6 +49,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     price: "Soon",
     for: "For organizations with many repositories.",
     contact: true,
+    plan: "org",
     items: [
       "Everything in Team",
       "Organization rule sets for every repository",
@@ -60,11 +65,29 @@ const FAQ: Array<[string, string]> = [
   ["What does the platform add?", "Setup from the browser, checks and comments on every pull request, approvals that agents cannot give, history, the diagram and rules for the whole organization."],
   ["Is my code stored on any plan?", "No. On every plan Voxium keeps analysis results only, never the contents of a file."],
   ["What does the advisory review send?", "Nothing unless you turn it on for a repository. Then each pull request's diff goes to Anthropic for the review. The findings go to the pull request, and Voxium keeps neither."],
-  ["When will Team and Organization prices be announced?", "Plans and prices are not final yet. Write to us and we will tell you where things stand."],
 ];
+
+const FAQ_SOON: Array<[string, string]> = [["When will Team and Organization prices be announced?", "Plans and prices are not final yet. Write to us and we will tell you where things stand."]];
+
+const FAQ_BILLING: Array<[string, string]> = [
+  ["Who pays, and for what?", "An organization or workspace subscribes once, for a flat price, monthly or yearly. There is no charge per person or per repository."],
+  ["How do I pay?", "An Owner chooses a plan on the organization's settings page and pays by card in Chargebee's checkout. Voxium never sees the card. Invoices are in the billing portal."],
+  ["Can I cancel?", "Yes, any time, in the billing portal. The plan stays until the end of the period you paid for, and is not renewed. The current period is not refunded, except where the law requires it."],
+  ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, tokens and Slack stay. Only new private repositories, and turning on Team features, wait for a plan."],
+];
+
+/** The plan's monthly price as the headline, and the others as a line under it. */
+function headline(prices: ItemPrice[]): { price: string; unit: string; more: string } | null {
+  if (!prices.length) return null;
+  const first = prices[0];
+  const [amount, ...rest] = priceLabel(first).split(" ");
+  return { price: amount, unit: ` ${rest.join(" ").replace(/^a /, "/ ")}`, more: prices.slice(1).map((p) => `or ${priceLabel(p)}`).join(", ") };
+}
 
 export default async function Pricing() {
   const signedIn = Boolean(await currentUser().catch(() => null));
+  const prices = await planPrices(getEnv());
+  const faq = [...FAQ, ...(prices ? FAQ_BILLING : FAQ_SOON)];
   return (
     <>
       <PageHero
@@ -78,29 +101,40 @@ export default async function Pricing() {
       >
         <div className="mk-notice">
           <Icon name="spark" size={18} />
-          <p>Plans and prices are not final yet. Get in touch and we will tell you where things stand.</p>
+          <p>
+            {prices
+              ? "One flat price for the whole organization, monthly or yearly. Cancel any time; anything you set up keeps working on Free."
+              : "Plans and prices are not final yet. Get in touch and we will tell you where things stand."}
+          </p>
         </div>
       </PageHero>
 
       <section className="mk-section" style={{ paddingTop: 20 }}>
         <div className="mk-wrap">
           <div className="mk-plans">
-            {TIERS.map((t) => (
+            {TIERS.map((t) => {
+              const live = t.plan && prices ? headline(prices[t.plan]) : null;
+              return (
               <article key={t.name} className={`mk-plan${t.featured ? " featured" : ""}`} data-reveal>
                 <h3>
                   {t.name} {t.featured && <span className="tag">Most teams</span>}
                 </h3>
                 <p className="price">
-                  {t.price}
-                  {t.unit && <span>{t.unit}</span>}
+                  {live?.price ?? t.price}
+                  {(live?.unit ?? t.unit) && <span>{live?.unit ?? t.unit}</span>}
                 </p>
+                {live?.more && <p className="more">{live.more}</p>}
                 <p className="for">{t.for}</p>
                 <ul>
                   {t.items.map((i) => (
                     <li key={i}>{i}</li>
                   ))}
                 </ul>
-                {t.contact ? (
+                {live && t.plan ? (
+                  <a className={`mk-btn ${t.featured ? "mk-btn-light" : "mk-btn-dark"}`} href={signedIn ? `/billing?plan=${t.plan}` : `/signup`}>
+                    Choose {t.name}
+                  </a>
+                ) : t.contact ? (
                   <a className={`mk-btn ${t.featured ? "mk-btn-light" : "mk-btn-dark"}`} href="#contact">
                     Talk to us
                   </a>
@@ -110,7 +144,8 @@ export default async function Pricing() {
                   </a>
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -127,7 +162,7 @@ export default async function Pricing() {
             </aside>
             <div>
               <SectionHead n="01" label="Questions" title="What teams ask about plans." />
-              <Faq items={FAQ} />
+              <Faq items={faq} />
             </div>
           </div>
         </div>

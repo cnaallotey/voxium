@@ -10,6 +10,7 @@ import { openManagedOrg } from "@/lib/open-org";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit } from "@/lib/store";
+import { needPlan, privateGitlabBlocked, PRIVATE_LIMIT_TEXT } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return back(page, status === 401 || status === 403 || status === 404 ? "GitLab did not show that project to this token. Check the path and that the token belongs to the project." : "GitLab could not be reached. Check the address and try again.");
     }
     if (!project.default_branch) return back(page, "The project has no default branch yet.");
+    const isPrivate = project.visibility !== "public";
+    if (await privateGitlabBlocked(env, org.id, isPrivate)) return back(page, PRIVATE_LIMIT_TEXT);
     const secret = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
     const id = await insertGitlabProject(env.DB, {
       org_id: org.id,
@@ -64,6 +67,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       token_enc: await sealText(env.SESSION_SECRET, token, "gitlab"),
       hook_secret_hash: await hashToken(secret),
       connected_by: user.id,
+      is_private: isPrivate,
     });
     if (id === null) return back(page, "That project is connected already.");
     try {
@@ -94,6 +98,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return back(page);
   }
   if (action === "advisory_on" || action === "advisory_off") {
+    if (action === "advisory_on" && !project.advisory_enabled) {
+      const why = await needPlan(env, org.id, "team", "The advisory review");
+      if (why) return back(projectPage, why);
+    }
     await setGitlabAdvisory(env.DB, project.id, action === "advisory_on");
     await audit(env.DB, org.id, user.id, action === "advisory_on" ? "advisory_enabled" : "advisory_disabled", `${project.host}/${project.path}`);
     return back(projectPage);

@@ -6,6 +6,7 @@ import { openRepo } from "@/lib/open-repo";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
 import { audit } from "@/lib/store";
+import { needPlan } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const days = Number(value("days"));
     if (![30, 90, 365].includes(days) || days > MAX_TOKEN_DAYS) return back(page, "Choose how long the token lives.");
     const mcp = value("mcp") === "on";
+    const why = mcp ? await needPlan(env, org.id, "team", "The hosted MCP server") : null;
+    if (why) return back(page, why);
     const made = await createToken(env.DB, { repo_id: repo.id, name, days, created_by: user.id, mcp });
     if (!made) return back(page, `This repository has ${MAX_TOKENS} tokens already. Revoke one first.`);
     await audit(env.DB, org.id, user.id, "token_created", `${repo.full_name}: ${name} (${made.row.prefix}…)${mcp ? ", with the hosted MCP server" : ""}`);

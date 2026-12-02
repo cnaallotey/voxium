@@ -39,6 +39,7 @@ import {
 } from "./github";
 import { readTarGz } from "./tar";
 import { beginCheck, getOrg, getProposalByPr, getRepoByGithubId, getRoleByGithubUser, getSelfApproval, isLatestCheck, saveAnalysis, setRepoSetup, type OrgRow, type ProposalRow, type RepoRow } from "./store";
+import { privateRepoBlocked } from "./billing";
 
 export interface PrEvent {
   installationId: number;
@@ -295,6 +296,12 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
   try {
     known = await knownRepo(env, ev);
     if (known) targetUrl = `${env.APP_URL}/repos/${known.repo.id}/pulls/${ev.number}`;
+    // A private repository Voxium does not check yet, beyond what the free plan covers: say so instead of checking.
+    if (known && (await privateRepoBlocked(env, known.org.id, known.repo))) {
+      targetUrl = `${env.APP_URL}/orgs/${known.org.id}/settings#billing`;
+      await status("error", "Voxium's free plan checks one private repository. Subscribe to check this one.");
+      return;
+    }
     // A review that cannot change anything must not disturb the status that is already there.
     if (ev.reviewerId !== undefined && !(await reviewMatters(env, token, ev, ev.reviewerId))) return;
     run = await beginCheck(env.DB, ev.repoId, ev.headSha, context);
