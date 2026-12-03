@@ -4,7 +4,8 @@ import { getEnv } from "@/lib/env";
 import { orgAnalytics, TREND_DAYS } from "@/lib/analytics";
 import { openMemberOrg } from "@/lib/open-org";
 import { getOrg, getRole } from "@/lib/store";
-import { LineChart, RankBars, SERIES, StackedBars } from "@/components/charts";
+import { SERIES } from "@/components/chart-colors";
+import { LineChart, RankBars, StackedBars } from "@/components/charts";
 import { Empty, OrgTabs, PageHeader } from "@/components/ui";
 import { HintStat } from "@/components/hint-stat";
 

@@ -96,7 +96,7 @@ export default async function AuditPage({ params, searchParams }: Props) {
           <tbody>
             {page.map((r) => (
               <tr key={r.id}>
-                <td className="muted">{r.created_at}</td>
+                <td className="muted nowrap">{r.created_at}</td>
                 <td>{r.login ?? <span className="muted">Voxium</span>}</td>
                 <td>
                   <span title={r.action}>{label(r.action)}</span>

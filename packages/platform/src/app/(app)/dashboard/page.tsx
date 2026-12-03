@@ -157,12 +157,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         const canSetup = canManage(org.role);
         const manager = org.role === "owner" || org.role === "team_leader";
         /** The one next step for a repository: a short plain sentence and, when this person can take it, a button. */
-        const next = (r: (typeof repos)[number]): { text: string; action: ReactNode } => {
+        const next = (r: (typeof repos)[number]): { text: ReactNode; action: ReactNode } => {
           const canAct = canSetup && r.level !== "read";
           if (r.status === "active") return { text: "Voxium checks every pull request here.", action: null };
           if (r.status === "setup_pr_open")
             return {
-              text: "Voxium starts checking once the setup pull request is merged.",
+              text: r.setup_pr_url ? (
+                <>
+                  Voxium starts checking once the <a href={r.setup_pr_url}>setup pull request</a> is merged.
+                </>
+              ) : (
+                "Voxium starts checking once the setup pull request is merged."
+              ),
               action: canAct ? (
                 <a className="btn secondary" href={`/repos/${r.id}/setup`} title="Change the suggested rules in the setup pull request">
                   Review the setup
@@ -225,14 +231,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                             <p className="hint dash-repo-next">{step.text}</p>
                           </div>
                           <div className="dash-repo-foot">
-                            {r.status === "active" ? (
-                              <a href={`/repos/${r.id}`}>See its checks</a>
-                            ) : r.setup_pr_url ? (
-                              <a href={r.setup_pr_url}>Open the setup pull request</a>
-                            ) : (
-                              <span />
-                            )}
-                            {step.action}
+                            {r.status === "active" ? <a href={`/repos/${r.id}`}>See its checks</a> : step.action}
                           </div>
                         </article>
                       );

@@ -367,3 +367,75 @@ details.dash-more[open] > summary::after { content: "Hide"; }
 .sys-users li { display: flex; align-items: center; gap: 8px; }
 .sys-users select { width: auto; }
 .sys-note { display: block; margin-top: 20px; }
+
+/* ── Spacing and controls, made consistent across the app ─── */
+
+/* A heading that opens a surface sits at its top: the 44px section margin is for headings between sections. */
+.app :is(.card, .notice, .empty, .figure, .stat, .plan-choice, .onboard-card, details.section > .body) > :first-child { margin-top: 0; }
+.app :is(.card, .notice, .empty, .figure, .plan-choice, details.section > .body) > :last-child { margin-bottom: 0; }
+.app .notice > h2 { font-size: 20px; margin-bottom: 8px; }
+.app .notice > h2 .badge { vertical-align: 3px; margin-right: 8px; }
+/* Straight after the tabs, a heading needs no extra room above it; nor does a notice before numbers. */
+.app .tabs + h2, .app .tabs + section > h2:first-child { margin-top: 4px; }
+.app .notice + .stats { margin-top: 16px; }
+
+/* A section heading with a small action on its right, which drops under it when there is no room. */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin: 44px 0 14px; }
+.section-head h2 { margin: 0; }
+.section-head form { margin: 0; }
+.app button.small-btn, .app .btn.small-btn { height: 32px; padding: 0 14px; font-size: 13px; }
+.repo-grid > div > .section-head:first-child { margin-top: 8px; }
+.nowrap { white-space: nowrap; }
+
+/* The page title keeps the room; its buttons stay on the right while they fit. */
+.app .head-row > div:first-child { flex: 1 1 320px; min-width: 0; }
+.app .head-row .actions { flex: none; }
+
+/* Sign out is a quiet link beside the name, not a button. */
+.app .side-out { height: auto; padding: 4px 2px; border: 0; border-radius: 6px; background: none; color: var(--fg-3) !important; font: 500 12.5px/1.2 var(--font); }
+.app .side-out:hover { background: none; color: var(--fg) !important; transform: none; }
+
+/* Every single-line field the same height and width rules: full width under its label, 40px tall. */
+.app input[type="email"], .app input[type="url"], .app input[type="password"], .app input[type="search"] { display: block; width: 100%; margin: 6px 0 12px; font: 400 14px/1.5 var(--font); }
+.app input:is([type="text"], [type="email"], [type="url"], [type="password"], [type="search"], [type="number"], [type="date"]), .app select { height: 40px; padding-top: 0; padding-bottom: 0; }
+.app .form-actions :is(input[type="text"], input[type="email"], input[type="url"], input[type="password"]) { flex: 1 1 240px; width: auto; min-width: 0; margin: 0; }
+.app .form-actions select { width: auto; margin: 0; }
+.app label > input:not([type="checkbox"]):not([type="radio"]), .app label > select, .app label > textarea { margin-bottom: 4px; }
+
+/* A collapsible section: the hint beside its title, the open and close mark on the far right. */
+.app details.section > summary { justify-content: flex-start; align-items: center; flex-wrap: wrap; row-gap: 2px; }
+.app details.section > summary > .muted { font-size: 13px; }
+.app details.section > summary::after { margin-left: auto; }
+
+/* Inside an empty state, a "show more" toggle is centred like its text. */
+.app .empty details.more > summary { margin: 0 auto; }
+.app .empty details.more .more-body { text-align: left; max-width: 560px; margin: 8px auto 0; }
+
+/* Numbers that are words are set smaller, so they fit the card. */
+.app .stat .value.words { font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; }
+
+/* The dashboard: a link in a card's sentence stays clickable above the card's own link. */
+.dash-repo-next a { position: relative; z-index: 1; }
+.dash-repo-foot:empty { display: none; }
+
+/* The layer board: a module's name is a chip, not a bar. */
+.board-name code { align-self: flex-start; }
+
+/* The setup steps keep room before the box under them. */
+.steps-list + .empty, .steps-list + .card { margin-top: 18px; }
+
+/* Phones: tighter number cards. */
+@media (max-width: 600px) {
+  .app .stat { padding: 14px 16px 16px; }
+  .app .stat .label { min-height: 0; }
+  .app .stat .value { font-size: 32px; margin-top: 10px; }
+  .app .stat .value.words { font-size: 22px; }
+  .app .head-row .actions { flex: 1 1 100%; }
+}
+
+/* Number cards in a row line up: every label, number and hint on the same line as its neighbours'. */
+@supports (grid-template-rows: subgrid) {
+  .app .stats { grid-auto-rows: auto; }
+  .app .stat { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .app .stat .label { min-height: 0; }
+}

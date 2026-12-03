@@ -221,7 +221,7 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
       )}
 
       {active && manager && (
-        <section className="card settings-card row" id="regenerate">
+        <section className="card settings-card" id="regenerate">
           <div>
             <h3>Agent files</h3>
             <p className="muted small">
@@ -235,7 +235,7 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
               </p>
             </details>
           </div>
-          <form method="post" action={`/api/repos/${repo.id}/regenerate`}>
+          <form method="post" action={`/api/repos/${repo.id}/regenerate`} className="form-actions">
             <button type="submit" className="secondary">
               Update the agent files
             </button>

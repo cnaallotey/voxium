@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { currentAdmin, platformStats, recentAdminAudit } from "@/lib/admin";
-import { LineChart, SERIES } from "@/components/charts";
+import { SERIES } from "@/components/chart-colors";
+import { LineChart } from "@/components/charts";
 import { PageHeader, Stat, TableWrap } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
