@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Icon, PageHero, PrimaryCta, SectionHead, type IconName } from "@/components/marketing";
-import { PrComment, ProductMock, RuleMini } from "@/components/marketing-art";
+import { FeltScene } from "@/components/felt";
+import { PrComment, RuleMini } from "@/components/marketing-art";
+import { ProductMock } from "@/components/product-mock";
 import { ServiceMapArt } from "@/components/home-sections";
-import { ShaderCanvas } from "@/components/shader-canvas";
 import "../home.css";
 import "./how.css";
 
@@ -103,6 +104,7 @@ export default async function HowItWorks() {
     <>
       <PageHero
         label="How it works"
+        scene={<FeltScene name="how" set="hill" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-page-scene" />}
         title={
           <>
             Define once. Feed every agent. <span className="soft-text">Enforce on every change.</span>
@@ -211,9 +213,6 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section mk-heat">
-        <div className="mk-heat-bg" aria-hidden="true">
-          <ShaderCanvas scene="heat" />
-        </div>
         <div className="mk-wrap">
           <SectionHead n="05" label="Rules" title="Say what your architecture means." center />
           <div className="mk-rules">

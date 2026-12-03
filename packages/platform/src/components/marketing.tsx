@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Mark } from "./mark";
-import { ShaderCanvas } from "./shader-canvas";
+import { FeltScene } from "./felt";
+import { DotWordmark } from "./dot-art";
 import { ThemeSwitch } from "./theme-switch";
 import type { Theme } from "@/lib/theme";
 
@@ -63,10 +64,12 @@ const LINKS: Array<[string, string]> = [
 /** A floating pill. On small screens the links open from a disclosure, so the menu works without script. */
 export function MkNav({ signedIn }: { signedIn: boolean }) {
   const cta = signedIn ? (
-    <a className="mk-btn mk-btn-light mk-btn-sm" href="/dashboard">Dashboard</a>
+    <a className="mk-btn mk-btn-light mk-btn-sm" href="/dashboard">
+      Dashboard <Icon name="arrowUpRight" size={14} />
+    </a>
   ) : (
     <a className="mk-btn mk-btn-light mk-btn-sm" href="/signin">
-      Sign in
+      Sign in <Icon name="arrowUpRight" size={14} />
     </a>
   );
   return (
@@ -105,18 +108,18 @@ export function MkNav({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-/** "01 / The platform": small, spaced capitals with the number in the signal colour. */
+/** "■ [01] The platform": a square in the signal colour, the number in brackets, then small spaced capitals. */
 export function Eyebrow({ n, children, center }: { n?: string; children: ReactNode; center?: boolean }) {
   return (
     <p className={`mk-eyebrow${center ? " center" : ""}`}>
-      {n && <span className="n">{n}</span>}
-      {n && <span className="slash">/</span>}
+      <i className="sq" aria-hidden="true" />
+      {n && <span className="n">[{n}]</span>}
       {children}
     </p>
   );
 }
 
-/** The heading of a section: eyebrow, a large title and an optional line under it. */
+/** The heading of a section: eyebrow and a large title on the left, the line about it and any actions on the right. */
 export function SectionHead({
   n,
   label,
@@ -134,29 +137,33 @@ export function SectionHead({
 }) {
   return (
     <div className={`mk-head${center ? " center" : ""}`} data-reveal>
-      <div>
-        <Eyebrow n={n} center={center}>{label}</Eyebrow>
+      <div className="mk-head-main">
+        <Eyebrow n={n}>{label}</Eyebrow>
         <h2>{title}</h2>
-        {sub && <p className="mk-sub">{sub}</p>}
       </div>
-      {children}
+      {(sub || children) && (
+        <div className="mk-head-side">
+          {sub && <p className="mk-sub">{sub}</p>}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
 
-/** The top of an inner marketing page. */
-export function PageHero({ label, title, sub, children }: { label: string; title: ReactNode; sub: ReactNode; children?: ReactNode }) {
+/** The top of an inner marketing page: the title set large on the left. */
+export function PageHero({ label, title, sub, scene, children }: { label: string; title: ReactNode; sub: ReactNode; scene?: ReactNode; children?: ReactNode }) {
   return (
     <section className="mk-page-hero">
-      <div className="mk-glow" aria-hidden="true" />
-      <div className="mk-grid-bg" aria-hidden="true" />
-      <ShaderCanvas scene="aurora" className="blend" />
       <div className="mk-wrap">
-        <Eyebrow center>{label}</Eyebrow>
+        <Eyebrow>{label}</Eyebrow>
         <h1>{title}</h1>
-        <p className="mk-sub">{sub}</p>
-        {children}
+        <div className="mk-page-hero-side">
+          <p className="mk-sub">{sub}</p>
+          {children}
+        </div>
       </div>
+      {scene}
     </section>
   );
 }
@@ -189,26 +196,25 @@ export function CtaBand({
   signedIn?: boolean;
 }) {
   return (
-    <section className="mk-section">
+    <section className="mk-section mk-close">
       <div className="mk-wrap">
-        <div className="mk-cta" data-reveal>
-          <ShaderCanvas scene="cta" className="blend" />
-          <div className="mk-cta-art" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+        <div className="mk-close-grid" data-reveal>
+          <div>
+            <Eyebrow>{eyebrow}</Eyebrow>
+            <h2>{title}</h2>
           </div>
-          <Eyebrow center>{eyebrow}</Eyebrow>
-          <h2>{title}</h2>
-          <p className="mk-sub">{sub}</p>
-          <div className="mk-actions center">
-            <PrimaryCta signedIn={signedIn} />
-            <a className="mk-btn mk-btn-ghost" href="/how-it-works">
-              How it works
-            </a>
+          <div className="mk-close-side">
+            <p className="mk-sub">{sub}</p>
+            <div className="mk-actions">
+              <PrimaryCta signedIn={signedIn} />
+              <a className="mk-btn mk-btn-ghost" href="/how-it-works">
+                How it works
+              </a>
+            </div>
           </div>
         </div>
       </div>
+      <FeltScene name="close" cast={["note", "loop", "vox", "bit", "tag"]} className="mk-close-scene" />
     </section>
   );
 }
@@ -288,14 +294,7 @@ export function MkFooter({ theme = "system" }: { theme?: Theme }) {
             </code>
           </div>
         </div>
-        <p className="mk-wordmark" aria-hidden="true">
-          {"Voxium".split("").map((c, i) => (
-            <span key={i} style={{ animationDelay: `${i * 60}ms` }}>
-              {c}
-            </span>
-          ))}
-          <sup>®</sup>
-        </p>
+        <DotWordmark className="mk-dotmark" />
         <div className="mk-footer-bottom">
           <span>© 2026 Voxium</span>
           <div className="mk-footer-end">

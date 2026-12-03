@@ -1,6 +1,7 @@
 import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Icon, PageHero, SectionHead, type IconName } from "@/components/marketing";
+import { FeltScene } from "@/components/felt";
 import { LEGAL } from "@/lib/legal";
 import "./security.css";
 
@@ -71,6 +72,7 @@ export default async function Security() {
     <>
       <PageHero
         label="Security"
+        scene={<FeltScene name="security" set="gate" cast={["bit", "tag", "vox", "loop"]} className="mk-page-scene" />}
         title={
           <>
             Read what it needs. Keep only results. <span className="soft-text">Write only through pull requests.</span>

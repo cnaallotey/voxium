@@ -1,6 +1,7 @@
 import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketing";
+import { FeltScene } from "@/components/felt";
 import { LEGAL } from "@/lib/legal";
 import { PLAN_LIMITS, planAllowanceText, planPrices, priceHeadline } from "@/lib/billing";
 import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
@@ -129,6 +130,7 @@ export default async function Pricing() {
     <>
       <PageHero
         label="Pricing"
+        scene={<FeltScene name="pricing" set="clouds" cast={["loop", "tag", "vox", "bit"]} className="mk-page-scene" />}
         title={
           <>
             Free on one repository. <span className="soft-text">Plans for every team.</span>
