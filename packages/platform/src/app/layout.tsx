@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { getEnv } from "@/lib/env";
 import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
+import { requestTheme } from "@/lib/theme";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -37,16 +38,27 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f6f5f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#070707" },
+  ],
+  colorScheme: "light dark",
+};
 
 // Downloaded at build time and served from Voxium itself, so a page view never reaches Google.
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
 
-/** The document only. The marketing site and the app each bring their own header and footer, in their route groups. */
-export default function RootLayout({ children }: { children: ReactNode }) {
+/**
+ * The document only. The marketing site and the app each bring their own header and footer, in their route groups. A
+ * chosen theme is set on <html>; without one, the device's setting decides. The switch changes the attribute in the page,
+ * so React is told not to mind it.
+ */
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const theme = await requestTheme();
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} data-theme={theme === "system" ? undefined : theme} suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

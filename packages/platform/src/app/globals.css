@@ -1,65 +1,48 @@
-/* Voxium: one stylesheet, a light and a dark theme that follow the system setting. No scripts. */
+/* Voxium: one stylesheet, a light and a dark theme: the device's setting, or the one chosen with the switch. */
 /*
  * Monochrome with one signal colour. Orange marks details (numbers, the active tab, focus, charts); buttons and text are
  * black or white, so contrast holds. Link text on light uses a deeper orange for 4.5:1.
  */
 :root {
   color-scheme: light dark;
-  --bg: #f4f4f4;
-  --panel: #fefefe;
-  --panel-2: #ececeb;
-  --line: rgba(8, 8, 8, 0.09);
-  --line-strong: rgba(8, 8, 8, 0.18);
-  --text: #080808;
-  --muted: #5f5f5c;
-  --accent: #ff4f12;
-  --accent-text: #c23a00;
-  --accent-hover: #e04000;
+  --bg: light-dark(#f4f4f4, #080808);
+  --panel: light-dark(#fefefe, #111111);
+  --panel-2: light-dark(#ececeb, #181818);
+  --line: light-dark(rgba(8, 8, 8, 0.09), rgba(255, 255, 255, 0.1));
+  --line-strong: light-dark(rgba(8, 8, 8, 0.18), rgba(255, 255, 255, 0.2));
+  --text: light-dark(#080808, #f4f4f4);
+  --muted: light-dark(#5f5f5c, #999999);
+  --accent: light-dark(#ff4f12, #ff6a2b);
+  --accent-text: light-dark(#c23a00, #ff7a42);
+  --accent-hover: light-dark(#e04000, #ff8550);
   --on-accent: #080808;
-  --accent-soft: rgba(255, 79, 18, 0.1);
-  --btn: #080808;
-  --btn-hover: #242424;
-  --on-btn: #fefefe;
-  --ok: #17803d;
-  --ok-soft: rgba(23, 128, 61, 0.1);
-  --bad: #d4202c;
-  --bad-soft: rgba(212, 32, 44, 0.09);
-  --warn: #8a6100;
-  --warn-soft: rgba(196, 140, 0, 0.13);
-  --code-bg: #ececeb;
+  --accent-soft: light-dark(rgba(255, 79, 18, 0.1), rgba(255, 106, 43, 0.14));
+  --btn: light-dark(#080808, #f4f4f4);
+  --btn-hover: light-dark(#242424, #d9d9d9);
+  --on-btn: light-dark(#fefefe, #080808);
+  --ok: light-dark(#17803d, #4ade80);
+  --ok-soft: light-dark(rgba(23, 128, 61, 0.1), rgba(74, 222, 128, 0.12));
+  --bad: light-dark(#d4202c, #ff6b6b);
+  --bad-soft: light-dark(rgba(212, 32, 44, 0.09), rgba(255, 107, 107, 0.12));
+  --warn: light-dark(#8a6100, #f5c451);
+  --warn-soft: light-dark(rgba(196, 140, 0, 0.13), rgba(245, 196, 81, 0.12));
+  --code-bg: light-dark(#ececeb, #151515);
   --shadow: none;
   --radius: 20px;
   --radius-sm: 10px;
   --font: var(--font-geist), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #080808;
-    --panel: #111111;
-    --panel-2: #181818;
-    --line: rgba(255, 255, 255, 0.1);
-    --line-strong: rgba(255, 255, 255, 0.2);
-    --text: #f4f4f4;
-    --muted: #999999;
-    --accent: #ff6a2b;
-    --accent-text: #ff7a42;
-    --accent-hover: #ff8550;
-    --on-accent: #080808;
-    --accent-soft: rgba(255, 106, 43, 0.14);
-    --btn: #f4f4f4;
-    --btn-hover: #d9d9d9;
-    --on-btn: #080808;
-    --ok: #4ade80;
-    --ok-soft: rgba(74, 222, 128, 0.12);
-    --bad: #ff6b6b;
-    --bad-soft: rgba(255, 107, 107, 0.12);
-    --warn: #f5c451;
-    --warn-soft: rgba(245, 196, 81, 0.12);
-    --code-bg: #151515;
-    --shadow: none;
-  }
-}
+/* A theme chosen with the switch wins over the device's setting; light-dark() reads color-scheme. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* The theme switch: three small buttons in a pill, in the sidebar and the site footer. */
+.theme-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); }
+.theme-switch button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; transition: background 0.2s, color 0.2s; }
+.theme-switch button:hover { color: var(--text); }
+.theme-switch button[aria-checked="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }

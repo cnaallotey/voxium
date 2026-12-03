@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Mark } from "./mark";
 import { ShaderCanvas } from "./shader-canvas";
+import { ThemeSwitch } from "./theme-switch";
+import type { Theme } from "@/lib/theme";
 
 /** Stroke icons on a 24 grid, drawn for Voxium. */
 const ICONS = {
@@ -252,7 +254,8 @@ const FOOT: Array<[string, Array<[string, string]>]> = [
   ],
 ];
 
-export function MkFooter() {
+/** The footer, with the theme switch: `theme` is the choice saved in the cookie, so the switch renders it set. */
+export function MkFooter({ theme = "system" }: { theme?: Theme }) {
   return (
     <footer className="mk-footer">
       <div className="mk-wrap">
@@ -295,7 +298,10 @@ export function MkFooter() {
         </p>
         <div className="mk-footer-bottom">
           <span>© 2026 Voxium</span>
-          <span>Architecture, kept on purpose.</span>
+          <div className="mk-footer-end">
+            <span>Architecture, kept on purpose.</span>
+            <ThemeSwitch initial={theme} />
+          </div>
         </div>
       </div>
     </footer>

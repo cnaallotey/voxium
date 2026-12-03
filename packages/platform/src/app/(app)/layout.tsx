@@ -6,6 +6,8 @@ import { listOrgsForUser, listReposForUser } from "@/lib/store";
 import { isAdmin } from "@/lib/admin";
 import { Mark } from "@/components/mark";
 import { Icon } from "@/components/marketing";
+import { ThemeSwitch } from "@/components/theme-switch";
+import { requestTheme } from "@/lib/theme";
 import "./app.css";
 
 /** The signed-in app is for its users, not for search engines. */
@@ -22,11 +24,12 @@ async function sidebarData(userId: number) {
   return Promise.all(orgs.map(async (o) => ({ org: o, repos: await listReposForUser(env.DB, userId, o.id) })));
 }
 
-/** The signed-in app: a sidebar with every organization and repository, and the page beside it. Dark, like the site. */
+/** The signed-in app: a sidebar with every organization and repository, and the page beside it. Light or dark, as chosen. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   // A page must not fail because the shell could not tell who is signed in or list the repositories.
   const user = await currentUser().catch(() => null);
   const orgs = user ? await sidebarData(user.id).catch(() => []) : [];
+  const theme = await requestTheme();
 
   const nav = (
     <>
@@ -105,6 +108,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           </a>
         </div>
       </nav>
+      <div className="side-theme">
+        <span>Theme</span>
+        <ThemeSwitch initial={theme} />
+      </div>
       <div className="side-user">
         {user ? (
           <>
