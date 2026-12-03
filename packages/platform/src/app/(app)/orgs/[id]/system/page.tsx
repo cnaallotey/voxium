@@ -1,4 +1,4 @@
-import { inSystemMap, type DraftEvidence, type SystemMap } from "@voxium/core";
+import { channelsInWords, domainsOf, inSystemMap, onlyInWords, type DraftEvidence, type SystemMap } from "@voxium/core";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { needPlan } from "@/lib/billing";
@@ -125,6 +125,64 @@ export default async function SystemPage({ params, searchParams }: Props) {
           ) : (
             <SystemDiagram nodes={[]} edges={picture.edges} height={0} repoLabel={label} />
           )}
+        </>
+      )}
+
+      {currentMap && domainsOf(currentMap).length > 0 && (
+        <>
+          <h2>How domains talk</h2>
+          <p className="muted small">
+            {currentMap.communication ? (
+              <>
+                Services of different domains talk {onlyInWords(currentMap.communication.betweenDomains)}
+                {currentMap.communication.allow?.length ? ", except for the pairs below" : ""}. A client import, URL, address or manifest link between them
+                fails the check unless the map lists a use over HTTP or gRPC that the rule allows. Services in one domain, and services with no domain, are
+                not limited.
+              </>
+            ) : (
+              <>Services are grouped into domains, but no rule limits how domains talk yet. Add one under Change the map.</>
+            )}
+          </p>
+          <TableWrap>
+            <table>
+              <thead>
+                <tr>
+                  <th>Domain</th>
+                  <th>Services</th>
+                </tr>
+              </thead>
+              <tbody>
+                {domainsOf(currentMap).map((d) => (
+                  <tr key={d}>
+                    <td>{d}</td>
+                    <td>{currentMap.services.filter((s) => s.domain === d).map((s) => s.name).sort().join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          {currentMap.communication?.allow?.length ? (
+            <TableWrap>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Services of</th>
+                    <th>May also call services of</th>
+                    <th>How</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {currentMap.communication.allow.map((a) => (
+                    <tr key={`${a.from}\u0000${a.to}`}>
+                      <td>{a.from}</td>
+                      <td>{a.to}</td>
+                      <td>{channelsInWords(a.channels).replace(/^over /, "")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          ) : null}
         </>
       )}
 

@@ -44,11 +44,16 @@ export function SystemDiagram({ nodes, edges, height, repoLabel }: { nodes: Diag
           })}
           {nodes.map((n) => (
             <g key={n.name}>
-              <title>{`${n.name}, in ${repoLabel(n.repo)}`}</title>
+              <title>{`${n.name}, in ${repoLabel(n.repo)}${n.domain ? `, domain ${n.domain}` : ""}`}</title>
               <rect x={n.x} y={n.y} width={DIAGRAM.boxW} height={DIAGRAM.boxH} rx={8} fill="var(--panel)" stroke={bad.some((e) => e.from === n.name) ? "var(--bad)" : "var(--line)"} />
-              <text x={n.x + DIAGRAM.boxW / 2} y={n.y + DIAGRAM.boxH / 2 + 4} textAnchor="middle" fill="var(--text)" fontSize={12}>
+              <text x={n.x + DIAGRAM.boxW / 2} y={n.y + DIAGRAM.boxH / 2 + (n.domain ? -2 : 4)} textAnchor="middle" fill="var(--text)" fontSize={12}>
                 {short(n.name)}
               </text>
+              {n.domain && (
+                <text x={n.x + DIAGRAM.boxW / 2} y={n.y + DIAGRAM.boxH / 2 + 12} textAnchor="middle" fill="var(--muted)" fontSize={10}>
+                  {short(n.domain)}
+                </text>
+              )}
             </g>
           ))}
           {/* The counts of calls the map does not allow, last, so that no box or line covers them. */}

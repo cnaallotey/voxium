@@ -442,7 +442,7 @@ export function checkArchitecture(
 
   // Services are called by URL, address, variable or link only where the map lets them.
   for (const r of ruleOf(arch, "service_calls")) {
-    for (const f of callFindings(r, graph, (file) => ignored(file) || isIgnored(file))) add({ ruleId: r.id, severity: r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
+    for (const f of callFindings(r, graph, (file) => ignored(file) || isIgnored(file), arch.meta?.system?.services.length === 1 ? arch.meta.system.uses?.map((u) => u.service) : [])) add({ ruleId: r.id, severity: r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
   }
 
   // Layer and dependency denial rules, evaluated per file edge.
@@ -463,16 +463,23 @@ export function checkArchitecture(
         if (hit) {
           // The system map's rule says which service the package is the client of.
           const service = r.system?.services && Object.hasOwn(r.system.services, hit) ? r.system.services[hit] : undefined;
+          // A service the map lists as used, whose client is forbidden all the same, is used only through events.
+          // Only a repository that is one service says exactly whom it uses; with several, keep the general wording.
+          const events = !!service && arch.meta?.system?.services.length === 1 && !!arch.meta.system.uses?.some((u) => u.service === service);
           add({
             ruleId: r.id,
             severity: r.severity,
             file: d.from,
             line: d.line,
             key: d.via ? `${d.from}->${throughTarget(d)}=>${d.pkg}` : `${d.from}->${d.pkg}`,
-            message: service
+            message: events
+              ? `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, the client of the ${service} service, which this repository may reach only through events: the system map's communication rule allows no direct calls between their domains.`
+              : service
               ? `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, the client of the ${service} service, which this repository does not use in the system map.`
               : `${d.from} ${d.via ? "reaches" : "imports"} package "${d.pkg}"${through}, which module "${d.fromMod}" must not use.`,
-            fix: service
+            fix: events
+              ? `Publish or subscribe to ${service}'s events instead, or ask an Owner or Team Leader to allow direct calls between the two domains on the organization's System page.${viaFix}`
+              : service
               ? `Call a service this one already uses, or ask an Owner or Team Leader to add it as a user of ${service}'s API on the organization's System page.${viaFix}`
               : `Move this usage into the module that is allowed to use "${d.pkg}" and call it from there.${viaFix}`,
             rationale: r.rationale,

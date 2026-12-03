@@ -481,6 +481,14 @@ const contracts: Guide = {
           calling that service. Only hosts that cannot be public are read, so <code>auth.example.com</code> never counts as a service called auth.
         </li>
         <li>
+          Put services into <strong>domains</strong>, such as payments or catalog, and say how services of different domains may talk: for example{" "}
+          <strong>only through events</strong>, with pairs of domains allowed more where you need it. A map whose uses break this cannot be saved. In
+          code, a client import, a URL, an address or a manifest link between two such domains is a direct call, so a service that uses another only
+          through events fails <code>SYS-CALLS</code>, <code>SYS-URLS</code> or <code>SYS-SERVICES</code> when it calls it directly. Agents hear the
+          same from <code>check_service_call</code> before they write the call. In a repository that holds several services, a client import is
+          forbidden only when none of them may call that service directly; URLs and imports between their folders are judged per service.
+        </li>
+        <li>
           List your <strong>data</strong>: tables, topics and buckets, each with the one service that owns it. Each repository then gets a rule,{" "}
           <code>SYS-DATA</code>: only the owner&apos;s code may write a table, publish to a topic or write to a bucket.
           <ul>

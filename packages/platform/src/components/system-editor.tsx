@@ -11,6 +11,16 @@ interface Service {
   description?: string;
   paths?: string[];
   clients?: string[];
+  domain?: string;
+}
+interface Pair {
+  from: string;
+  to: string;
+  channels: Channel[];
+}
+interface Communication {
+  betweenDomains: Channel[];
+  allow?: Pair[];
 }
 interface Contract {
   path: string;
@@ -29,6 +39,7 @@ export interface EditorMap {
   services: Service[];
   contracts: Contract[];
   data?: DataItem[];
+  communication?: Communication;
 }
 
 interface Props {
@@ -68,7 +79,15 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
   // What was typed in each client field, so a trailing comma is not swallowed while typing.
   const [clientText, setClientText] = useState<Record<number, string>>({});
   const [pathText, setPathText] = useState<Record<number, string>>({});
+  const [comm, setComm] = useState<Communication | null>(map.communication ?? null);
   const names = useMemo(() => services.map((s) => s.name.trim()).filter(Boolean), [services]);
+  const domains = useMemo(() => [...new Set(services.map((s) => s.domain?.trim()).filter((d): d is string => !!d))].sort(), [services]);
+  // Channels kept in one order, so the same choice is the same map.
+  const ordered = (list: Channel[]) => CHANNELS.map(([c]) => c).filter((c) => list.includes(c));
+  const flip = (list: Channel[], c: Channel, on: boolean) => ordered(on ? [...list, c] : list.filter((x) => x !== c));
+  const pairs = comm?.allow ?? [];
+  const setPairs = (next: Pair[]) => setComm((c) => (c ? { ...c, allow: next } : c));
+  const setPair = (i: number, patch: Partial<Pair>) => setPairs(pairs.map((p, j) => (j === i ? { ...p, ...patch } : p)));
 
   const setService = (i: number, patch: Partial<Service>) => setServices((list) => list.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const removeService = (i: number) => {
@@ -99,6 +118,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       if (s.description?.trim()) out.description = s.description.trim();
       if (s.paths?.length) out.paths = s.paths;
       if (s.clients?.length) out.clients = s.clients;
+      if (s.domain?.trim()) out.domain = s.domain.trim();
       return out;
     }),
     contracts: contracts.map((c) => {
@@ -115,6 +135,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
           }),
         }
       : {}),
+    ...(comm ? { communication: { betweenDomains: comm.betweenDomains, ...(pairs.length ? { allow: pairs } : {}) } } : {}),
   });
 
   return (
@@ -141,6 +162,10 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
                 </option>
               ))}
             </select>
+          </label>
+          <label>
+            Domain (optional)
+            <input type="text" list="sys-domains" value={s.domain ?? ""} maxLength={64} onChange={(e) => setService(i, { domain: e.target.value })} placeholder="payments" spellCheck={false} />
           </label>
           <label className="sys-wide">
             What it does (optional)
@@ -192,6 +217,79 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       <button type="button" className="secondary" onClick={() => setServices((list) => [...list, { name: "", repo: "" }])}>
         Add a service
       </button>
+      <datalist id="sys-domains">
+        {domains.map((d) => (
+          <option key={d} value={d} />
+        ))}
+      </datalist>
+
+      <h3>How domains talk</h3>
+      <p className="muted">
+        Give services a domain above, such as payments or catalog. Then you can limit how services of different domains talk, for example only
+        through events. Services in one domain, and services with no domain, are not limited.
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={!!comm} onChange={(e) => setComm(e.target.checked ? { betweenDomains: ["event"] } : null)} disabled={!comm && domains.length < 2} /> Limit how services
+        of different domains talk
+      </label>
+      {!comm && domains.length < 2 && <p className="muted small">Put services in at least two domains first.</p>}
+      {comm && (
+        <fieldset className="card sys-row">
+          <div className="sys-wide">
+            <span className="sys-label">Between any two domains, services may talk over</span>
+            <ul className="sys-users">
+              {CHANNELS.map(([c, label]) => (
+                <li key={c}>
+                  <label className="check">
+                    <input type="checkbox" checked={comm.betweenDomains.includes(c)} onChange={(e) => setComm({ ...comm, betweenDomains: flip(comm.betweenDomains, c, e.target.checked) })} /> {label}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <span className="muted small">
+              A use the map lists must keep to this. A client import, URL, address or manifest link between two domains counts as a direct call: it fails
+              the check unless the map lists a use over HTTP or gRPC.{comm.betweenDomains.length === 0 ? " With nothing ticked, domains do not talk at all." : ""}
+            </span>
+          </div>
+          <div className="sys-wide">
+            <span className="sys-label">Pairs of domains that may do more (one way: services of the first may call services of the second)</span>
+            {pairs.length === 0 && <p className="muted small">None.</p>}
+            {pairs.map((p, i) => (
+              <div className="sys-pair" key={i}>
+                <select aria-label="Services of" value={p.from} onChange={(e) => setPair(i, { from: e.target.value })} required>
+                  <option value="">Domain</option>
+                  {domains.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted">may call</span>
+                <select aria-label="Services of the domain called" value={p.to} onChange={(e) => setPair(i, { to: e.target.value })} required>
+                  <option value="">Domain</option>
+                  {domains.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <span className="muted">over</span>
+                {CHANNELS.map(([c, label]) => (
+                  <label className="check" key={c}>
+                    <input type="checkbox" checked={p.channels.includes(c)} onChange={(e) => setPair(i, { channels: flip(p.channels, c, e.target.checked) })} /> {label}
+                  </label>
+                ))}
+                <button type="button" className="danger small-btn" onClick={() => setPairs(pairs.filter((_, j) => j !== i))}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <button type="button" className="secondary small-btn" onClick={() => setPairs([...pairs, { from: "", to: "", channels: ["http"] }])} disabled={domains.length < 2}>
+              Add a pair of domains
+            </button>
+          </div>
+        </fieldset>
+      )}
 
       <h3>Contracts</h3>
       <p className="muted">

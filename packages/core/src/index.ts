@@ -82,6 +82,8 @@ export { findSends, sameTarget } from "./sends.js";
 export type { DataKind } from "./data.js";
 export { applySystemMap, dataRule, inSystemMap, urlsRule, MAX_MAP_BYTES, MAX_MAP_CONTRACTS, MAX_SERVICES, systemMapErrors, systemSlice } from "./system.js";
 export { draftSystemMap, MAX_DRAFT_FILE_BYTES, wantForDraft } from "./system-draft.js";
+export { channelsInWords, communicationErrors, domainsOf, onlyInWords, limitOf, MAX_DOMAIN_PAIRS, MAX_DOMAINS } from "./communication.js";
+export type { DomainAllowance, SystemCommunication } from "./communication.js";
 export type { DraftEvidence, RepoSnapshot, SystemDraft } from "./system-draft.js";
 export type { SystemApplied, SystemConsumer, SystemContract, SystemDataItem, SystemMap, SystemMapVersion, SystemService } from "./system.js";
 export {

@@ -82,7 +82,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const drafted = draftSystemMap(snapshots, base);
     const evidence = [...drafted.evidence, ...problems];
     if (mine.length > picked.length) evidence.push({ repo: "", text: `Read ${picked.length} of the ${mine.length} repositories you can open. Draft again after saving to read more.`, confidence: "medium" });
-    const text = `${JSON.stringify({ services: drafted.map.services, contracts: drafted.map.contracts, ...(drafted.map.data?.length ? { data: drafted.map.data } : {}) }, null, 2)}\n`;
+    const text = `${JSON.stringify({ services: drafted.map.services, contracts: drafted.map.contracts, ...(drafted.map.data?.length ? { data: drafted.map.data } : {}), ...(drafted.map.communication ? { communication: drafted.map.communication } : {}) }, null, 2)}\n`;
     const note = draft && draft.based_on === version ? draft.note : `Drafted by Voxium from ${snapshots.length} ${snapshots.length === 1 ? "repository" : "repositories"}, then reviewed`;
     await saveSystemDraft(env.DB, { org_id: org.id, based_on: version, map_json: text, note, user_id: user.id, evidence_json: JSON.stringify(evidence.slice(0, 300)) });
     await audit(env.DB, org.id, user.id, "system_map_drafted", `${snapshots.length} repositories read`);
