@@ -1,6 +1,7 @@
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Icon, PageHero, PrimaryCta, SectionHead, type IconName } from "@/components/marketing";
 import { FeltScene } from "@/components/felt";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { TileField } from "@/components/marketing-art";
 import { ToolCall } from "@/components/product-snips";
 import "../home.css";
@@ -102,9 +103,10 @@ export default async function Agents() {
   const signedIn = Boolean(await currentUser().catch(() => null));
   return (
     <>
+      <JungleDefs />
       <PageHero
         label="For agents"
-        scene={<FeltScene name="agents" set="clouds" cast={["note", "bit", "vox", "loop", "tag"]} className="mk-page-scene" />}
+        scene={<FeltScene name="agents" set="jungle" cast={["note", "bit", "vox", "loop", "tag"]} className="mk-page-scene" />}
         title={
           <>
             Give agents the rules <span className="soft-text">before they write.</span>
@@ -121,6 +123,7 @@ export default async function Agents() {
       </PageHero>
 
       <section className="mk-section">
+        <JungleCanopy seed={31} fly />
         <div className="mk-wrap mk-split">
           <SectionHead
             n="01"
@@ -157,6 +160,7 @@ export default async function Agents() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={32} sparse narrow dart />
         <div className="mk-wrap">
           <SectionHead
             n="02"
@@ -198,8 +202,11 @@ export default async function Agents() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={33} narrow fly />
         <div className="mk-wrap">
-          <SectionHead n="03" label="MCP server" title="Tools an agent calls while it works." sub="From voxium mcp, working from the rules in the repository, or from the hosted server for agents in the cloud." center />
+          <JungleHead left="b" right="c" fly="right">
+            <SectionHead n="03" label="MCP server" title="Tools an agent calls while it works." sub="From voxium mcp, working from the rules in the repository, or from the hosted server for agents in the cloud." center />
+          </JungleHead>
           <div className="mk-tiles-card" data-reveal>
             <TileField />
           </div>
@@ -223,6 +230,7 @@ export default async function Agents() {
       </section>
 
       <section className="mk-section" id="connect">
+        <JungleCanopy seed={34} dart />
         <div className="mk-wrap">
           <SectionHead n="04" label="Connect your agent" title="One entry in your agent's settings." sub="The agent rules need nothing: agents read them from the repository. For the tools, add Voxium as an MCP server." />
           <div className="mk-tabs mk-connect" data-reveal>
@@ -258,6 +266,7 @@ export default async function Agents() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={35} sparse narrow />
         <div className="mk-wrap">
           <SectionHead n="05" label="Guardrails" title="What an agent cannot do.">
             <a className="mk-btn mk-btn-ghost" href="/security">
@@ -279,6 +288,7 @@ export default async function Agents() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={36} fly />
         <div className="mk-wrap">
           <SectionHead n="06" label="CLI" title="The same checks, from the terminal." />
           <div className="mk-table" data-reveal>
@@ -298,7 +308,7 @@ export default async function Agents() {
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} title="Let your agents see the architecture." />
+      <CtaBand signedIn={signedIn} jungle title="Let your agents see the architecture." />
     </>
   );
 }

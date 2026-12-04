@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Icon, PageHero, PrimaryCta, SectionHead, type IconName } from "@/components/marketing";
 import { FeltScene } from "@/components/felt";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { PrComment, RuleMini } from "@/components/marketing-art";
 import { ProductMock } from "@/components/product-mock";
 import { ServiceMapArt } from "@/components/home-sections";
@@ -102,9 +103,10 @@ export default async function HowItWorks() {
   const signedIn = Boolean(await currentUser().catch(() => null));
   return (
     <>
+      <JungleDefs />
       <PageHero
         label="How it works"
-        scene={<FeltScene name="how" set="hill" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-page-scene" />}
+        scene={<FeltScene name="how" set="jungle" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-page-scene" />}
         title={
           <>
             Define once. Feed every agent. <span className="soft-text">Enforce on every change.</span>
@@ -121,6 +123,7 @@ export default async function HowItWorks() {
       </PageHero>
 
       <section className="mk-section">
+        <JungleCanopy seed={21} fly />
         <div className="mk-wrap">
           <SectionHead n="01" label="The loop" title="Four steps. One source of truth." />
           <ol className="mk-steps">
@@ -138,6 +141,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={22} sparse narrow dart />
         <div className="mk-wrap mk-split">
           <SectionHead
             n="02"
@@ -150,6 +154,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={23} narrow fly />
         <div className="mk-wrap">
           <SectionHead
             n="03"
@@ -183,6 +188,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={24} dart />
         <div className="mk-wrap">
           <SectionHead
             n="04"
@@ -213,8 +219,11 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section mk-heat">
+        <JungleCanopy seed={25} sparse narrow />
         <div className="mk-wrap">
-          <SectionHead n="05" label="Rules" title="Say what your architecture means." center />
+          <JungleHead left="c" right="a">
+            <SectionHead n="05" label="Rules" title="Say what your architecture means." center />
+          </JungleHead>
           <div className="mk-rules">
             {RULES.map((r, i) => (
               <article key={r.title} className="mk-rule" data-reveal>
@@ -231,6 +240,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={26} fly />
         <div className="mk-wrap">
           <SectionHead
             n="06"
@@ -258,6 +268,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={27} sparse dart />
         <div className="mk-wrap">
           <SectionHead n="07" label="And the rest" title="Room for the real world." />
           <div className="mk-cards">
@@ -275,6 +286,7 @@ export default async function HowItWorks() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={28} narrow fly />
         <div className="mk-wrap">
           <SectionHead
             n="08"
@@ -289,7 +301,7 @@ export default async function HowItWorks() {
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

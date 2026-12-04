@@ -11,6 +11,9 @@ import { FeltScene } from "@/components/felt";
 import { LogoStrip } from "@/components/logo-strip";
 import { Compare, Explainer, GetStarted, Services, Trust } from "@/components/home-sections";
 import { Coverage, Principle, UseCases } from "@/components/home-more";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
+import { LanguageStrip } from "@/components/language-strip";
+import { CustomerStrip } from "@/components/customer-strip";
 import "./home.css";
 
 export const dynamic = "force-dynamic";
@@ -166,6 +169,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: STRUCTURED }} />
+      <JungleDefs />
       {/* Hero: the title set large, the felt cast on a branch under it, then the running dashboard */}
       <section className="mk-hero">
         <div className="mk-wrap mk-hero-in">
@@ -202,7 +206,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
             </div>
           </div>
         </div>
-        <FeltScene name="hero" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-hero-scene" />
+        <FeltScene name="hero" set="jungle" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-hero-scene" />
       </section>
       <section className="mk-hero-after">
         <div className="mk-wrap">
@@ -214,10 +218,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           </Desktop>
           <p className="mk-note">Example data</p>
         </div>
+        <LanguageStrip />
+        <CustomerStrip />
       </section>
 
       {/* 01 The platform */}
       <section className="mk-section" id="platform">
+        <JungleCanopy seed={1} fly />
         <div className="mk-wrap">
           <div className="mk-statement-row">
             <Eyebrow n="01">The platform</Eyebrow>
@@ -246,8 +253,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 02 The problem */}
       <section className="mk-section">
+        <JungleCanopy seed={2} sparse narrow dart />
         <div className="mk-wrap">
-          <SectionHead n="02" label="Why drift happens" title="Tests pass. Features work. The codebase drifts." center />
+          <JungleHead left="a" right="b" fly="left">
+            <SectionHead n="02" label="Why drift happens" title="Tests pass. Features work. The codebase drifts." center />
+          </JungleHead>
           <div className="mk-problem">
             <ol className="mk-numbered">
               {PROBLEMS.map(([title, text], i) => (
@@ -274,14 +284,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 04 Everywhere */}
       <section className="mk-section">
+        <JungleCanopy seed={4} narrow fly />
         <div className="mk-wrap">
-          <SectionHead
-            n="04"
-            label="Everywhere it matters"
-            title="One architecture. Every agent, every pull request."
-            sub="The same rules reach the files agents read, the tools they call, the check on every pull request and the CLI in your terminal."
-            center
-          />
+          <JungleHead left="c" right="a" fly="right">
+            <SectionHead
+              n="04"
+              label="Everywhere it matters"
+              title="One architecture. Every agent, every pull request."
+              sub="The same rules reach the files agents read, the tools they call, the check on every pull request and the CLI in your terminal."
+              center
+            />
+          </JungleHead>
           <div className="mk-tiles-card" data-reveal>
             <TileField />
             <FeltScene name="tiles" cast={["bit", "vox", "loop"]} className="mk-tiles-scene" />
@@ -291,6 +304,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 05 Tools */}
       <section className="mk-section">
+        <JungleCanopy seed={5} dart />
         <div className="mk-wrap">
           <SectionHead n="05" label="Meet your agent's new tools" title="A little architecture. At every step of the change." center />
         </div>
@@ -323,14 +337,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 06 Rules, on a grey band */}
       <section className="mk-section mk-heat">
+        <JungleCanopy seed={6} sparse narrow />
         <div className="mk-wrap">
-          <SectionHead
-            n="06"
-            label="Small rules. Big structure."
-            title="Start with what your architecture already means."
-            sub="Voxium proposes these from your import graph, and records today's violations as a baseline so day one is green."
-            center
-          />
+          <JungleHead left="b" right="c">
+            <SectionHead
+              n="06"
+              label="Small rules. Big structure."
+              title="Start with what your architecture already means."
+              sub="Voxium proposes these from your import graph, and records today's violations as a baseline so day one is green."
+              center
+            />
+          </JungleHead>
           <div className="mk-rules">
             {RULES.map((r, i) => (
               <article key={r.title} className="mk-rule" data-reveal>
@@ -347,6 +364,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 07 In the pull request */}
       <section className="mk-section">
+        <JungleCanopy seed={7} fly />
         <div className="mk-wrap">
           <SectionHead n="07" label="In the pull request" title="A clear, fixable reason. On the line that broke it." />
         </div>
@@ -400,6 +418,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 15 Pricing */}
       <section className="mk-section">
+        <JungleCanopy seed={15} sparse dart />
         <div className="mk-wrap">
           <SectionHead n="15" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One price for the whole organization, with developers included, monthly or yearly. Cancel any time. Enterprise by contract." : "Plans and prices are not final yet."}>
             <a className="mk-btn mk-btn-ghost" href="/pricing">
@@ -487,8 +506,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 16 FAQ */}
       <section className="mk-section" id="faq">
+        <JungleCanopy seed={16} narrow fly />
         <div className="mk-wrap">
-          <SectionHead n="16" label="A little more clarity" title="Answers to the questions that come up first." center />
+          <JungleHead left="a" right="c" fly="left">
+            <SectionHead n="16" label="A little more clarity" title="Answers to the questions that come up first." center />
+          </JungleHead>
           <div className="mk-faq-layout">
             <aside className="mk-ask-card" data-reveal>
               <h3>Got questions?</h3>
@@ -518,7 +540,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

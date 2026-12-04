@@ -1,0 +1,469 @@
+/* ── The jungle of the home page (components/jungle.tsx) ─────────────────────────────────────────────────────────────
+ * Flat leaves standing at different depths in CSS 3D. Each sways from its stem and bends towards and away from the
+ * reader; the clump turns or unfolds with the scroll, so near leaves slide over far ones. A leaf's size is in units
+ * (--u): the clump's width beside a heading, the band's height in a canopy. Nothing reaches the text: the canopy stays
+ * in a section's top padding and the clumps beside a heading only show where the room beside it is empty. */
+
+.mk .jg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.mk .jg {
+  pointer-events: none;
+  view-timeline: --jg block;
+}
+.mk .jg-rig {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* A leaf: stem at (--x, --y), the box standing on it. */
+.mk .jg-leaf {
+  --w: calc(var(--s) * var(--u));
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  height: var(--w);
+  margin: calc(var(--w) * -0.983) 0 0 calc(var(--w) * -0.5);
+  transform-origin: 50% 98.3%;
+  transform: translateZ(var(--z)) rotate(var(--a));
+  transform-style: preserve-3d;
+}
+.mk .jg-sway {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 98.3%;
+  animation: jg-sway var(--d) ease-in-out var(--dl) infinite alternate paused;
+}
+
+/* A vine: hangs from the top and swings, twisting in depth. */
+.mk .jg-vine {
+  --vw: calc(var(--w) * var(--u));
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--vw);
+  height: calc(var(--vw) * 5);
+  margin-left: calc(var(--vw) * -0.5);
+  transform: translateZ(var(--z));
+  transform-style: preserve-3d;
+}
+.mk .jg-vine svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 0;
+  animation: jg-swing var(--d) ease-in-out var(--dl) infinite alternate paused;
+}
+
+/* A butterfly: a box the size of the clump carries it round a loop; its wings beat in 3D. */
+.mk .jg-flight {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  animation: jg-flight-a 17s ease-in-out infinite paused;
+}
+.mk .jg-flight.b {
+  animation-name: jg-flight-b;
+  animation-duration: 19s;
+}
+.mk .jg-flight.c {
+  animation-name: jg-flight-c;
+  animation-duration: 26s;
+}
+.mk .jg-fly {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  transform-style: preserve-3d;
+  animation: jg-bob 1.3s ease-in-out infinite alternate paused;
+}
+.mk .jg-fly::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 6px;
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  background: #1a0d06;
+}
+.mk .jg-wing {
+  position: absolute;
+  left: calc(15px - 0.7px);
+  top: 4.5px;
+  width: 15px;
+  height: 21px;
+  transform-origin: 5% 50%;
+  animation: jg-flap-r 0.2s ease-in-out infinite alternate paused;
+}
+.mk .jg-wing.l {
+  animation-name: jg-flap-l;
+}
+
+/* A dragonfly: carried like a butterfly, wings a blur. */
+.mk .jg-flight.d {
+  animation-name: jg-flight-d;
+  animation-duration: 15s;
+}
+.mk .jg-flight.e {
+  animation-name: jg-flight-e;
+  animation-duration: 18s;
+}
+.mk .jg-dfly {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 29px;
+  overflow: visible;
+  transform: translateZ(40px) rotate(-84deg);
+}
+.mk .jg-buzz {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: felt-buzz 0.08s linear infinite alternate paused;
+}
+
+/* Dew: gathers at a leaf tip, swells, falls and is gone, inside the band. */
+.mk .jg-drop {
+  --dw: max(4px, calc(0.07 * var(--u)));
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--dw);
+  height: calc(var(--dw) * 1.4);
+  margin-left: calc(var(--dw) * -0.5);
+  transform: translateZ(20px);
+  opacity: 0;
+  animation: jg-drip var(--d) ease-in var(--dl) infinite paused;
+}
+.mk .jg-drop svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A parrot on a branch, and a frog: placed like a leaf, on their feet. They move with the felt animals' keyframes
+ * (felt-peck, felt-tail, felt-puff, felt-blink, and felt-buzz for the dragonfly, in jungle-felt.css). */
+.mk .jg-perch,
+.mk .jg-frog {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translateZ(var(--z));
+}
+.mk .jg-perch {
+  --pw: calc(0.9 * var(--u));
+  width: var(--pw);
+  height: calc(var(--pw) * 0.75);
+  margin: calc(var(--pw) * -0.4375) 0 0 calc(var(--pw) * -0.625);
+}
+.mk .jg-frog {
+  --fw: calc(0.26 * var(--u));
+  width: var(--fw);
+  height: calc(var(--fw) * 0.667);
+  margin: calc(var(--fw) * -0.639) 0 0 calc(var(--fw) * -0.5);
+}
+.mk :is(.jg-perch, .jg-frog) svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.mk .jg-phead {
+  transform-box: fill-box;
+  transform-origin: 80% 90%;
+  animation: felt-peck 2.8s ease-in-out infinite paused;
+}
+.mk .jg-tail {
+  transform-box: fill-box;
+  transform-origin: 30% 0;
+  animation: felt-tail 3.6s ease-in-out infinite alternate paused;
+}
+.mk .jg-throat {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: felt-puff 3.4s ease-in-out infinite paused;
+}
+.mk .jg-pupils {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: felt-blink 5.2s linear infinite paused;
+}
+
+.mk .jg.on :is(.jg-sway, .jg-vine svg, .jg-flight, .jg-fly, .jg-wing, .jg-buzz, .jg-drop, .jg-phead, .jg-tail, .jg-throat, .jg-pupils) {
+  animation-play-state: running;
+}
+
+/* ── Beside a centred heading: clumps growing in from both edges of the sheet ── */
+.mk .jg-head {
+  position: relative;
+}
+.mk .jg-flank {
+  display: none;
+}
+@media (min-width: 1200px) {
+  .mk .jg-flank {
+    --u: 100cqw;
+    display: block;
+    position: absolute;
+    top: -130px;
+    bottom: 0;
+    width: min(340px, calc(50vw - 494px));
+    container-type: inline-size;
+    perspective: 900px;
+    perspective-origin: 30% 60%;
+  }
+  /* The heading is at most 920px wide and centred, so each clump ends 24px short of it. */
+  .mk .jg-flank.left {
+    right: calc(50% + 484px);
+  }
+  .mk .jg-flank.right {
+    left: calc(50% + 484px);
+    scale: -1 1;
+  }
+  .mk .jg-flank .jg-rig {
+    transform-origin: 0 60%;
+  }
+}
+
+/* ── Hanging from the top edge of a sheet, inside its top padding ── */
+.mk .jg-canopy {
+  --u: 100cqh;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 112px;
+  container-type: size;
+  perspective: 800px;
+  perspective-origin: 50% 0;
+}
+.mk .jg-canopy .jg-rig {
+  transform-origin: 50% 0;
+}
+@media (min-width: 1200px) {
+  .mk .jg-canopy.narrow {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .mk .jg-canopy {
+    height: 64px;
+  }
+}
+@media (max-width: 720px) {
+  .mk .jg-canopy {
+    height: 46px;
+  }
+}
+
+/* With scroll timelines: leaves grow out from their stems as the piece comes up, a clump beside a heading turns in
+ * depth, and a canopy unfolds down from the edge. */
+@supports (animation-timeline: view()) {
+  .mk .jg-leaf {
+    animation: jg-grow linear both;
+    animation-timeline: --jg;
+    animation-range: entry var(--g0, 0%) cover 42%;
+  }
+  .mk .jg-flank .jg-rig {
+    animation: jg-turn linear both;
+    animation-timeline: --jg;
+    animation-range: cover 0% cover 100%;
+  }
+  .mk .jg-canopy .jg-rig {
+    animation: jg-unfold linear both;
+    animation-timeline: --jg;
+    animation-range: entry 0% cover 45%;
+  }
+}
+
+@keyframes jg-sway {
+  from {
+    transform: rotateZ(-3.5deg) rotateX(12deg);
+  }
+  to {
+    transform: rotateZ(3.5deg) rotateX(-14deg);
+  }
+}
+@keyframes jg-swing {
+  from {
+    transform: rotateZ(5deg) rotateY(-40deg);
+  }
+  to {
+    transform: rotateZ(-5deg) rotateY(40deg);
+  }
+}
+@keyframes jg-grow {
+  from {
+    scale: 0.15;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes jg-turn {
+  from {
+    transform: rotateY(16deg) rotateX(5deg);
+  }
+  to {
+    transform: rotateY(-10deg) rotateX(-4deg);
+  }
+}
+@keyframes jg-unfold {
+  from {
+    transform: rotateX(-72deg);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes jg-bob {
+  from {
+    transform: translateZ(40px) rotateX(50deg) rotateZ(-14deg) translateY(0);
+  }
+  to {
+    transform: translateZ(40px) rotateX(50deg) rotateZ(10deg) translateY(-8px);
+  }
+}
+@keyframes jg-flap-r {
+  from {
+    transform: rotateY(6deg);
+  }
+  to {
+    transform: rotateY(74deg);
+  }
+}
+@keyframes jg-flap-l {
+  from {
+    transform: rotateY(174deg);
+  }
+  to {
+    transform: rotateY(106deg);
+  }
+}
+/* Loops in fractions of the clump, kept clear of its inner edge. */
+@keyframes jg-flight-a {
+  0%,
+  100% {
+    translate: 14% 52%;
+  }
+  24% {
+    translate: 44% 30%;
+  }
+  50% {
+    translate: 26% 14%;
+  }
+  76% {
+    translate: 52% 40%;
+  }
+}
+@keyframes jg-flight-b {
+  0%,
+  100% {
+    translate: 40% 20%;
+  }
+  30% {
+    translate: 16% 40%;
+  }
+  55% {
+    translate: 50% 56%;
+  }
+  80% {
+    translate: 28% 30%;
+  }
+}
+@keyframes jg-flight-d {
+  0%,
+  100% {
+    translate: 12% 10%;
+  }
+  10%,
+  24% {
+    translate: 30% 18%;
+  }
+  34%,
+  50% {
+    translate: 58% 6%;
+  }
+  60%,
+  74% {
+    translate: 82% 20%;
+  }
+  86% {
+    translate: 46% 12%;
+  }
+}
+@keyframes jg-flight-e {
+  0%,
+  100% {
+    translate: 86% 14%;
+  }
+  12%,
+  28% {
+    translate: 64% 4%;
+  }
+  40%,
+  56% {
+    translate: 22% 18%;
+  }
+  70%,
+  84% {
+    translate: 8% 6%;
+  }
+}
+@keyframes jg-drip {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+    scale: 0.2;
+  }
+  30% {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  62% {
+    opacity: 1;
+    scale: 1.08 1;
+    translate: 0 2px;
+  }
+  84% {
+    opacity: 1;
+    translate: 0 30cqh;
+    scale: 0.9 1.1;
+  }
+  90%,
+  100% {
+    opacity: 0;
+    translate: 0 34cqh;
+  }
+}
+@keyframes jg-flight-c {
+  0%,
+  100% {
+    translate: 6% 8%;
+  }
+  25% {
+    translate: 30% 30%;
+  }
+  50% {
+    translate: 64% 4%;
+  }
+  75% {
+    translate: 88% 26%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk :is(.jg-sway, .jg-vine svg, .jg-flight, .jg-fly, .jg-wing, .jg-leaf, .jg-rig, .jg-buzz, .jg-drop, .jg-phead, .jg-tail, .jg-throat, .jg-pupils) {
+    animation: none;
+  }
+}

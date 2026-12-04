@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { C, f1, Felt, Flower, GREENS, Leaf, PETALS, W, circle, roundRect, seeded, type CastName, type Ids } from "./felt-kit";
+import { jungleDress } from "./felt-jungle";
 
 /*
  * The places the felt cast stands. Each setting draws what is behind the cast and in front of it, and says where each
@@ -10,9 +11,10 @@ import { C, f1, Felt, Flower, GREENS, Leaf, PETALS, W, circle, roundRect, seeded
  *   shelves  three shelves stepping down, one per layer, with stitched arrows running down them (layers)
  *   gate     a picket fence with a gate that opens when its keeper is hovered or clicked (approvals)
  *   hill     a sunny hill in front of a darker one (getting started)
+ *   jungle   the branch, deep in a jungle: big leaves swaying behind it, flowers in front, butterflies over it
  */
 
-export type SetName = "branch" | "clouds" | "shelves" | "gate" | "hill";
+export type SetName = "branch" | "clouds" | "shelves" | "gate" | "hill" | "jungle";
 /** Where one of the cast stands. `s` overrides the usual size; `keeper` marks the one who opens the gate. */
 export type Stand = { x: number; y: number; s?: number; keeper?: boolean };
 /** `sky` is the highest point of the setting's own decoration that should always show (a sun, sparkles). */
@@ -103,8 +105,11 @@ function Cloud({ id, x, y, s = 1, className, style }: { id: Ids; x: number; y: n
 const spark = (x: number, y: number, r: number) =>
   `M${f1(x)},${f1(y - r)} Q${f1(x)},${f1(y)} ${f1(x + r)},${f1(y)} Q${f1(x)},${f1(y)} ${f1(x)},${f1(y + r)} Q${f1(x)},${f1(y)} ${f1(x - r)},${f1(y)} Q${f1(x)},${f1(y)} ${f1(x)},${f1(y - r)}Z`;
 
+/** The top edge of the branch's log. */
+const logTop = (x: number) => 270 + 7 * Math.sin(x / 150 + 0.6) - 4 * Math.sin(x / 61);
+
 function branch({ id, cast, rand }: Ctx): Built {
-  const top = (x: number) => 270 + 7 * Math.sin(x / 150 + 0.6) - 4 * Math.sin(x / 61);
+  const top = logTop;
   const leaves = Array.from({ length: 30 }, (_, i) => {
     const x = (i + rand()) * (W / 30);
     return { x, y: top(x) + 2 + rand() * 4, a: -160 + rand() * 140, s: 0.7 + rand() * 0.6, c: GREENS[i % GREENS.length] };
@@ -313,4 +318,26 @@ function hill({ id, cast }: Ctx): Built {
   };
 }
 
-export const SETS: Record<SetName, (ctx: Ctx) => Built> = { branch, clouds, shelves, gate, hill };
+/** The branch, deep in the jungle (felt-jungle.tsx): leaves in three depths, flowers, and a few animals. */
+function jungle(ctx: Ctx): Built {
+  const base = branch(ctx);
+  const dress = jungleDress({ id: ctx.id, xs: spots(ctx.cast.length), top: logTop });
+  return {
+    ...base,
+    back: (
+      <>
+        {dress.back}
+        {base.back}
+        {dress.onLog}
+      </>
+    ),
+    front: (
+      <>
+        {base.front}
+        {dress.front}
+      </>
+    ),
+  };
+}
+
+export const SETS: Record<SetName, (ctx: Ctx) => Built> = { branch, clouds, shelves, gate, hill, jungle };

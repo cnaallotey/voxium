@@ -2,6 +2,7 @@ import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketing";
 import { FeltScene } from "@/components/felt";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { LEGAL } from "@/lib/legal";
 import { PLAN_LIMITS, planAllowanceText, planPrices, priceHeadline } from "@/lib/billing";
 import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
@@ -128,9 +129,10 @@ export default async function Pricing() {
   const faq = [...FAQ, ...(prices ? FAQ_BILLING : FAQ_SOON)];
   return (
     <>
+      <JungleDefs />
       <PageHero
         label="Pricing"
-        scene={<FeltScene name="pricing" set="clouds" cast={["loop", "tag", "vox", "bit"]} className="mk-page-scene" />}
+        scene={<FeltScene name="pricing" set="jungle" cast={["loop", "tag", "vox", "bit"]} className="mk-page-scene" />}
         title={
           <>
             Free on one repository. <span className="soft-text">Plans for every team.</span>
@@ -208,8 +210,11 @@ export default async function Pricing() {
       </section>
 
       <section className="mk-section" id="compare">
+        <JungleCanopy seed={51} fly />
         <div className="mk-wrap">
-          <SectionHead n="01" label="Compare plans" title="What each plan adds." sub="Every plan checks the same rules the same way; plans decide how many private repositories, and which features, an organization can turn on." center />
+          <JungleHead left="a" right="c" fly="right">
+            <SectionHead n="01" label="Compare plans" title="What each plan adds." sub="Every plan checks the same rules the same way; plans decide how many private repositories, and which features, an organization can turn on." center />
+          </JungleHead>
           <div className="mk-cmp mk-plans-cmp" data-reveal aria-label="Plans compared">
             <table>
               <thead>
@@ -240,6 +245,7 @@ export default async function Pricing() {
       </section>
 
       <section className="mk-section" id="contact">
+        <JungleCanopy seed={52} sparse narrow dart />
         <div className="mk-wrap">
           <div className="mk-faq-layout">
             <aside className="mk-ask-card" data-reveal>
@@ -257,7 +263,7 @@ export default async function Pricing() {
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

@@ -194,11 +194,14 @@ export function CtaBand({
   title = "Your architecture. Already enforced.",
   sub = "Create an account, connect GitHub or GitLab, and review what Voxium infers. Nothing is written until you open the setup pull request.",
   signedIn,
+  jungle,
 }: {
   eyebrow?: string;
   title?: ReactNode;
   sub?: ReactNode;
   signedIn?: boolean;
+  /** The cast stands in the jungle (the home page) instead of on the plain branch. */
+  jungle?: boolean;
 }) {
   return (
     <section className="mk-section mk-close">
@@ -219,7 +222,7 @@ export function CtaBand({
           </div>
         </div>
       </div>
-      <FeltScene name="close" cast={["note", "loop", "vox", "bit", "tag"]} className="mk-close-scene" />
+      <FeltScene name="close" set={jungle ? "jungle" : "branch"} cast={["note", "loop", "vox", "bit", "tag"]} className="mk-close-scene" />
     </section>
   );
 }

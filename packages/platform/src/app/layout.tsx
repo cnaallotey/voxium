@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { getEnv } from "@/lib/env";
-import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
+import { OG_VERSION, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 import { requestTheme } from "@/lib/theme";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -22,8 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: `${SITE_NAME}: architecture guardrails for coding agents`, template: `%s` },
     description: SITE_DESCRIPTION,
     applicationName: SITE_NAME,
-    openGraph: { type: "website", siteName: SITE_NAME, images: [{ url: "/og/default.png", width: 1200, height: 630, alt: SITE_NAME }] },
-    twitter: { card: "summary_large_image", images: ["/og/default.png"] },
+    openGraph: { type: "website", siteName: SITE_NAME, images: [{ url: `/og/default.png?v=${OG_VERSION}`, width: 1200, height: 630, alt: SITE_NAME }] },
+    twitter: { card: "summary_large_image", images: [`/og/default.png?v=${OG_VERSION}`] },
     icons: {
       icon: [
         { url: "/icon.svg", type: "image/svg+xml" },

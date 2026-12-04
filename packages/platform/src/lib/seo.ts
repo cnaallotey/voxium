@@ -4,6 +4,9 @@ export const SITE_NAME = "Voxium";
 export const SITE_DESCRIPTION =
   "Architecture guardrails for teams that ship with coding agents: define your architecture once, give it to Claude Code, Cursor and Codex, and check every pull request on GitHub and GitLab.";
 
+/** Bump when public/og is redrawn, so link previews that cached the old picture fetch the new one. */
+export const OG_VERSION = 2;
+
 export type OgImage = "default" | "home" | "how-it-works" | "agents" | "pricing" | "security" | "docs";
 
 /**
@@ -12,7 +15,7 @@ export type OgImage = "default" | "home" | "how-it-works" | "agents" | "pricing"
  */
 export function pageMeta(o: { title: string; description: string; path: string; image?: OgImage; index?: boolean; type?: "website" | "article" }): Metadata {
   const title = o.title.startsWith(SITE_NAME) ? o.title : `${o.title} · ${SITE_NAME}`;
-  const image = { url: `/og/${o.image ?? "default"}.png`, width: 1200, height: 630, alt: o.title };
+  const image = { url: `/og/${o.image ?? "default"}.png?v=${OG_VERSION}`, width: 1200, height: 630, alt: o.title };
   return {
     title,
     description: o.description,
