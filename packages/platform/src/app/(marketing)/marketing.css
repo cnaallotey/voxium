@@ -399,42 +399,6 @@ html:has(.mk) body { background: light-dark(#f6f5f2, #070707); }
 .mini-verdict { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px/1 var(--mono-f); padding: 7px 10px; border-radius: 999px; margin-top: 12px; }
 .mini-verdict.ok { color: var(--ok-t); background: rgba(94, 224, 143, 0.08); border: 1px solid rgba(94, 224, 143, 0.2); }
 .mini-verdict.bad { color: var(--bad-t); background: rgba(255, 107, 94, 0.08); border: 1px solid rgba(255, 107, 94, 0.22); }
-.mini-layers { width: 100%; max-width: 260px; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-.mini-layers > div { display: flex; justify-content: space-between; padding: 9px 12px; border-radius: 10px; background: light-dark(rgba(11, 11, 10, 0.04), rgba(255, 255, 255, 0.04)); border: 1px solid var(--hair); }
-.mini-layers > div.on { border-color: rgba(255, 90, 31, 0.5); background: rgba(255, 90, 31, 0.1); }
-.mini-layers span { color: var(--fg-3); font-size: 12px; }
-.mini-layers b { font-weight: 500; }
-.mini-layers .mini-verdict { align-self: center; }
-.mini-deny { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 10px; justify-items: center; }
-.mini-deny .node { padding: 12px 16px; border-radius: 14px; background: linear-gradient(145deg, light-dark(#e3e1dc, #262626), light-dark(#efede8, #0e0e0e)); border: 1px solid var(--hair-2); font-family: var(--mono-f); font-size: 12.5px; }
-.mini-deny .link { width: 54px; height: 2px; background: repeating-linear-gradient(90deg, var(--bad-c) 0 6px, transparent 6px 10px); position: relative; display: grid; place-items: center; color: var(--bad-c); }
-.mini-deny .link svg { background: #050505; border-radius: 50%; padding: 2px; }
-.mini-deny .mini-verdict { grid-column: 1 / -1; }
-.mini-ext { width: 100%; max-width: 280px; display: flex; flex-direction: column; gap: 8px; }
-.mini-ext > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 10px; background: light-dark(rgba(11, 11, 10, 0.04), rgba(255, 255, 255, 0.04)); border: 1px solid var(--hair); }
-.mini-ext code { font-size: 11.5px; color: var(--fg-2); }
-.mini-ext .mini-verdict { align-self: center; }
-.mini-cycle { position: relative; width: 200px; text-align: center; }
-.mini-cycle svg { width: 160px; height: 110px; overflow: visible; }
-.mini-cycle circle { fill: var(--fg); }
-.mini-cycle path { fill: none; stroke: var(--fg-3); stroke-width: 1.5; }
-.mini-cycle path.bad { stroke: var(--bad-c); stroke-dasharray: 5 4; animation: mk-dash 1.2s linear infinite; }
-.mini-cycle .lbl { position: absolute; font: 500 11px/1 var(--mono-f); color: var(--fg-2); }
-.mini-cycle .l1 { left: 0; top: -14px; }
-.mini-cycle .l2 { right: 0; top: -14px; }
-.mini-cycle .l3 { left: 50%; top: 116px; transform: translateX(-50%); }
-.mini-cycle .mini-verdict { margin-top: 26px; }
-.mini-files { width: 100%; max-width: 260px; display: flex; flex-direction: column; gap: 6px; }
-.mini-files > span { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: light-dark(rgba(11, 11, 10, 0.04), rgba(255, 255, 255, 0.04)); border: 1px solid var(--hair); font-family: var(--mono-f); font-size: 12px; color: var(--fg-2); }
-.mini-files em { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--bad-t); }
-.mini-files em.ok { color: var(--ok-t); }
-.mini-files > span.bad { border-color: rgba(255, 107, 94, 0.35); }
-.mini-files .mini-verdict { align-self: center; }
-.mini-api { display: flex; flex-direction: column; align-items: center; }
-.mini-api .pkg { width: 220px; padding: 12px; border-radius: 16px; border: 1px dashed var(--hair-2); display: flex; flex-direction: column; gap: 6px; }
-.mini-api .pkg b { font-weight: 500; font-size: 12px; color: var(--fg-3); font-family: var(--mono-f); }
-.mini-api .pkg span { padding: 7px 10px; border-radius: 9px; font: 12px/1.2 var(--mono-f); color: var(--fg-3); background: light-dark(rgba(11, 11, 10, 0.03), rgba(255, 255, 255, 0.03)); }
-.mini-api .pkg .entry { color: var(--on-fg); background: var(--fg); font-weight: 500; }
 
 /* ── 06 plans ────────────────────────────────────────────── */
 .mk-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }

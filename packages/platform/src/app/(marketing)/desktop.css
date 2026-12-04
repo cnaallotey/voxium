@@ -11,12 +11,12 @@
   --dk-pad: clamp(7px, 1.2cqw, 16px);
   --dk-step: clamp(2px, 0.34cqw, 4.6px);
   container-type: inline-size;
-  perspective: 1700px;
+  perspective: min(1700px, 160vw);
   perspective-origin: 50% 20%;
 }
 .mk .dk-rig {
   position: relative;
-  margin-bottom: 11cqw;
+  margin-bottom: 15cqw;
   transform-style: preserve-3d;
   transform-origin: 50% 50%;
 }
@@ -72,6 +72,32 @@
 .mk .dk-screen .pm {
   border: 0;
   border-radius: 0;
+}
+/* On a screen narrower than the dashboard's own width, keep its wide layout and scale it down to fit
+ * (desktop-screen.tsx), undoing the phone layout the page's own breakpoints would give it. */
+.mk .dk-screen.fit .pm {
+  width: var(--dk-w);
+  zoom: var(--dk-s);
+  font-size: 13px;
+}
+.mk .dk-screen.fit .pm-body {
+  grid-template-columns: 200px 1fr;
+}
+.mk .dk-screen.fit .pm-side,
+.mk .dk-screen.fit .pm-tabs {
+  display: flex;
+}
+.mk .dk-screen.fit .pm-kpis {
+  grid-template-columns: repeat(4, 1fr);
+}
+.mk .dk-screen.fit .pm-row {
+  grid-template-columns: 1.15fr 1fr;
+}
+.mk .dk-screen.fit .pm-card strong {
+  font-size: 34px;
+}
+.mk .dk-screen.fit .pm-main {
+  padding: 22px;
 }
 .mk .dk-glare,
 .mk .dk-off {
@@ -247,27 +273,6 @@
   width: 15cqw;
   height: auto;
   transform: translateZ(3cqw);
-}
-
-/* Narrow: the monitor takes the whole width, rises on a taller neck, and the felt friend stands beside the neck. */
-@container (max-width: 759px) {
-  .mk .dk-unit {
-    width: 100%;
-    margin-left: 0;
-  }
-  .mk .dk-stand {
-    height: 22cqw;
-  }
-  .mk .dk-neck {
-    height: 40cqw;
-  }
-  .mk .dk-desk {
-    --kb-x: 10cqw;
-  }
-  .mk .dk-desk .dk-buddy {
-    left: 66cqw;
-    width: 17cqw;
-  }
 }
 
 /* Without scroll timelines: the screen switches on and the machine settles in once, when the page opens. */

@@ -146,7 +146,6 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 .mk .mk-rule:hover { transform: none; }
 .mk .mk-rule > .mk-eyebrow, .mk .mk-rule > h3, .mk .mk-rule > p:last-child { padding: 0 26px; }
 .mk .mk-rule .mini { border-radius: 0; border: 0; border-bottom: 1px solid var(--hair); background: var(--ink-2); }
-.mk .mini-deny .link svg { background: var(--ink-2); }
 
 /* Pull request examples and the closing proof row. */
 .mk .mk-example-text { border-radius: var(--r-xl); }

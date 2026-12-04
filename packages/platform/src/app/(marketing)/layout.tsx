@@ -7,6 +7,7 @@ import "./editorial.css";
 import "./sheets.css";
 import "./desktop.css";
 import "./menu.css";
+import "./iso.css";
 
 /** The public site: light or dark, rounded sheets in a grey frame under a navigation tab, and a footer with the name in dots and the theme switch. */
 export default async function MarketingLayout({ children }: { children: ReactNode }) {

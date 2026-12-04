@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
 import { Icon, type IconName } from "./marketing";
 import { Mark } from "./mark";
+import { RuleScene, type RuleKind } from "./iso-scenes";
 
 /*
  * Pictures for the marketing pages, drawn with HTML, CSS and SVG; the running dashboard is in product-mock.tsx. Every
@@ -65,105 +65,26 @@ export function TileField() {
   );
 }
 
-/** Small interfaces that show what each kind of rule catches. */
-export function RuleMini({ kind }: { kind: "layers" | "deny" | "external" | "cycles" | "naming" | "public" }) {
-  let body: ReactNode;
-  switch (kind) {
-    case "layers":
-      body = (
-        <div className="mini-layers">
-          {["ui", "services", "data"].map((l, i) => (
-            <div key={l} className={i === 1 ? "on" : ""}>
-              <b>{l}</b>
-              <span>{["412", "236", "118"][i]} files</span>
-            </div>
-          ))}
-          <p className="mini-verdict ok">
-            <Icon name="check" size={14} /> Imports point down
-          </p>
-        </div>
-      );
-      break;
-    case "deny":
-      body = (
-        <div className="mini-deny">
-          <span className="node">checkout</span>
-          <span className="link">
-            <Icon name="x" size={16} />
-          </span>
-          <span className="node">admin</span>
-          <p className="mini-verdict bad">DEP02 · checkout may not use admin</p>
-        </div>
-      );
-      break;
-    case "external":
-      body = (
-        <div className="mini-ext">
-          <div>
-            <code>import {"{ Pool }"} from "pg"</code>
-            <span className="chip ok">data</span>
-          </div>
-          <div>
-            <code>import {"{ Pool }"} from "pg"</code>
-            <span className="chip bad">ui</span>
-          </div>
-          <p className="mini-verdict bad">EXT01 · pg only in data</p>
-        </div>
-      );
-      break;
-    case "cycles":
-      body = (
-        <div className="mini-cycle">
-          <svg viewBox="0 0 160 110" aria-hidden="true">
-            <circle cx="40" cy="30" r="5" />
-            <circle cx="120" cy="30" r="5" />
-            <circle cx="80" cy="90" r="5" />
-            <path d="M47 30 H113" />
-            <path d="M117 37 L84 84" />
-            <path className="bad" d="M76 84 L43 37" />
-          </svg>
-          <span className="lbl l1">orders</span>
-          <span className="lbl l2">billing</span>
-          <span className="lbl l3">users</span>
-          <p className="mini-verdict bad">CYC01 · a cycle would close</p>
-        </div>
-      );
-      break;
-    case "naming":
-      body = (
-        <div className="mini-files">
-          <span>
-            <Icon name="file" size={14} /> UserCard.tsx <em className="ok">pascal</em>
-          </span>
-          <span>
-            <Icon name="file" size={14} /> OrderList.tsx <em className="ok">pascal</em>
-          </span>
-          <span className="bad">
-            <Icon name="file" size={14} /> user_menu.tsx <em>snake</em>
-          </span>
-          <p className="mini-verdict bad">NAME01 · components use PascalCase</p>
-        </div>
-      );
-      break;
-    case "public":
-      body = (
-        <div className="mini-api">
-          <div className="pkg">
-            <b>billing</b>
-            <span className="entry">index.ts</span>
-            <span>internal/tax.ts</span>
-            <span>internal/rates.ts</span>
-          </div>
-          <p className="mini-verdict ok">
-            <Icon name="check" size={14} /> Import billing, not its insides
-          </p>
-        </div>
-      );
-      break;
-  }
+const VERDICTS: Record<RuleKind, [string, "ok" | "bad"]> = {
+  layers: ["Imports point down", "ok"],
+  deny: ["DEP02 · checkout may not use admin", "bad"],
+  external: ["EXT01 · pg only in data", "bad"],
+  cycles: ["CYC01 · a cycle would close", "bad"],
+  naming: ["NAME01 · components use PascalCase", "bad"],
+  public: ["Import billing, not its insides", "ok"],
+};
+
+/** A small 3D scene of what each kind of rule catches, above its verdict. */
+export function RuleMini({ kind }: { kind: RuleKind }) {
+  const [text, tone] = VERDICTS[kind];
   return (
     <div className="mini" aria-hidden="true">
-      {body}
+      <div className="mini-scene">
+        <RuleScene kind={kind} />
+        <p className={`mini-verdict ${tone}`}>
+          {tone === "ok" && <Icon name="check" size={14} />} {text}
+        </p>
+      </div>
     </div>
   );
 }

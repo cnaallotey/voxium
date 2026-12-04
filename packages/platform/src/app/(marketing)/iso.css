@@ -1,0 +1,264 @@
+/* ── Isometric scenes (components/iso.tsx, iso-scenes.tsx) ───────────────────────────────────────────────────────────
+ * Solid blocks in flat colours: a light top, a mid left face and a darker right face, no shadows. Packets run along the
+ * allowed wires; the stopped one hits a red barrier that flashes. Blocks drop in the first time a scene is seen, and
+ * everything holds still for people who ask for less motion. */
+.mk .iso {
+  --iso-edge: light-dark(rgba(24, 20, 14, 0.12), rgba(255, 255, 255, 0.08));
+  --iso-wire: light-dark(rgba(24, 20, 14, 0.34), rgba(255, 255, 255, 0.32));
+  --iso-bad: #ff5f52;
+  --iso-halo: var(--ink-2);
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* Tones: top, left, right, and the ink printed on the top. */
+.mk .iso .tone-paper {
+  --t: light-dark(#ffffff, #3a3935);
+  --l: light-dark(#e7e3da, #2b2a27);
+  --r: light-dark(#d5d0c5, #201f1d);
+  --ink: var(--fg);
+  --ink-soft: var(--fg-3);
+}
+.mk .iso .tone-hot {
+  --t: #ffa47a;
+  --l: #ff6a2e;
+  --r: #d9511d;
+  --ink: #3a1406;
+  --ink-soft: rgba(58, 20, 6, 0.62);
+}
+.mk .iso .tone-ok {
+  --t: light-dark(#d3e6d6, #6e9277);
+  --l: light-dark(#aecbb4, #557a5f);
+  --r: light-dark(#93b69b, #44664d);
+  --ink: light-dark(#1c3a24, #f1f8f2);
+  --ink-soft: light-dark(rgba(28, 58, 36, 0.62), rgba(241, 248, 242, 0.7));
+}
+.mk .iso .tone-bad {
+  --t: #ffbcb4;
+  --l: #ff7a6e;
+  --r: #e2564a;
+  --ink: #4a0f0a;
+  --ink-soft: rgba(74, 15, 10, 0.66);
+}
+.mk .iso .tone-butter {
+  --t: #f7df96;
+  --l: #ebc865;
+  --r: #d3ac46;
+  --ink: #3b2e07;
+  --ink-soft: rgba(59, 46, 7, 0.62);
+}
+.mk .iso :is(.f-t, .f-l, .f-r) {
+  stroke: var(--iso-edge);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.mk .iso .f-t {
+  fill: var(--t);
+}
+.mk .iso .f-l {
+  fill: var(--l);
+}
+.mk .iso .f-r {
+  fill: var(--r);
+}
+.mk .iso .iso-band {
+  fill: none;
+  stroke: var(--iso-edge);
+}
+.mk .iso .iso-name {
+  fill: var(--ink);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.mk .iso .iso-sub {
+  fill: var(--ink-soft);
+  font-family: var(--mono-f);
+  font-weight: 500;
+}
+.mk .iso .iso-dim {
+  opacity: 0.72;
+}
+.mk .iso .iso-tray .f-t {
+  fill: light-dark(#f3f1ec, #262523);
+  stroke-dasharray: 5 4;
+}
+
+/* Wires, arrow heads and labels. */
+.mk .iso .iso-wire {
+  fill: none;
+  stroke: var(--iso-wire);
+  stroke-width: 1.5;
+}
+.mk .iso .iso-head {
+  fill: var(--iso-wire);
+}
+.mk .iso .iso-wire.own {
+  stroke: light-dark(#7fa889, #8fbf9b);
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+}
+.mk .iso .iso-wire.bad {
+  stroke: var(--iso-bad);
+  stroke-width: 1.7;
+  stroke-dasharray: 6 5;
+}
+.mk .iso .iso-tag {
+  fill: var(--fg-2);
+  font: 500 11px var(--mono-f);
+  paint-order: stroke;
+  stroke: var(--iso-halo);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.mk .iso .iso-tag.bad {
+  fill: var(--iso-bad);
+}
+.mk .iso-mini .iso-tag {
+  font-size: 10.5px;
+}
+
+/* Packets: a short dash run along a wire, measured in hundredths of it (pathLength 100). */
+.mk .iso .iso-pkt {
+  fill: none;
+  stroke: var(--sig);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 3 300;
+  stroke-dashoffset: 3;
+  animation: iso-run var(--dur, 2.8s) linear var(--delay, 0s) infinite;
+  animation-play-state: paused;
+}
+.mk .iso .iso-pkt.bad {
+  stroke: var(--iso-bad);
+  animation-name: iso-hit;
+}
+.mk .iso .iso-wall {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: iso-flash var(--dur, 2.8s) linear var(--delay, 0s) infinite;
+  animation-play-state: paused;
+}
+.mk .iso .iso-odd {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: iso-wiggle 3.2s ease-in-out 0.6s infinite;
+  animation-play-state: paused;
+}
+.mk .iso.on :is(.iso-pkt, .iso-wall, .iso-odd) {
+  animation-play-state: running;
+}
+
+/* Entrance: blocks drop into place one after another, then the wires appear. Hovered, a block lifts. */
+.mk .iso .iso-block {
+  transition: translate 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.mk .iso.in .iso-block:hover {
+  translate: 0 -5px;
+}
+.mk .iso.armed .iso-block {
+  translate: 0 -34px;
+  opacity: 0;
+}
+.mk .iso.armed .iso-wires,
+.mk .iso.armed .iso-tag {
+  opacity: 0;
+}
+.mk .iso.armed.in .iso-block {
+  translate: none;
+  opacity: 1;
+  transition:
+    translate 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--i, 0) * 110ms),
+    opacity 0.3s calc(var(--i, 0) * 110ms);
+}
+.mk .iso.armed.in .iso-block:hover {
+  translate: 0 -5px;
+  transition-delay: 0s;
+}
+.mk .iso.armed.in :is(.iso-wires, .iso-tag) {
+  opacity: 1;
+  transition: opacity 0.5s 0.55s;
+}
+
+@keyframes iso-run {
+  from {
+    stroke-dashoffset: 3;
+  }
+  to {
+    stroke-dashoffset: -97;
+  }
+}
+@keyframes iso-hit {
+  0% {
+    stroke-dashoffset: 3;
+    opacity: 1;
+  }
+  55% {
+    stroke-dashoffset: -97;
+    opacity: 1;
+  }
+  70%,
+  100% {
+    stroke-dashoffset: -97;
+    opacity: 0;
+  }
+}
+@keyframes iso-flash {
+  0%,
+  52% {
+    scale: 1;
+    filter: none;
+  }
+  57% {
+    scale: 1.14;
+    filter: brightness(1.18) saturate(1.2);
+  }
+  80%,
+  100% {
+    scale: 1;
+    filter: none;
+  }
+}
+@keyframes iso-wiggle {
+  0%,
+  70%,
+  100% {
+    rotate: 0deg;
+  }
+  76% {
+    rotate: -2.5deg;
+  }
+  82% {
+    rotate: 2.5deg;
+  }
+  88% {
+    rotate: -1.5deg;
+  }
+}
+
+/* The small rule scenes sit above their verdict. */
+.mk .mini-scene {
+  width: 100%;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mk .mini-scene .iso {
+  max-height: 150px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk .iso :is(.iso-pkt, .iso-wall, .iso-odd) {
+    animation: none;
+  }
+  .mk .iso .iso-pkt {
+    display: none;
+  }
+  .mk .iso.armed :is(.iso-block, .iso-wires, .iso-tag) {
+    translate: none;
+    opacity: 1;
+    transition: none;
+  }
+}

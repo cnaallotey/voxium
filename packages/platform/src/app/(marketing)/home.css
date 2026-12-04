@@ -31,19 +31,7 @@
 .mk-svc-list p { color: var(--fg-2); font-size: 15px; margin: 6px 0 14px; }
 .mk-svc-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; background: rgba(255, 90, 31, 0.12); color: var(--sig-2); border: 1px solid rgba(255, 90, 31, 0.25); }
 .mk-svc-card { display: flex; flex-direction: column; justify-content: center; padding: 28px 24px 22px; min-height: 0; }
-.mk-svc-art { width: 100%; max-width: 560px; height: auto; display: block; position: relative; margin: 0 auto; }
-.mk-svc-node { fill: light-dark(#ffffff, #161616); stroke: light-dark(rgba(11, 11, 10, 0.18), rgba(255, 255, 255, 0.16)); stroke-width: 1; }
-.mk-svc-node.hot { fill: light-dark(#fff3ec, #1d140f); stroke: rgba(255, 138, 61, 0.6); }
 /* Edges and arrow heads follow the theme; the blocked call keeps its red. */
-.mk-svc-art line:not(.mk-svc-bad) { stroke: light-dark(rgba(11, 11, 10, 0.35), rgba(255, 255, 255, 0.35)); }
-.mk-svc-art #svc-arrow path { fill: light-dark(rgba(11, 11, 10, 0.55), rgba(255, 255, 255, 0.55)); }
-.mk-svc-table { fill: rgba(94, 224, 143, 0.06); stroke: rgba(94, 224, 143, 0.35); stroke-dasharray: 4 4; }
-.mk-svc-name { fill: var(--fg); font: 500 16px var(--sans); letter-spacing: -0.02em; }
-.mk-svc-name.small { font-size: 15px; }
-.mk-svc-repo { fill: var(--fg-3); font: 500 10.5px var(--mono-f); letter-spacing: 0.06em; }
-.mk-svc-label { fill: var(--fg-2); font: 500 11px var(--mono-f); }
-.mk-svc-label.bad { fill: light-dark(#c0362c, #ff9c92); }
-.mk-svc-bad { animation: mk-dash 0.9s linear infinite; }
 
 /* ── Trust ───────────────────────────────────────────────── */
 .mk-trust { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
@@ -93,8 +81,4 @@
   .mk-cmp .us { order: -1; width: auto; margin: 0 10px 6px; border: 1px solid rgba(255, 138, 61, 0.35) !important; border-radius: 14px; }
   .mk-cmp .us::before { color: var(--sig-3); }
   .mk-cmp tbody th { order: -2; }
-  .mk-svc-name { font-size: 22px; }
-  .mk-svc-name.small { font-size: 20px; }
-  .mk-svc-repo { font-size: 13px; letter-spacing: 0.02em; }
-  .mk-svc-label { font-size: 15px; }
 }

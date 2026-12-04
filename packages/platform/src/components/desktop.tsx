@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { FeltBuddy, type CastName } from "./felt";
+import { DesktopScreen } from "./desktop-screen";
 
 /** How many slices give the monitor its depth. More slices, smoother edges. */
 const SLICES = 14;
@@ -23,11 +24,11 @@ export function Desktop({ children, buddy = "bit" }: { children: ReactNode; budd
             ))}
             <div className="dk-front">
               <i className="dk-cam" aria-hidden="true" />
-              <div className="dk-screen">
+              <DesktopScreen>
                 {children}
                 <i className="dk-glare" aria-hidden="true" />
                 <i className="dk-off" aria-hidden="true" />
-              </div>
+              </DesktopScreen>
             </div>
           </div>
           <div className="dk-stand" aria-hidden="true">
