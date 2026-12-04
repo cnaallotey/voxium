@@ -1,0 +1,184 @@
+/* ── Vertical rhythm on tablets and phones ────────────────────────────────────────────────────────────────────────────
+ * Loaded last, so it settles the spacing the other sheets set for wide screens. A small screen shows one column, so the
+ * wide screen's air (150px sections, 80px under a heading) reads as empty scroll. One scale here instead:
+ *
+ *              section   heading→content   between blocks   inside a block
+ *   ≤900px       80px          44px             36–56px          as is
+ *   ≤720px       60px          32px             28–44px          tighter
+ *
+ * A section that ends in a felt scene has no bottom padding, so the scene stands on the bottom edge of its sheet. */
+
+@media (max-width: 900px) {
+  .mk .mk-section,
+  .mk .mk-section + .mk-section {
+    padding: 80px 0;
+  }
+  .mk .mk-section.mk-heat {
+    padding: 80px 0 !important;
+  }
+  .mk .mk-section.mk-close {
+    padding-top: 80px;
+  }
+  .mk .mk-section:has(> .mk-section-scene),
+  .mk .mk-section.mk-close {
+    padding-bottom: 0;
+  }
+  .mk .mk-section.mk-heat:has(> .mk-section-scene) {
+    padding-bottom: 0 !important;
+  }
+  .mk .mk-section-scene,
+  .mk .mk-close-scene {
+    margin-top: 48px;
+  }
+  .mk main > .mk-hero-after {
+    padding-bottom: 64px;
+  }
+  .mk .mk-page-hero:not(:has(> .mk-page-scene)) {
+    padding-bottom: 72px;
+  }
+
+  .mk .mk-head,
+  .mk .mk-head.center {
+    margin-bottom: 44px;
+    row-gap: 20px;
+  }
+  .mk .mk-split {
+    gap: 36px;
+  }
+  .mk .mk-principle {
+    gap: 36px;
+  }
+  .mk .mk-close-grid {
+    row-gap: 28px;
+  }
+  .mk .mk-statement-row {
+    row-gap: 20px;
+  }
+  .mk .mk-cases {
+    gap: 56px;
+  }
+  .mk .mk-tiles-card {
+    padding-top: 44px;
+  }
+  .mk .mk-footer {
+    padding-top: 72px;
+  }
+
+  /* One column: a picture card is as tall as its picture, not a fixed shape or height. */
+  .mk .mk-art-card {
+    min-height: 0;
+  }
+  .mk .mk-case-art {
+    aspect-ratio: auto;
+    padding: 56px 28px 36px;
+  }
+}
+
+@media (max-width: 720px) {
+  .mk .mk-section,
+  .mk .mk-section + .mk-section {
+    padding: 60px 0;
+  }
+  .mk .mk-section.mk-heat {
+    padding: 60px 0 !important;
+  }
+  .mk .mk-section.mk-close {
+    padding-top: 64px;
+  }
+  .mk .mk-section:has(> .mk-section-scene),
+  .mk .mk-section.mk-close {
+    padding-bottom: 0;
+  }
+  .mk .mk-section.mk-heat:has(> .mk-section-scene) {
+    padding-bottom: 0 !important;
+  }
+  .mk .mk-section-scene,
+  .mk .mk-close-scene {
+    margin-top: 36px;
+  }
+  .mk main > .mk-hero-after {
+    padding-bottom: 48px;
+  }
+  .mk .mk-page-hero:not(:has(> .mk-page-scene)) {
+    padding-bottom: 56px;
+  }
+
+  /* Headings and the blocks under them. */
+  .mk .mk-head,
+  .mk .mk-head.center {
+    margin-bottom: 32px;
+    row-gap: 16px;
+  }
+  .mk .mk-split,
+  .mk .mk-principle {
+    gap: 28px;
+  }
+  .mk .mk-principle-by {
+    margin-top: 24px;
+  }
+  .mk .mk-close-grid {
+    row-gap: 24px;
+  }
+
+  /* The hero's desktop, the film and the numbers under it. */
+  .mk .mk-stage {
+    margin-top: 36px;
+  }
+  .mk .mk-film {
+    margin-top: 36px;
+  }
+  .mk .mk-stats {
+    margin-top: 36px;
+  }
+  .mk .mk-stats > div {
+    padding: 20px 0;
+  }
+  .mk .mk-stats strong {
+    margin-top: 14px;
+  }
+  .mk .mk-proof {
+    margin-top: 36px;
+  }
+
+  /* Cards. */
+  .mk .mk-cases {
+    gap: 44px;
+  }
+  .mk .mk-case-art {
+    padding: 48px 18px 18px;
+  }
+  .mk .mk-tiles-card {
+    padding-top: 32px;
+  }
+  .mk .mk-rail {
+    padding-bottom: 12px;
+  }
+  .mk .mk-steps li {
+    min-height: 0;
+  }
+  .mk .mk-steps li .ic {
+    margin: 18px 0 0;
+  }
+  .mk .mk-steps h3 {
+    margin-top: 18px;
+  }
+  .mk .mk-timeline li:not(:last-child) {
+    padding-bottom: 28px;
+  }
+  .mk .mk-pr-flow {
+    gap: 28px;
+  }
+
+  .mk .mk-footer {
+    padding: 56px 0 32px;
+  }
+  .mk .mk-footer-top {
+    gap: 28px;
+  }
+
+  /* Legal pages: section headings closer to the text before them. */
+  .mk .mk-legal .prose h2 {
+    margin-top: 40px;
+    padding-top: 20px;
+  }
+}
