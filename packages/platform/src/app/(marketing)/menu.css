@@ -6,11 +6,11 @@
   display: grid;
   place-items: center;
 }
-.mk .mk-menu-close,
-.mk .mk-menu[open] .mk-menu-open {
+.mk .mk-menu summary > .mk-menu-close,
+.mk .mk-menu[open] summary > .mk-menu-open {
   display: none;
 }
-.mk .mk-menu[open] .mk-menu-close {
+.mk .mk-menu[open] summary > .mk-menu-close {
   display: grid;
 }
 
