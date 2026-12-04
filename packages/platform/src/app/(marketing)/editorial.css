@@ -281,6 +281,8 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 .mk .pm-live ul { overflow: hidden; }
 .mk .pm-live li.in { animation: mk-live-in 0.7s 0s var(--ease) both; }
 .mk .pm-live li.in:first-child em { color: var(--fg); }
+/* One line a row, so a new check never changes the height of the dashboard. */
+.mk .pm-live-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk .pm-layer { position: relative; transition: transform 0.35s var(--ease); }
 .mk .pm-flash { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1.5px var(--sig); background: radial-gradient(120% 90% at 50% 0%, rgba(255, 90, 31, 0.1), transparent 60%); animation: mk-fade-out 1.4s ease-out forwards; }
 .mk .pm-flash.bad { box-shadow: inset 0 0 0 1.5px var(--bad-c); background: radial-gradient(120% 90% at 50% 0%, light-dark(rgba(220, 50, 40, 0.08), rgba(255, 107, 94, 0.12)), transparent 60%); }

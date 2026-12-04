@@ -367,7 +367,11 @@ export function ProductMock() {
               <ul>
                 {live.map((r) => (
                   <li key={r.id} className={r.id > 0 ? "in" : undefined}>
-                    <span className={`dot ${r.verdict}`} /> #{r.pr} {r.text} <em>{r.label}</em>
+                    <span className={`dot ${r.verdict}`} />
+                    <span className="pm-live-t">
+                      #{r.pr} {r.text}
+                    </span>
+                    <em>{r.label}</em>
                   </li>
                 ))}
               </ul>

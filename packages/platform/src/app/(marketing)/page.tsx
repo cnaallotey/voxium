@@ -6,6 +6,7 @@ import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/componen
 import { PrComment, RuleMini, TileField } from "@/components/marketing-art";
 import { RulePanel, ToolCall } from "@/components/product-snips";
 import { ProductMock } from "@/components/product-mock";
+import { Desktop } from "@/components/desktop";
 import { FeltScene } from "@/components/felt";
 import { LogoStrip } from "@/components/logo-strip";
 import { Compare, Explainer, GetStarted, Services, Trust } from "@/components/home-sections";
@@ -208,9 +209,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           <LogoStrip />
         </div>
         <div className="mk-stage">
-          <div className="mk-stage-tilt">
+          <Desktop>
             <ProductMock />
-          </div>
+          </Desktop>
           <p className="mk-note">Example data</p>
         </div>
       </section>

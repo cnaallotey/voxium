@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Mark } from "./mark";
-import { FeltScene } from "./felt";
+import { FeltBuddy, FeltScene } from "./felt";
+import { MkMenu } from "./mk-menu";
 import { DotWordmark } from "./dot-art";
 import { ThemeSwitch } from "./theme-switch";
 import type { Theme } from "@/lib/theme";
@@ -61,7 +62,7 @@ const LINKS: Array<[string, string]> = [
   ["FAQ", "/#faq"],
 ];
 
-/** A floating pill. On small screens the links open from a disclosure, so the menu works without script. */
+/** A floating pill. On small screens the links open from a disclosure into a full-screen sheet, so the menu works without script. */
 export function MkNav({ signedIn }: { signedIn: boolean }) {
   const cta = signedIn ? (
     <a className="mk-btn mk-btn-light mk-btn-sm" href="/dashboard">
@@ -88,21 +89,25 @@ export function MkNav({ signedIn }: { signedIn: boolean }) {
           ))}
         </ul>
         <div className="mk-nav-cta">{cta}</div>
-        <details className="mk-menu">
-          <summary aria-label="Menu">
-            <Icon name="menu" size={20} />
-          </summary>
+        <MkMenu icon={<Icon name="menu" size={20} />} closeIcon={<Icon name="x" size={20} />}>
           <div className="mk-menu-panel">
-            <ul>
-              {LINKS.map(([label, href]) => (
-                <li key={href}>
-                  <a href={href}>{label}</a>
+            <ol className="mk-menu-links">
+              {LINKS.map(([label, href], i) => (
+                <li key={href} style={{ ["--i" as string]: i }}>
+                  <a href={href}>
+                    <span className="n">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="t">{label}</span>
+                    <Icon name="arrow" size={22} />
+                  </a>
                 </li>
               ))}
-            </ul>
-            {cta}
+            </ol>
+            <div className="mk-menu-foot">
+              <FeltBuddy name="menu" cast="vox" className="mk-menu-buddy" />
+              {cta}
+            </div>
           </div>
-        </details>
+        </MkMenu>
       </nav>
     </header>
   );
