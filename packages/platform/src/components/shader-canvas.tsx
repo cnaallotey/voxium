@@ -5,7 +5,8 @@ import { useEffect, useRef } from "react";
 /*
  * Moving backgrounds for the marketing pages, drawn with a fragment shader in plain WebGL (no library). The CSS backdrop
  * under each canvas stays as the fallback: without WebGL, before the first frame, or with reduced motion (one still frame).
- * The canvas only runs while it is on screen.
+ * The canvas only runs while it is on screen. On a light page (its text is dark) it draws the same light as tints on white,
+ * for a multiply blend, and it follows the theme when it changes.
  */
 
 export type ShaderScene = "hero" | "heat" | "cta" | "aurora";
@@ -20,6 +21,7 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform vec2 u_mouse;
 uniform float u_scene;
+uniform float u_light;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -110,6 +112,13 @@ void main() {
 
   // film grain, so gradients do not band
   col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.025;
+  if (u_light > 0.5) {
+    // light theme: the brighter a spot, the stronger its tint; colourless light becomes a soft grey
+    float e = max(col.r, max(col.g, col.b));
+    float sat = e > 0.001 ? 1.0 - min(col.r, min(col.g, col.b)) / e : 0.0;
+    vec3 tint = mix(vec3(0.78), vec3(1.0, 0.56, 0.34), sat);
+    col = mix(vec3(1.0), tint, clamp(e * 1.1, 0.0, 1.0));
+  }
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -156,6 +165,7 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
     const uTime = gl.getUniformLocation(prog, "u_time");
     const uMouse = gl.getUniformLocation(prog, "u_mouse");
     gl.uniform1f(gl.getUniformLocation(prog, "u_scene"), SCENES[scene]);
+    const uLight = gl.getUniformLocation(prog, "u_light");
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mouse = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
@@ -189,6 +199,23 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
       if (visible && !still) raf = requestAnimationFrame(loop);
     };
 
+    // Light or dark: read from the text colour the canvas inherits, so a panel kept dark in light mode stays dark.
+    const tone = () => {
+      const [r = 0, g = 0, b = 0] = (getComputedStyle(canvas).color.match(/[\d.]+/g) ?? []).map(Number);
+      const light = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+      canvas.dataset.tone = light ? "light" : "dark";
+      gl.uniform1f(uLight, light ? 1 : 0);
+    };
+    const retone = () => {
+      tone();
+      if (still || !visible) draw(performance.now());
+    };
+    tone();
+    const mo = new MutationObserver(retone);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", retone);
+
     const ro = new ResizeObserver(() => {
       resize();
       if (still || !visible) draw(performance.now());
@@ -217,6 +244,8 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
+      mo.disconnect();
+      scheme.removeEventListener("change", retone);
       window.removeEventListener("pointermove", onMove);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };

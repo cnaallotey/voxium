@@ -43,7 +43,7 @@ describe("the system map", () => {
     expect(errs({ services: [{ name: "a", repo: "o/a" }], contracts: [{ path: "x.proto", service: "a", consumers: [{ service: "a", channel: "http" }] }] })).toMatch(/serves it/);
     expect(errs({ services: [{ name: "a", repo: "o/a" }, { name: "b", repo: "o/b" }], contracts: [{ path: "x.proto", service: "a", consumers: [{ service: "b", channel: "smoke" }] }] })).toMatch(/over http, grpc, event/);
     expect(errs({ services: [{ name: "a", repo: "o/a", description: "two\nlines" }], contracts: [] })).toMatch(/one line/);
-    expect(errs({ services: [], contracts: [], extra: 1 })).toMatch(/only services, contracts and data/);
+    expect(errs({ services: [], contracts: [], extra: 1 })).toMatch(/only services, contracts, data and communication/);
     expect(errs({ services: [{ name: "a", repo: "o/a", description: "x".repeat(300) }], contracts: Array.from({ length: 200 }, (_, i) => ({ path: `${"p".repeat(290)}${i}.proto`, service: "a", consumers: [] })) })).toMatch(/can hold at most 20/);
     expect(errs({ services: [{ name: "a", repo: "o/a", description: "x".repeat(300) }], contracts: Array.from({ length: 199 }, (_, i) => ({ path: `${"p".repeat(290)}${i}.proto`, service: "a", consumers: [] })).concat(Array.from({ length: 1 }, () => ({ path: "x".repeat(300), service: "a", consumers: [] }))), pad: "y".repeat(256_000) })).toMatch(/at most 256000/);
   });

@@ -23,7 +23,7 @@ const MAX_LISTED = 40;
 const MAX_BODY = 60_000;
 const SUMMARY = "summary";
 const inlineKind = (v: NewViolation) => `inline:${v.id}`;
-const marker = (kind: string) => `<!-- voxium:${createHash("sha256").update(kind).digest("hex").slice(0, 24)} -->`;
+export const marker = (kind: string) => `<!-- voxium:${createHash("sha256").update(kind).digest("hex").slice(0, 24)} -->`;
 
 function patchLines(patch: string | undefined): Array<{ line: number; added: boolean }> {
   const lines: Array<{ line: number; added: boolean }> = [];

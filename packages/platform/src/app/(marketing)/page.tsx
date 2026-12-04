@@ -1,12 +1,19 @@
 import { pageMeta, SITE_DESCRIPTION } from "@/lib/seo";
 import { currentUser } from "@/lib/auth";
-import { planPrices, priceHeadline } from "@/lib/billing";
+import { planAllowanceText, planPrices, priceHeadline } from "@/lib/billing";
 import { getEnv } from "@/lib/env";
 import { CtaBand, Eyebrow, Faq, Icon, PrimaryCta, SectionHead } from "@/components/marketing";
-import { LayerStack, PrComment, ProductMock, RuleMini, TileField, ToolObject } from "@/components/marketing-art";
+import { PrComment, RuleMini, TileField } from "@/components/marketing-art";
+import { RulePanel, ToolCall } from "@/components/product-snips";
+import { ProductMock } from "@/components/product-mock";
+import { Desktop } from "@/components/desktop";
+import { FeltScene } from "@/components/felt";
 import { LogoStrip } from "@/components/logo-strip";
-import { ShaderCanvas } from "@/components/shader-canvas";
 import { Compare, Explainer, GetStarted, Services, Trust } from "@/components/home-sections";
+import { Coverage, Principle, UseCases } from "@/components/home-more";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
+import { LanguageStrip } from "@/components/language-strip";
+import { CustomerStrip } from "@/components/customer-strip";
 import "./home.css";
 
 export const dynamic = "force-dynamic";
@@ -24,9 +31,8 @@ const PROBLEMS: Array<[string, string]> = [
   ["AI reviewers share the blind spot", "They judge each diff on its own, with no durable memory of the decisions your team made."],
 ];
 
-const TOOLS: Array<{ kind: "cube" | "orb" | "ring" | "prism"; label: string; name: string; text: string; panel: string; status: string; tone: string }> = [
+const TOOLS: Array<{ label: string; name: string; text: string; panel: string; status: string; tone: string }> = [
   {
-    kind: "cube",
     label: "Before it edits a file",
     name: "get_rules_for_path",
     text: "The module a file belongs to, what it may import, the naming style and the entry points of the modules it may use.",
@@ -35,7 +41,6 @@ const TOOLS: Array<{ kind: "cube" | "orb" | "ring" | "prism"; label: string; nam
     tone: "",
   },
   {
-    kind: "orb",
     label: "Before it adds an import",
     name: "check_import",
     text: "Whether one import is allowed and, if not, which rule it breaks and what to import instead.",
@@ -44,7 +49,6 @@ const TOOLS: Array<{ kind: "cube" | "orb" | "ring" | "prism"; label: string; nam
     tone: "bad",
   },
   {
-    kind: "ring",
     label: "Before it finishes",
     name: "check_change",
     text: "The planned files, checked whole, with the cycles the change would add, before anything is written.",
@@ -53,7 +57,6 @@ const TOOLS: Array<{ kind: "cube" | "orb" | "ring" | "prism"; label: string; nam
     tone: "ok",
   },
   {
-    kind: "prism",
     label: "When the rules should change",
     name: "propose_architecture_change",
     text: "A proposal for a Team Leader to approve in Voxium. An agent can suggest a change; it can never approve one.",
@@ -166,49 +169,70 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: STRUCTURED }} />
-      {/* Hero */}
+      <JungleDefs />
+      {/* Hero: the title set large, the felt cast on a branch under it, then the running dashboard */}
       <section className="mk-hero">
-        <div className="mk-glow" aria-hidden="true" />
-        <div className="mk-grid-bg" aria-hidden="true" />
-        <ShaderCanvas scene="hero" className="blend" />
-        <div className="mk-wrap">
+        <div className="mk-wrap mk-hero-in">
           {message && (
             <p className="mk-alert" role="alert">
               {message}
             </p>
           )}
-          <Eyebrow center>Architecture guardrails for coding agents</Eyebrow>
-          <h1 className="mk-display">
-            <span>Agents write the code.</span> <span className="soft">Your architecture stays.</span>
-          </h1>
-          <p className="mk-sub">
-            Define your architecture once. Voxium gives it to every developer and coding agent, checks every pull request against it, and makes changing it
-            a deliberate, approved act.
-          </p>
-          <div className="mk-actions center">
-            <PrimaryCta signedIn={signedIn} />
-            <a className="mk-btn mk-btn-ghost" href="/how-it-works">
-              See how it works
-            </a>
+          <div className="mk-hero-top">
+            <p>
+              Architecture guardrails
+              <br />
+              for coding agents
+            </p>
+            <p className="live">
+              <i aria-hidden="true" /> Checking pull requests on GitHub and GitLab
+            </p>
           </div>
+          <div className="mk-hero-bottom">
+            <h1 className="mk-display">
+              <span>Agents write.</span> <span className="soft">Rules hold.</span>
+            </h1>
+            <div className="mk-hero-side">
+              <p className="mk-sub">
+                Agents write the code. Your architecture stays. Define it once: Voxium gives it to every developer and coding agent, checks every pull request
+                against it, and makes changing it a deliberate, approved act.
+              </p>
+              <div className="mk-actions">
+                <PrimaryCta signedIn={signedIn} />
+                <a className="mk-btn mk-btn-ghost" href="/how-it-works">
+                  See how it works
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+        <FeltScene name="hero" set="jungle" cast={["tag", "bit", "vox", "loop", "note"]} className="mk-hero-scene" />
+      </section>
+      <section className="mk-hero-after">
+        <div className="mk-wrap">
           <LogoStrip />
         </div>
         <div className="mk-stage">
-          <div className="mk-stage-tilt">
+          <Desktop>
             <ProductMock />
-          </div>
+          </Desktop>
           <p className="mk-note">Example data</p>
         </div>
+        <LanguageStrip />
+        <CustomerStrip />
       </section>
 
       {/* 01 The platform */}
       <section className="mk-section" id="platform">
+        <JungleCanopy seed={1} fly />
         <div className="mk-wrap">
-          <Eyebrow n="01">The platform</Eyebrow>
-          <p className="mk-statement" data-reveal>
-            Good architecture feels invisible. Voxium keeps the design your team agreed on in front of every agent, on every pull request.{" "}
-            <span>Fewer upward imports. No quiet rule changes. One source of truth that lives in your repository, with your team in control.</span>
-          </p>
+          <div className="mk-statement-row">
+            <Eyebrow n="01">The platform</Eyebrow>
+            <p className="mk-statement" data-reveal>
+              Good architecture feels invisible. Voxium keeps the design your team agreed on in front of every agent, on every pull request.{" "}
+              <span>Fewer upward imports. No quiet rule changes. One source of truth that lives in your repository, with your team in control.</span>
+            </p>
+          </div>
           <Explainer />
           <div className="mk-stats" data-reveal>
             <div>
@@ -229,8 +253,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       {/* 02 The problem */}
       <section className="mk-section">
+        <JungleCanopy seed={2} sparse narrow dart />
         <div className="mk-wrap">
-          <SectionHead n="02" label="Why drift happens" title="Tests pass. Features work. The codebase drifts." center />
+          <JungleHead left="a" right="b" fly="left">
+            <SectionHead n="02" label="Why drift happens" title="Tests pass. Features work. The codebase drifts." center />
+          </JungleHead>
           <div className="mk-problem">
             <ol className="mk-numbered">
               {PROBLEMS.map(([title, text], i) => (
@@ -241,39 +268,51 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 </li>
               ))}
             </ol>
-            <div className="mk-art-card" data-reveal>
-              <LayerStack />
-            </div>
+            <figure className="mk-art-card" data-reveal>
+              <div className="mk-art-card-pic">
+                <RulePanel kind="layers" />
+              </div>
+              <figcaption>
+                <span>Fig. 02</span> One import up, and the check stops it
+              </figcaption>
+            </figure>
           </div>
         </div>
       </section>
 
-      {/* 03 Everywhere */}
+      <UseCases n="03" />
+
+      {/* 04 Everywhere */}
       <section className="mk-section">
+        <JungleCanopy seed={4} narrow fly />
         <div className="mk-wrap">
-          <SectionHead
-            n="03"
-            label="Everywhere it matters"
-            title="One architecture. Every agent, every pull request."
-            sub="The same rules reach the files agents read, the tools they call, the check on every pull request and the CLI in your terminal."
-            center
-          />
+          <JungleHead left="c" right="a" fly="right">
+            <SectionHead
+              n="04"
+              label="Everywhere it matters"
+              title="One architecture. Every agent, every pull request."
+              sub="The same rules reach the files agents read, the tools they call, the check on every pull request and the CLI in your terminal."
+              center
+            />
+          </JungleHead>
           <div className="mk-tiles-card" data-reveal>
             <TileField />
+            <FeltScene name="tiles" cast={["bit", "vox", "loop"]} className="mk-tiles-scene" />
           </div>
         </div>
       </section>
 
-      {/* 04 Tools */}
+      {/* 05 Tools */}
       <section className="mk-section">
+        <JungleCanopy seed={5} dart />
         <div className="mk-wrap">
-          <SectionHead n="04" label="Meet your agent's new tools" title="A little architecture. At every step of the change." center />
+          <SectionHead n="05" label="Meet your agent's new tools" title="A little architecture. At every step of the change." center />
         </div>
         <div className="mk-rail" tabIndex={0} aria-label="Agent tools, scroll sideways for more">
           {TOOLS.map((t, i) => (
             <article key={t.name} className="mk-tool">
               <div className="mk-tool-art">
-                <ToolObject kind={t.kind} />
+                <ToolCall name={t.name} />
               </div>
               <div className="mk-tool-text">
                 <Eyebrow n={String(i + 1).padStart(2, "0")}>{t.label}</Eyebrow>
@@ -296,19 +335,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      {/* 05 Rules, on the signal colour */}
+      {/* 06 Rules, on a grey band */}
       <section className="mk-section mk-heat">
-        <div className="mk-heat-bg" aria-hidden="true">
-          <ShaderCanvas scene="heat" />
-        </div>
+        <JungleCanopy seed={6} sparse narrow />
         <div className="mk-wrap">
-          <SectionHead
-            n="05"
-            label="Small rules. Big structure."
-            title="Start with what your architecture already means."
-            sub="Voxium proposes these from your import graph, and records today's violations as a baseline so day one is green."
-            center
-          />
+          <JungleHead left="b" right="c">
+            <SectionHead
+              n="06"
+              label="Small rules. Big structure."
+              title="Start with what your architecture already means."
+              sub="Voxium proposes these from your import graph, and records today's violations as a baseline so day one is green."
+              center
+            />
+          </JungleHead>
           <div className="mk-rules">
             {RULES.map((r, i) => (
               <article key={r.title} className="mk-rule" data-reveal>
@@ -320,12 +359,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
             ))}
           </div>
         </div>
+        <FeltScene name="rules" set="shelves" cast={["note", "bit", "vox"]} labels={["ui", "services", "data"]} className="mk-section-scene" />
       </section>
 
-      {/* 06 In the pull request */}
+      {/* 07 In the pull request */}
       <section className="mk-section">
+        <JungleCanopy seed={7} fly />
         <div className="mk-wrap">
-          <SectionHead n="06" label="In the pull request" title="A clear, fixable reason. On the line that broke it." />
+          <SectionHead n="07" label="In the pull request" title="A clear, fixable reason. On the line that broke it." />
         </div>
         <div className="mk-rail mk-rail-wide" tabIndex={0} aria-label="Example pull request comments, scroll sideways for more">
           {EXAMPLES.map((e) => (
@@ -367,16 +408,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      {/* 07 to 10: how it compares, across services, why it is safe, and how to start */}
-      <Compare n="07" />
-      <Services n="08" />
-      <Trust n="09" />
-      <GetStarted n="10" signedIn={signedIn} />
+      {/* 08 to 14: what it reads, how it compares, across services, the rule it is built on, why it is safe, how to start */}
+      <Coverage n="08" />
+      <Compare n="09" />
+      <Services n="10" />
+      <Principle n="11" />
+      <Trust n="12" />
+      <GetStarted n="13" signedIn={signedIn} />
 
-      {/* 11 Pricing */}
+      {/* 15 Pricing */}
       <section className="mk-section">
+        <JungleCanopy seed={15} sparse dart />
         <div className="mk-wrap">
-          <SectionHead n="11" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One flat price for the whole organization, monthly or yearly. Cancel any time." : "Plans and prices are not final yet."}>
+          <SectionHead n="15" label="Room to grow" title="Free on one repository. Plans for every team." sub={prices ? "One price for the whole organization, with developers included, monthly or yearly. Cancel any time. Enterprise by contract." : "Plans and prices are not final yet."}>
             <a className="mk-btn mk-btn-ghost" href="/pricing">
               Compare plans <Icon name="arrow" size={16} />
             </a>
@@ -410,6 +454,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 )}
               </p>
               {team?.more && <p className="more">{team.more}</p>}
+              {team && <p className="more">{planAllowanceText(prices, "team")}</p>}
               <p className="for">For teams that ship with agents.</p>
               <ul>
                 <li>Everything in Free</li>
@@ -439,6 +484,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 )}
               </p>
               {org?.more && <p className="more">{org.more}</p>}
+              {org && <p className="more">{planAllowanceText(prices, "org")}</p>}
               <p className="for">For organizations with many repositories and services.</p>
               <ul>
                 <li>Everything in Team</li>
@@ -458,10 +504,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      {/* 12 FAQ */}
+      {/* 16 FAQ */}
       <section className="mk-section" id="faq">
+        <JungleCanopy seed={16} narrow fly />
         <div className="mk-wrap">
-          <SectionHead n="12" label="A little more clarity" title="Answers to the questions that come up first." center />
+          <JungleHead left="a" right="c" fly="left">
+            <SectionHead n="16" label="A little more clarity" title="Answers to the questions that come up first." center />
+          </JungleHead>
           <div className="mk-faq-layout">
             <aside className="mk-ask-card" data-reveal>
               <h3>Got questions?</h3>
@@ -491,7 +540,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

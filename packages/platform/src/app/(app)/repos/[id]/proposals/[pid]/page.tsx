@@ -12,6 +12,9 @@ import { getProposal } from "@/lib/store";
 import { ErrorNotice, Notice, PageHeader, ProposalBadge } from "@/components/ui";
 import { ImpactForm, ImpactResult } from "@/components/impact";
 import { proposalSubject, readImpact, type ImpactView } from "@/lib/impact";
+import { readRiskNote, riskProposalSubject, type RiskNote } from "@/lib/ai-review";
+import type { Note } from "@/lib/ai";
+import { RiskReview } from "@/components/risk-review";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +47,7 @@ export default async function ProposalPage({ params, searchParams }: Props) {
   let preview: string[] = [];
   let stale = false;
   let impact: ImpactView | null = null;
+  let risk: Note<RiskNote> | null = null;
   if (pending && change) {
     const before: ProtectedContents = await readProtected(token, repo.full_name, await getBranchSha(token, repo.full_name, repo.default_branch));
     const current = parseArch(before[ARCH_FILE_PATH]);
@@ -52,7 +56,10 @@ export default async function ProposalPage({ params, searchParams }: Props) {
       const after = { ...before, [ARCH_FILE_PATH]: `${JSON.stringify(next, null, 2)}\n` };
       preview = describeRuleChanges(before, after, findProtectedChanges(before, before, after));
     }
-    stale = !!change.architecture && change.against !== (await rulesHash(before[ARCH_FILE_PATH]));
+    const hash = await rulesHash(before[ARCH_FILE_PATH]);
+    stale = !!change.architecture && change.against !== hash;
+    // The AI risk review of this change, for the rules as they are now: only for whoever may approve it.
+    if (manager && !stale) risk = await readRiskNote(open.env.DB, repo.id, riskProposalSubject(proposal.id), hash);
     // What it would fail on the default branch: run by an Owner or Team Leader with the form (it reads the whole branch),
     // and shown here from what that run kept, only to whoever ran it.
     if (manager && current && !stale) impact = await readImpact(open.env.DB, askedImpact, repo.id, user.id, proposalSubject(proposal.id));
@@ -117,6 +124,15 @@ export default async function ProposalPage({ params, searchParams }: Props) {
         ) : (
           <ImpactForm repoId={repo.id} fields={{ proposal: String(proposal.id) }} branch={repo.default_branch} />
         ))}
+
+      {pending && change && !stale && manager && (
+        <RiskReview
+          repoId={repo.id}
+          note={risk}
+          canAsk={Boolean(open.env.ANTHROPIC_API_KEY)}
+          fields={{ proposal: String(proposal.id), ...(impact && typeof askedImpact === "string" ? { impact: askedImpact } : {}) }}
+        />
+      )}
 
       <h2>What happens next</h2>
       {proposal.status === "pending" && (

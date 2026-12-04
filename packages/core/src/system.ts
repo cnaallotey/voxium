@@ -1,6 +1,7 @@
 import { CHANNELS, CONTRACT_KINDS, contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, plainLine, repoNameOk, serviceNameOk, type Channel, type ContractDef, type ContractKind } from "./contracts.js";
+import { communicationErrors, directUsesOf, eventsOnly, limitOf, onlyInWords, type SystemCommunication } from "./communication.js";
 import { DATA_KINDS, dataNameOk, MAX_DATA, type DataKind } from "./data.js";
-import { clientPackageOk, DATA_RULE_ID, SERVICES_RULE_ID, SYSTEM_RULE_ID, URLS_RULE_ID, validateArchitecture } from "./schema.js";
+import { clientPackageOk, DATA_RULE_ID, readersErrors, SERVICES_RULE_ID, SYSTEM_RULE_ID, URLS_RULE_ID, validateArchitecture } from "./schema.js";
 import type { Architecture, Rule, SystemData, SystemUse } from "./types.js";
 
 /*
@@ -25,6 +26,8 @@ export interface SystemService {
   paths?: string[];
   /** Packages whose import means calling this service: its generated client, SDK or protobuf stubs. */
   clients?: string[];
+  /** The business domain it belongs to, for the communication rule. */
+  domain?: string;
 }
 
 export interface SystemConsumer {
@@ -41,11 +44,15 @@ export interface SystemContract {
   consumers: SystemConsumer[];
 }
 
-/** A table, topic or bucket, and the one service that owns it: the only one that may write it. */
+/**
+ * A table, topic or bucket, and the one service that owns it: the only one that may write it. With readers, only the
+ * owner and those services may read it; without, reads are not checked.
+ */
 export interface SystemDataItem {
   name: string;
   kind: DataKind;
   owner: string;
+  readers?: string[];
   description?: string;
 }
 
@@ -54,6 +61,8 @@ export interface SystemMap {
   contracts: SystemContract[];
   /** Tables, topics and buckets with their owners. Writes to tables are checked; topics and buckets are for people and agents. */
   data?: SystemDataItem[];
+  /** How services of different domains may talk: for example only through events. */
+  communication?: SystemCommunication;
 }
 
 export interface SystemMapVersion extends SystemMap {
@@ -75,7 +84,7 @@ export function systemMapErrors(input: unknown): string[] {
   }
   if (size > MAX_MAP_BYTES) return [`The system map is ${size} characters as JSON; at most ${MAX_MAP_BYTES} are allowed.`];
   const errors: string[] = [];
-  if (!onlyKeys(input, ["services", "contracts", "data"])) errors.push("The system map has only services, contracts and data.");
+  if (!onlyKeys(input, ["services", "contracts", "data", "communication"])) errors.push("The system map has only services, contracts, data and communication.");
   const { services, contracts, data } = input;
   if (!Array.isArray(services)) return [...errors, "services must be a list."];
   if (!Array.isArray(contracts)) return [...errors, "contracts must be a list."];
@@ -89,7 +98,7 @@ export function systemMapErrors(input: unknown): string[] {
   const clientOf = new Map<string, string>();
   services.forEach((s, i) => {
     const at = `Service ${i + 1}`;
-    if (!isObj(s) || !onlyKeys(s, ["name", "repo", "description", "paths", "clients"])) return void errors.push(`${at} must have a name and a repository.`);
+    if (!isObj(s) || !onlyKeys(s, ["name", "repo", "description", "paths", "clients", "domain"])) return void errors.push(`${at} must have a name and a repository.`);
     if (!serviceNameOk(s.name)) return void errors.push(`${at} needs a name of letters, digits, ".", "_" or "-", up to 64 characters.`);
     if (repoOf.has(s.name)) errors.push(`Service ${s.name} is listed twice.`);
     if (!repoNameOk(s.repo)) errors.push(`Service ${s.name} needs a repository written as owner/name.`);
@@ -140,29 +149,41 @@ export function systemMapErrors(input: unknown): string[] {
   const named = new Set<string>();
   (Array.isArray(data) ? data : []).forEach((d, i) => {
     const at = `Data item ${i + 1}`;
-    if (!isObj(d) || !onlyKeys(d, ["name", "kind", "owner", "description"])) return void errors.push(`${at} must have a name, a kind and the service that owns it.`);
+    if (!isObj(d) || !onlyKeys(d, ["name", "kind", "owner", "readers", "description"])) return void errors.push(`${at} must have a name, a kind and the service that owns it.`);
     if (!DATA_KINDS.includes(d.kind as never)) return void errors.push(`${at}: the kind is one of ${DATA_KINDS.join(", ")}.`);
     if (!dataNameOk(d.kind, d.name)) {
       return void errors.push(d.kind === "table" ? `${at}: a table is named as SQL names it, such as orders or billing.invoices.` : `${at}: a ${d.kind} name has letters, digits, ".", "_", "-", ":" or "/", up to 255 characters.`);
     }
     if (!serviceNameOk(d.owner) || !repoOf.has(d.owner)) errors.push(`The ${d.kind} ${d.name}: the service that owns it must be a service of the map.`);
+    const readerErrors = readersErrors(`The ${d.kind} ${d.name}`, d.readers, d.owner);
+    errors.push(...readerErrors);
+    if (!readerErrors.length && Array.isArray(d.readers)) {
+      for (const r of d.readers as string[]) if (!repoOf.has(r)) errors.push(`The ${d.kind} ${d.name}: its reader ${r} must be a service of the map.`);
+    }
     const key = `${d.kind}\0${d.name.toLowerCase()}`;
     if (named.has(key)) errors.push(`The ${d.kind} ${d.name} is listed twice.`);
     named.add(key);
     if (d.description !== undefined && !plainLine(d.description, 300)) errors.push(`The ${d.kind} ${d.name}: the description is one line of at most 300 characters.`);
   });
+  // Domains and the communication rule are judged on a map whose services and contracts are sound.
+  if (!errors.length) errors.push(...communicationErrors(input as unknown as SystemMap));
   return errors;
-}
-
-/** The services each service uses, through the contracts it is listed as using. */
-function usesOf(map: SystemMap): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const c of map.contracts) for (const u of c.consumers) (out.get(u.service) ?? out.set(u.service, new Set()).get(u.service)!).add(c.service);
-  return out;
 }
 
 const MAX_NAMED = 10;
 const names = (list: string[]) => (list.length > MAX_NAMED ? `${list.slice(0, MAX_NAMED).join(", ")} and ${list.length - MAX_NAMED} more` : list.join(", "));
+
+/**
+ * A sentence for a rule's description: the services some of `own` reach only through events, because their domains may
+ * not call each other directly. Empty when there are none.
+ */
+function eventsNote(map: SystemMap, own: string[], keep: (p: { from: string; to: string }) => boolean = () => true): string {
+  const pairs = eventsOnly(map, own).filter(keep);
+  if (!pairs.length) return "";
+  const limit = limitOf(map);
+  const said = pairs.map((p) => `${p.from} reaches ${p.to} ${onlyInWords(limit(p.from, p.to) ?? [])}`);
+  return ` By the communication rule between domains, ${said.slice(0, MAX_NAMED).join("; ")}${said.length > MAX_NAMED ? ` and ${said.length - MAX_NAMED} more` : ""}.`;
+}
 
 /**
  * The rule that keeps a repository's services to the calls the map allows: the client packages of every other service
@@ -170,7 +191,7 @@ const names = (list: string[]) => (list.length > MAX_NAMED ? `${list.slice(0, MA
  */
 export function callsRule(map: SystemMapVersion, own: string[]): Rule | null {
   if (!own.length) return null;
-  const uses = usesOf(map);
+  const uses = directUsesOf(map);
   const mine = new Set(own);
   const allowed = new Set(own.flatMap((s) => [...(uses.get(s) ?? [])]));
   const services: Record<string, string> = {};
@@ -188,9 +209,9 @@ export function callsRule(map: SystemMapVersion, own: string[]): Rule | null {
     module: "*",
     packages,
     severity: "block",
-    description: used.length
+    description: (used.length
       ? `${who} only call${own.length === 1 ? "s" : ""} the services the system map lists ${own.length === 1 ? "it" : "them"} as using: ${names(used)}.`
-      : `${who} call${own.length === 1 ? "s" : ""} no other service in the system map.`,
+      : `${who} call${own.length === 1 ? "s" : ""} no other service in the system map.`) + eventsNote(map, own),
     rationale: "Calls between services follow the approved system map, so every dependency is known and the owners of an API hear before a change breaks it.",
     system: { version: map.version, services: Object.fromEntries(packages.map((p) => [p, services[p]])) },
   } as Rule;
@@ -203,7 +224,7 @@ export function callsRule(map: SystemMapVersion, own: string[]): Rule | null {
 export function servicesRule(map: SystemMapVersion, own: string[]): Rule | null {
   const mine = map.services.filter((s) => own.includes(s.name) && s.paths?.length).slice(0, 20);
   if (mine.length < 2) return null;
-  const uses = usesOf(map);
+  const uses = directUsesOf(map);
   const names = new Set(mine.map((s) => s.name));
   const allowed = mine.flatMap((s) => [...(uses.get(s.name) ?? [])].filter((t) => names.has(t) && t !== s.name).sort().map((t) => ({ from: s.name, to: t })));
   const said = allowed.map((a) => `${a.from} uses ${a.to}`);
@@ -213,7 +234,7 @@ export function servicesRule(map: SystemMapVersion, own: string[]): Rule | null 
     services: mine.map((s) => ({ name: s.name, paths: s.paths! })),
     allowed,
     severity: "block",
-    description: `The services in this repository import each other's code only where the system map lists one as using the other${said.length ? `: ${said.slice(0, MAX_NAMED).join("; ")}${said.length > MAX_NAMED ? ` and ${said.length - MAX_NAMED} more` : ""}.` : ". None does yet."}`,
+    description: `The services in this repository import each other's code only where the system map lists one as using the other${said.length ? `: ${said.slice(0, MAX_NAMED).join("; ")}${said.length > MAX_NAMED ? ` and ${said.length - MAX_NAMED} more` : ""}.` : ". None does yet."}${eventsNote(map, [...names], (p) => names.has(p.to))}`,
     rationale: "Services stay separate even when they share a repository, so each can change, deploy and be owned on its own, and every dependency between them is known.",
     system: { version: map.version },
   } as Rule;
@@ -225,7 +246,7 @@ export function servicesRule(map: SystemMapVersion, own: string[]): Rule | null 
  */
 export function dataRule(map: SystemMapVersion, own: string[]): Rule | null {
   if (!own.length) return null;
-  const of = (kind: string) => (map.data ?? []).filter((d) => d.kind === kind).map((d) => ({ name: d.name, owner: d.owner }));
+  const of = (kind: string) => (map.data ?? []).filter((d) => d.kind === kind).map((d) => ({ name: d.name, owner: d.owner, ...(d.readers ? { readers: [...d.readers] } : {}) }));
   const [tables, topics, buckets] = [of("table"), of("topic"), of("bucket")];
   const all = [...tables, ...topics, ...buckets];
   if (!all.length || (own.length === 1 && all.every((t) => t.owner === own[0]))) return null;
@@ -257,7 +278,7 @@ export function urlsRule(map: SystemMapVersion, own: string[]): Rule | null {
   const mine = map.services.filter((s) => own.includes(s.name)).slice(0, 20);
   if (!mine.length) return null;
   const known = map.services.map((s) => s.name).slice(0, MAX_SERVICES);
-  const used = usesOf(map);
+  const used = directUsesOf(map);
   const uses = mine.flatMap((s) => [...(used.get(s.name) ?? [])].filter((t) => t !== s.name && known.includes(t)).sort().map((to) => ({ from: s.name, to })));
   const pairs = new Set(uses.map((u) => `${u.from}\0${u.to}`));
   if (mine.every((s) => known.every((k) => k === s.name || pairs.has(`${s.name}\0${k}`)))) return null;
@@ -272,7 +293,7 @@ export function urlsRule(map: SystemMapVersion, own: string[]): Rule | null {
     uses,
     known,
     severity: "block",
-    description: `${who} reach${one ? "es" : ""} other services by URL, address, environment variable or manifest link only where the system map lists ${one ? "it" : "them"} as using them${targets.length ? `: ${names(targets)}` : ""}.`,
+    description: `${who} reach${one ? "es" : ""} other services by URL, address, environment variable or manifest link only where the system map lists ${one ? "it" : "them"} as using them${targets.length ? `: ${names(targets)}` : ""}.${eventsNote(map, mine.map((s) => s.name), (p) => known.includes(p.to))}`,
     rationale: "Calls between services follow the approved system map whatever way they are made, so every dependency is known and the owners of an API hear before a change breaks it.",
     system: { version: map.version },
   } as Rule;
@@ -280,7 +301,7 @@ export function urlsRule(map: SystemMapVersion, own: string[]): Rule | null {
 
 /** The map's tables, topics and buckets with their owners, for the repository's agents. */
 export function dataOf(map: SystemMap): SystemData[] {
-  return (map.data ?? []).slice(0, MAX_DATA).map((d) => ({ name: d.name, kind: d.kind, owner: d.owner }));
+  return (map.data ?? []).slice(0, MAX_DATA).map((d) => ({ name: d.name, kind: d.kind, owner: d.owner, ...(d.readers ? { readers: [...d.readers] } : {}) }));
 }
 
 /** What a repository's services use outside it: each service, its client packages and the channels, in name order. */
@@ -292,10 +313,13 @@ export function usesFromRepo(map: SystemMap, own: string[]): SystemUse[] {
     for (const u of c.consumers) if (mine.has(u.service)) (channels.get(c.service) ?? channels.set(c.service, new Set()).get(c.service)!).add(u.channel);
   }
   const clientsOf = new Map(map.services.map((s) => [s.name, s.clients ?? []]));
+  // A service used only through events, as the communication rule asks between domains, gets no client to import.
+  const direct = directUsesOf(map);
+  const called = (service: string) => own.some((o) => direct.get(o)?.has(service));
   return [...channels.keys()].sort().slice(0, 200).map((service) => {
     const use: SystemUse = { service, channels: [...channels.get(service)!].sort() };
     const clients = clientsOf.get(service) ?? [];
-    if (clients.length) use.clients = clients;
+    if (clients.length && called(service)) use.clients = clients;
     return use;
   });
 }
@@ -336,7 +360,7 @@ export interface SystemApplied {
  * changed, when the repository lists on its own a contract the map gives, or the result would not be valid rules.
  */
 export function applySystemMap(arch: Architecture, map: SystemMapVersion, repo: string, org: string): SystemApplied {
-  const conflicts = [...systemMapErrors({ services: map.services, contracts: map.contracts, ...(map.data ? { data: map.data } : {}) })];
+  const conflicts = [...systemMapErrors({ services: map.services, contracts: map.contracts, ...(map.data ? { data: map.data } : {}), ...(map.communication ? { communication: map.communication } : {}) })];
   if (!Number.isInteger(map.version) || map.version < 1) conflicts.push("The version of a system map is a whole number from 1.");
   if (!plainLine(org, 100)) conflicts.push("The organization needs a name.");
   if (conflicts.length) return { arch, conflicts };

@@ -99,6 +99,8 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
       : [];
   const sentence = draft?.sentence ?? (typeof askedSentence === "string" ? askedSentence.slice(0, MAX_SENTENCE) : "");
   const canDraft = Boolean(env.ANTHROPIC_API_KEY);
+  // Advisory rules whose description is long enough to draft from, for "Make it checkable".
+  const advisory = (current?.rules ?? []).filter((r) => r.type === "advisory" && r.description.trim().length >= MIN_SENTENCE && r.description.length <= MAX_SENTENCE).slice(0, 20);
   // What the draft would fail on the default branch: run by an Owner or Team Leader with the form (it reads the whole
   // branch), and shown here from what that run kept, only to whoever ran it.
   const impact =
@@ -173,6 +175,27 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
               </form>
             ) : (
               <p className="muted">Drafting from a sentence is off here: this Voxium has no model key. Use the editor below instead.</p>
+            )}
+            {canDraft && advisory.length > 0 && (
+              <details className="viz-table">
+                <summary>Make an advisory rule checkable</summary>
+                <p className="muted small">
+                  Advisory rules are only read by a model, and never block. Some can be written as a rule Voxium checks itself. Voxium&apos;s AI tries,
+                  and the advisory rule stays until you remove it in the editor.
+                </p>
+                {advisory.map((r) => (
+                  <form key={r.id} method="post" action={`/api/repos/${repo.id}/rule-draft`} className="item">
+                    <input type="hidden" name="sentence" value={r.description} />
+                    <input type="hidden" name="checkable" value="1" />
+                    <span>
+                      <code>{r.id}</code> {r.description}
+                    </span>
+                    <button type="submit" className="secondary">
+                      Make it checkable
+                    </button>
+                  </form>
+                ))}
+              </details>
             )}
             {draft && (
               <form method="post" action={action} className="draft">

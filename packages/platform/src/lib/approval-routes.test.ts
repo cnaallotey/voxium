@@ -37,6 +37,7 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
 }));
 vi.mock("@/lib/auth", () => ({ currentUser: async () => state.user }));
+vi.mock("@/lib/ai-review", () => ({ pullSubject: (n: number) => `pull:${n}`, readRiskNote: async () => null }));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ DB: {}, APP_URL: "https://vx.test" }), waitUntil: () => {} }));
 vi.mock("@/lib/access", async (original) => ({
   ...(await original<typeof import("./access")>()),

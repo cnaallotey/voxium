@@ -17,6 +17,11 @@ const ACTION: Record<string, string> = {
   access_removed: "Lost access",
   advisory_disabled: "Turned off the advisory review",
   advisory_enabled: "Turned on the advisory review",
+  ai_fixes_disabled: "Turned off AI fix suggestions",
+  ai_fixes_enabled: "Turned on AI fix suggestions",
+  ai_risk_review: "Asked the AI for a risk review of a rule change",
+  ai_setup_applied: "Applied an AI suggestion to a setup draft",
+  ai_setup_review: "Asked the AI to review a setup draft",
   audit_exported: "Downloaded the activity log",
   decisions_pr: "Opened pull request for the history of rule changes",
   fix_imports_pr: "Opened pull request with suggested fixes",
@@ -96,7 +101,7 @@ export default async function AuditPage({ params, searchParams }: Props) {
           <tbody>
             {page.map((r) => (
               <tr key={r.id}>
-                <td className="muted">{r.created_at}</td>
+                <td className="muted nowrap">{r.created_at}</td>
                 <td>{r.login ?? <span className="muted">Voxium</span>}</td>
                 <td>
                   <span title={r.action}>{label(r.action)}</span>

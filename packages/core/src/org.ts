@@ -17,7 +17,7 @@ const ORG_ID = /^ORG-[A-Za-z0-9_-]{1,60}$/;
 const TEXT = { owner: 100, reason: 2000 } as const;
 
 /** Rule types that mean the same in every repo, because they name no module of their own. */
-export const ORG_RULE_TYPES = ["deny_external", "max_file_lines", "no_cycles", "no_opaque_imports", "naming", "placement"] as const;
+export const ORG_RULE_TYPES = ["deny_external", "max_file_lines", "no_cycles", "no_opaque_imports", "naming", "placement", "infra"] as const;
 
 export interface OrgRuleSet {
   version: number;

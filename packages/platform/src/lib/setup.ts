@@ -7,6 +7,7 @@ import { openRepo, type OpenRepo } from "./open-repo";
 import { rulesHash } from "./proposals";
 import type { D1Database } from "./d1";
 import { listPeople, type SetupDraftRow } from "./store";
+import type { SetupAssistant } from "./setup-ai";
 import { readTarGz } from "./tar";
 
 /** What is stored for a repo between inferring its architecture and opening the setup pull request. */
@@ -20,6 +21,8 @@ export interface StoredDraft extends SetupDraft {
   submitted?: { by: string; at: string; sha: string; counts: EditCounts };
   /** Someone sent the draft and Voxium is opening the pull request, which has not been opened yet. */
   opening?: { by: string; at: string; id: string };
+  /** What the AI setup assistant suggested for this draft, and which of it was applied. */
+  assistant?: SetupAssistant;
 }
 
 export type SetupAccess = { ok: true; open: OpenRepo } | { ok: false; error: string };

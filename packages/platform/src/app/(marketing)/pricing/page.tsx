@@ -1,8 +1,10 @@
 import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Faq, Icon, PageHero, SectionHead } from "@/components/marketing";
+import { FeltScene } from "@/components/felt";
+import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { LEGAL } from "@/lib/legal";
-import { planPrices, priceHeadline } from "@/lib/billing";
+import { PLAN_LIMITS, planAllowanceText, planPrices, priceHeadline } from "@/lib/billing";
 import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
 import "../home.css";
 import "./pricing.css";
@@ -12,7 +14,7 @@ import { getEnv } from "@/lib/env";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team adds private repositories without a limit, the advisory review, Slack and the hosted MCP server; Organization adds organization rule sets and the system map.", path: "/pricing", image: "pricing" });
+export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team, for up to 10 developers, adds private repositories without a limit, the advisory review, Slack and the hosted MCP server; Organization, for up to 25, adds organization rule sets and the system map. Enterprise is by contract.", path: "/pricing", image: "pricing" });
 
 const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean; plan?: PaidPlan }> = [
   {
@@ -32,14 +34,14 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
   {
     name: "Team",
     price: "Soon",
-    for: "For teams that ship with agents.",
+    for: "For teams that ship with agents. Up to 10 developers.",
     featured: true,
     contact: true,
     plan: "team",
     items: [
       "Everything in Free",
       "Private repositories and GitLab projects without a limit",
-      "Advisory AI review of pull requests, if you turn it on",
+      "Advisory AI review of pull requests, if you turn it on: 300 a month",
       "Slack notifications",
       "The hosted MCP server for cloud agents",
     ],
@@ -47,11 +49,12 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
   {
     name: "Organization",
     price: "Soon",
-    for: "For organizations with many repositories and services.",
+    for: "For organizations with many repositories and services. Up to 25 developers.",
     contact: true,
     plan: "org",
     items: [
       "Everything in Team",
+      "1,500 AI reviews a month",
       "Organization rule sets for every repository, with overrides that expire",
       "The system map: API contracts across repositories",
       "Who owns each table, topic and bucket",
@@ -65,11 +68,12 @@ const COMPARE: Array<[string, Has, Has, Has]> = [
   ["The CLI and MCP server, offline", true, true, true],
   ["Public repositories", true, true, true],
   ["Private repositories and GitLab projects", "1", "No limit", "No limit"],
+  ["Developers included", "No limit", `${PLAN_LIMITS.team.developers}`, `${PLAN_LIMITS.org.developers}`],
   ["Setup, pull request checks and comments", true, true, true],
   ["Proposals, approvals and the decision log", true, true, true],
   ["Drift history, the diagram, the overview and the audit log", true, true, true],
   ["The weekly email", true, true, true],
-  ["Advisory AI review of pull requests", false, true, true],
+  ["Advisory AI reviews of pull requests, a month", false, PLAN_LIMITS.team.reviews.toLocaleString("en-US"), PLAN_LIMITS.org.reviews.toLocaleString("en-US")],
   ["Slack notifications", false, true, true],
   ["The hosted MCP server for cloud agents", false, true, true],
   ["Organization rule sets", false, false, true],
@@ -109,7 +113,9 @@ const FAQ: Array<[string, string]> = [
 const FAQ_SOON: Array<[string, string]> = [["When will Team and Organization prices be announced?", "Plans and prices are not final yet. Write to us and we will tell you where things stand."]];
 
 const FAQ_BILLING: Array<[string, string]> = [
-  ["Who pays, and for what?", "An organization or workspace subscribes once, for a flat price, monthly or yearly. There is no charge per person or per repository."],
+  ["Who pays, and for what?", "An organization or workspace subscribes once, monthly or yearly. Team includes 10 developers and Organization 25; each developer beyond that is charged per developer. There is no charge per repository."],
+  ["Who counts as a developer?", "Anyone who opened a pull request or merge request that Voxium checked for the organization in the last 30 days. Bots are not counted, and neither are people who only review or read. Voxium counts once a day, and a change in the count is charged from the next renewal, never for the past. When the count goes up, the organization's Owners get an email first."],
+  ["What happens when the AI reviews of a month are used up?", "Owners get an email at 80% and again when they are used up. The advisory review then pauses until the first of the next month, and says so on the pull request. Checks, statuses and everything else go on as before. Need more? Write to us."],
   ["How do I pay?", "An Owner chooses a plan on the organization's settings page and pays by card in Chargebee's checkout. Voxium never sees the card. Invoices are in the billing portal."],
   ["Can I cancel?", "Yes, any time, in the billing portal. The plan stays until the end of the period you paid for, and is not renewed. The current period is not refunded, except where the law requires it."],
   ["Is there a free trial?", "The Free plan is the trial: set up a public repository and one private one, with checks, proposals and history, for as long as you like. No card needed."],
@@ -123,8 +129,10 @@ export default async function Pricing() {
   const faq = [...FAQ, ...(prices ? FAQ_BILLING : FAQ_SOON)];
   return (
     <>
+      <JungleDefs />
       <PageHero
         label="Pricing"
+        scene={<FeltScene name="pricing" set="jungle" cast={["loop", "tag", "vox", "bit"]} className="mk-page-scene" />}
         title={
           <>
             Free on one repository. <span className="soft-text">Plans for every team.</span>
@@ -136,7 +144,7 @@ export default async function Pricing() {
           <Icon name="spark" size={18} />
           <p>
             {prices
-              ? "One flat price for the whole organization, monthly or yearly. Cancel any time; anything you set up keeps working on Free."
+              ? "One price for the whole organization, with developers included, monthly or yearly. Cancel any time; anything you set up keeps working on Free."
               : "Plans and prices are not final yet. Get in touch and we will tell you where things stand."}
           </p>
         </div>
@@ -162,6 +170,7 @@ export default async function Pricing() {
                     {t.plan && prices && yearlySaving(prices[t.plan]) > 0 && ` (${yearlySaving(prices[t.plan])} months free)`}
                   </p>
                 )}
+                {live && t.plan && <p className="more">{planAllowanceText(prices, t.plan)}</p>}
                 <p className="for">{t.for}</p>
                 <ul>
                   {t.items.map((i) => (
@@ -185,12 +194,27 @@ export default async function Pricing() {
               );
             })}
           </div>
+          <article className="mk-plan mk-plan-wide" data-reveal>
+            <div>
+              <h3>Enterprise</h3>
+              <p className="for">
+                For companies that need a contract, invoices instead of a card, more developers or AI reviews than Organization includes, a security review, or to talk about
+                single sign-on and running Voxium on their own infrastructure.
+              </p>
+            </div>
+            <a className="mk-btn mk-btn-dark" href="#contact">
+              Talk to us
+            </a>
+          </article>
         </div>
       </section>
 
       <section className="mk-section" id="compare">
+        <JungleCanopy seed={51} fly />
         <div className="mk-wrap">
-          <SectionHead n="01" label="Compare plans" title="What each plan adds." sub="Every plan checks the same rules the same way; plans decide how many private repositories, and which features, an organization can turn on." center />
+          <JungleHead left="a" right="c" fly="right">
+            <SectionHead n="01" label="Compare plans" title="What each plan adds." sub="Every plan checks the same rules the same way; plans decide how many private repositories, and which features, an organization can turn on." center />
+          </JungleHead>
           <div className="mk-cmp mk-plans-cmp" data-reveal aria-label="Plans compared">
             <table>
               <thead>
@@ -221,6 +245,7 @@ export default async function Pricing() {
       </section>
 
       <section className="mk-section" id="contact">
+        <JungleCanopy seed={52} sparse narrow dart />
         <div className="mk-wrap">
           <div className="mk-faq-layout">
             <aside className="mk-ask-card" data-reveal>
@@ -238,7 +263,7 @@ export default async function Pricing() {
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

@@ -11,6 +11,7 @@ import {
   PRE_COMMIT_PATH,
   PROTECTED_FILES,
   WORKFLOW_FILE_PATH,
+  workflowHasCodeScanning,
   type ProtectedContents,
 } from "@voxium/core";
 import { parseArch } from "./analysis";
@@ -36,6 +37,8 @@ export function filesToRegenerate(rules: ProtectedContents, current: ProtectedCo
     cliPackage: cliPackageInWorkflow(rules[WORKFLOW_FILE_PATH]) ?? cliPackageInWorkflow(rules[GITLAB_FILE_PATH]),
     owners,
     withTests: (current[DEPCRUISE_FILE_PATH] ?? null) !== null,
+    // A workflow that uploads to code scanning keeps doing so.
+    codeScanning: workflowHasCodeScanning(rules[WORKFLOW_FILE_PATH]),
     existing: Object.fromEntries(["CLAUDE.md", "AGENTS.md", ".mcp.json"].map((p) => [p, current[p] ?? undefined])),
   });
   return Object.fromEntries(Object.entries(files).filter(([p, text]) => p !== ARCH_FILE_PATH && p !== BASELINE_FILE_PATH && text !== (current[p] ?? null)));

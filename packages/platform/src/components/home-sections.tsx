@@ -1,4 +1,5 @@
 import { Eyebrow, Icon, type IconName, PrimaryCta, SectionHead } from "./marketing";
+import { ServiceMap3D } from "./iso-scenes";
 
 /* Sections of the home page that make the case for trying Voxium: how it compares, what it does across services, why it
  * is safe to install, and how to start. Each says only what the product does today. */
@@ -132,92 +133,8 @@ const SERVICE_FEATURES: Array<{ icon: IconName; title: string; text: string; chi
   },
 ];
 
-/** Four services and the calls between them: the allowed ones solid, one the map does not list dashed in red. */
-export function ServiceMapArt() {
-  const nodes: Array<[string, number, number, string]> = [
-    ["web", 260, 64, "acme/web"],
-    ["billing", 112, 214, "acme/billing"],
-    ["users", 408, 214, "acme/users"],
-    ["ledger", 112, 364, "acme/billing"],
-  ];
-  const at = (name: string) => nodes.find((x) => x[0] === name)!;
-  const edges: Array<[string, string, string, boolean]> = [
-    ["web", "billing", "GET /invoices", true],
-    ["web", "users", "GET /users/{id}", true],
-    ["billing", "users", "", true],
-    ["billing", "ledger", "", true],
-    ["web", "ledger", "not in the map", false],
-  ];
-  return (
-    <svg className="mk-svc-art" viewBox="0 0 520 440" role="img" aria-label="Example system map: web calls billing and users, billing calls users and ledger, and a call from web to ledger is blocked">
-      <defs>
-        <marker id="svc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M0 0L10 5L0 10z" fill="rgba(255,255,255,0.55)" />
-        </marker>
-        <marker id="svc-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M0 0L10 5L0 10z" fill="#ff6b5e" />
-        </marker>
-      </defs>
-      {edges.map(([a, b, label, ok]) => {
-        const [, x1, y1] = at(a);
-        const [, x2, y2] = at(b);
-        // Stop short of the boxes, so the arrow heads stay visible.
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const len = Math.hypot(dx, dy);
-        const pad = Math.abs(dy) > Math.abs(dx) ? 38 : 70;
-        const sx = x1 + (dx / len) * pad;
-        const sy = y1 + (dy / len) * pad;
-        const ex = x2 - (dx / len) * pad;
-        const ey = y2 - (dy / len) * pad;
-        // The blocked call's label sits low on its line, clear of the billing to users arrow.
-        const t = ok ? 0.5 : (300 - sy) / (ey - sy);
-        const mx = sx + (ex - sx) * t;
-        const my = sy + (ey - sy) * t;
-        return (
-          <g key={`${a}-${b}`}>
-            <line
-              x1={sx}
-              y1={sy}
-              x2={ex}
-              y2={ey}
-              stroke={ok ? "rgba(255,255,255,0.35)" : "#ff6b5e"}
-              strokeWidth={ok ? 1.5 : 1.8}
-              strokeDasharray={ok ? undefined : "6 5"}
-              className={ok ? undefined : "mk-svc-bad"}
-              markerEnd={`url(#${ok ? "svc-arrow" : "svc-arrow-bad"})`}
-            />
-            {label && (
-              <text x={mx + (ok ? 0 : 12)} y={my + (ok ? -8 : 4)} textAnchor={ok ? "middle" : "start"} className={ok ? "mk-svc-label" : "mk-svc-label bad"}>
-                {label}
-              </text>
-            )}
-          </g>
-        );
-      })}
-      {nodes.map(([name, x, y, repo]) => (
-        <g key={name}>
-          <rect x={x - 66} y={y - 30} width="132" height="60" rx="16" className={name === "web" ? "mk-svc-node hot" : "mk-svc-node"} />
-          <text x={x} y={y - 3} textAnchor="middle" className="mk-svc-name">
-            {name}
-          </text>
-          <text x={x} y={y + 16} textAnchor="middle" className="mk-svc-repo">
-            {repo}
-          </text>
-        </g>
-      ))}
-      <g transform="translate(306 330)">
-        <rect width="186" height="68" rx="14" className="mk-svc-table" />
-        <text x="16" y="27" className="mk-svc-repo">
-          table · owner billing
-        </text>
-        <text x="16" y="50" className="mk-svc-name small">
-          invoices
-        </text>
-      </g>
-    </svg>
-  );
-}
+/** The example system map, in 3D (iso-scenes.tsx). */
+export const ServiceMapArt = ServiceMap3D;
 
 export function Services({ n }: { n: string }) {
   return (

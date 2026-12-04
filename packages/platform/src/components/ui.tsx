@@ -102,10 +102,12 @@ export function Empty({ children }: { children: ReactNode }) {
 
 /** A number with a short plain label and, if useful, a one-line hint below it. */
 export function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: "ok" | "bad"; hint?: ReactNode }) {
+  // Words ("None reported") are set smaller than a number, so they fit the card on one or two short lines.
+  const words = typeof value === "string" && /[a-z]{3}/i.test(value);
   return (
     <div className={`stat${tone ? ` ${tone}` : ""}`}>
       <div className="label">{label}</div>
-      <div className="value">{value}</div>
+      <div className={words ? "value words" : "value"}>{value}</div>
       {hint && <div className="stat-hint">{hint}</div>}
     </div>
   );

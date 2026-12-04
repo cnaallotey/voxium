@@ -1,0 +1,281 @@
+/* ── The felt jungle (felt-jungle.tsx, the "jungle" setting of felt-sets.tsx) ──────────────────────────────────────────
+ * Big leaves sway from their stems, butterflies beat their wings and drift. Some keyframes here are shared with the CSS
+ * 3D jungle (jungle.css). */
+.mk .felt-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: felt-sway 5s ease-in-out infinite alternate paused;
+}
+.mk .felt-flutter {
+  animation: felt-flutter 11s ease-in-out infinite paused;
+}
+.mk .felt-wing {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: felt-flap 0.22s ease-in-out infinite alternate paused;
+}
+.mk .felt-wing.l {
+  transform-origin: 100% 50%;
+}
+/* Flowers nod; the dragonfly darts about with its wings a blur; the frog's throat puffs and it blinks; the parrot bobs
+ * its head and flicks its tail; the snail creeps along the log and turns back; leaves fall, turning, and fade. */
+.mk .felt-nod {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: felt-nod 4.6s ease-in-out infinite alternate paused;
+}
+.mk .felt-dart {
+  animation: felt-dart 13s ease-in-out infinite paused;
+}
+.mk .felt-buzz {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: felt-buzz 0.08s linear infinite alternate paused;
+}
+.mk .felt-frog-throat {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: felt-puff 3.4s ease-in-out infinite paused;
+}
+.mk .felt-frog-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: felt-blink 5.2s linear infinite paused;
+}
+.mk .felt-parrot-head {
+  transform-box: fill-box;
+  transform-origin: 80% 90%;
+  animation: felt-peck 2.8s ease-in-out infinite paused;
+}
+.mk .felt-parrot-tail {
+  transform-box: fill-box;
+  transform-origin: 30% 0;
+  animation: felt-tail 3.6s ease-in-out infinite alternate paused;
+}
+.mk .felt-crawl {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: felt-crawl 48s linear infinite paused;
+}
+.mk .felt-fall {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  opacity: 0;
+  animation: felt-fall 12s linear infinite paused;
+}
+.mk
+  .felt.on
+  :is(
+    .felt-sway,
+    .felt-flutter,
+    .felt-wing,
+    .felt-nod,
+    .felt-dart,
+    .felt-buzz,
+    .felt-frog-throat,
+    .felt-frog-eyes,
+    .felt-parrot-head,
+    .felt-parrot-tail,
+    .felt-crawl,
+    .felt-fall
+  ) {
+  animation-play-state: running;
+}
+@keyframes felt-nod {
+  from {
+    rotate: -8deg;
+    scale: 0.96;
+  }
+  to {
+    rotate: 8deg;
+    scale: 1.04;
+  }
+}
+@keyframes felt-dart {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  12% {
+    translate: -70px 18px;
+  }
+  18%,
+  34% {
+    translate: -76px 14px;
+  }
+  46% {
+    translate: 40px -20px;
+  }
+  52%,
+  66% {
+    translate: 46px -24px;
+  }
+  80% {
+    translate: -10px 30px;
+  }
+  86%,
+  94% {
+    translate: -8px 28px;
+  }
+}
+@keyframes felt-buzz {
+  from {
+    scale: 1 1;
+  }
+  to {
+    scale: 0.9 0.6;
+  }
+}
+@keyframes felt-puff {
+  0%,
+  60%,
+  100% {
+    scale: 1;
+  }
+  70% {
+    scale: 1.7 2.4;
+  }
+  80% {
+    scale: 1;
+  }
+  88% {
+    scale: 1.5 2;
+  }
+}
+@keyframes felt-blink {
+  0%,
+  90%,
+  96%,
+  100% {
+    scale: 1 1;
+  }
+  93% {
+    scale: 1 0.1;
+  }
+}
+@keyframes felt-peck {
+  0%,
+  40%,
+  100% {
+    rotate: 0deg;
+  }
+  50% {
+    rotate: -16deg;
+  }
+  60% {
+    rotate: 4deg;
+  }
+  70% {
+    rotate: -10deg;
+  }
+}
+@keyframes felt-tail {
+  from {
+    rotate: -4deg;
+  }
+  to {
+    rotate: 6deg;
+  }
+}
+@keyframes felt-crawl {
+  0% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  48% {
+    translate: -150px 0;
+    scale: 1 1;
+  }
+  50% {
+    translate: -150px 0;
+    scale: -1 1;
+  }
+  98% {
+    translate: 0 0;
+    scale: -1 1;
+  }
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+}
+@keyframes felt-fall {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  8% {
+    opacity: 1;
+  }
+  30% {
+    translate: 30px 60px;
+    rotate: 120deg;
+  }
+  55% {
+    translate: -10px 120px;
+    rotate: 220deg;
+  }
+  80% {
+    translate: 24px 172px;
+    rotate: 330deg;
+    opacity: 1;
+  }
+  92%,
+  100% {
+    translate: 12px 196px;
+    rotate: 380deg;
+    opacity: 0;
+  }
+}
+@keyframes felt-sway {
+  from {
+    rotate: -2.5deg;
+  }
+  to {
+    rotate: 2.5deg;
+  }
+}
+@keyframes felt-flap {
+  from {
+    scale: 1 1;
+  }
+  to {
+    scale: 0.18 1;
+  }
+}
+@keyframes felt-flutter {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -46px -22px;
+  }
+  50% {
+    translate: -12px -40px;
+  }
+  75% {
+    translate: 34px -14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk
+    :is(
+      .felt-sway,
+      .felt-flutter,
+      .felt-wing,
+      .felt-nod,
+      .felt-dart,
+      .felt-buzz,
+      .felt-frog-throat,
+      .felt-frog-eyes,
+      .felt-parrot-head,
+      .felt-parrot-tail,
+      .felt-crawl,
+      .felt-fall
+    ) {
+    animation: none;
+  }
+}

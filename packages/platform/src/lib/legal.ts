@@ -14,7 +14,7 @@ export const LEGAL = {
   privacyEmail: "charlesallotey@clientra.tech",
   securityEmail: "charlesallotey@clientra.tech",
   salesEmail: "charlesallotey@clientra.tech",
-  effectiveDate: "2 December 2026",
+  effectiveDate: "4 December 2026",
   /** How long the operator keeps account and audit data after an account or organization is removed. */
   retention: "30 days",
 } as const;

@@ -32,7 +32,7 @@
     "GITHUB_APP_SLUG": "voxiumreview",
     "GITHUB_CLIENT_ID": "Iv23liQvUUPMyM5AEnLv",
     // Exact published CLI version for setup pull requests, such as "voxium@1.2.3". Leave empty until it is on npm.
-    "VOXIUM_CLI_PACKAGE": "voxium@0.3.0",
+    "VOXIUM_CLI_PACKAGE": "voxium@0.4.0",
     // Chargebee billing: the site name (before .chargebee.com). Empty keeps billing off, and nothing is limited.
     // The API key and the webhook user and password are secrets: CHARGEBEE_API_KEY, CHARGEBEE_WEBHOOK_USER, CHARGEBEE_WEBHOOK_PASSWORD.
     "CHARGEBEE_SITE": "clientratech"

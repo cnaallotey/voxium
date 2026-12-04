@@ -74,7 +74,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         path: { type: "string", description: "Repo relative path of the file you are working on, to learn which service it is in" },
-        data: { type: "string", description: "A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it" },
+        data: { type: "string", description: "A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it and read it" },
       },
       additionalProperties: false,
     },

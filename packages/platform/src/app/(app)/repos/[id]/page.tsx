@@ -265,11 +265,11 @@ export default async function RepoPage({ params, searchParams }: Props) {
             </section>
           )}
 
-          <div className="row">
+          <div className="section-head">
             <h2>History of rule changes</h2>
             {decisions.length > 0 && manager && (
               <form method="post" action={`/api/repos/${repo.id}/decisions`}>
-                <button type="submit" className="secondary">Save this history in the repository</button>
+                <button type="submit" className="secondary small-btn">Save this history in the repository</button>
               </form>
             )}
           </div>
@@ -283,7 +283,7 @@ export default async function RepoPage({ params, searchParams }: Props) {
                       <a className="item-title" href={`https://github.com/${repo.full_name}/pull/${d.pr_number}`}>#{d.pr_number}</a> {d.title}{" "}
                       <span className={`badge ${d.kind === "unapproved" ? "bad" : "ok"}`}>{DECISION_LABEL[d.kind]}</span>
                     </span>
-                    <span className="muted small">{d.merged_at}</span>
+                    <span className="muted small nowrap">{d.merged_at.replace("T", " ").replace(/(\.\d+)?Z$/, "")}</span>
                   </div>
                   <ul className="changes">
                     {d.changes.map((c, i) => (

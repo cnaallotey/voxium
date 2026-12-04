@@ -186,7 +186,9 @@ function said(ref: ServiceRef): string {
  * repository of several services, fails only when none of them uses the service. A manifest that could not be read
  * fails, since what it links is not known.
  */
-export function callFindings(rule: CallsRule, graph: ProjectGraph, ignored: (f: string) => boolean): Array<{ key: string; file: string; line?: number; message: string; fix: string }> {
+export function callFindings(rule: CallsRule, graph: ProjectGraph, ignored: (f: string) => boolean, listed: string[] = []): Array<{ key: string; file: string; line?: number; message: string; fix: string }> {
+  // Services the map lists as used that a rule still forbids calling are used only through events (the communication rule).
+  const events = new Set(rule.system ? listed : []);
   const out: Array<{ key: string; file: string; line?: number; message: string; fix: string }> = [];
   const known = new Map(rule.known.map((n) => [serviceKey(n), n]));
   const own = new Map(rule.services.map((s) => [serviceKey(s.name), s.name]));
@@ -210,6 +212,16 @@ export function callFindings(rule: CallsRule, graph: ProjectGraph, ignored: (f: 
     seen.add(key);
     const who = callers.join(", ");
     const where = sys ? " in the system map" : "";
+    if (events.has(to)) {
+      out.push({
+        key,
+        file: ref.file,
+        line: ref.line,
+        message: `${ref.file}${workload ? ` (${workload})` : ""} calls the ${to} service directly through ${said(ref)}, which ${who} may reach only through events: the system map's communication rule allows no direct calls between their domains.`,
+        fix: `Publish or subscribe to ${to}'s events instead, or ask an Owner or Team Leader to allow direct calls between the two domains on the organization's System page.`,
+      });
+      continue;
+    }
     out.push({
       key,
       file: ref.file,

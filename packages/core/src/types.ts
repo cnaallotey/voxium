@@ -1,5 +1,6 @@
 import type { OpaqueImport } from "./imports.js";
 import type { ContractDef } from "./contracts.js";
+import type { InfraCheck, TerraformGraph } from "./infra.js";
 
 export type Severity = "block" | "warn";
 
@@ -86,9 +87,9 @@ export type Rule = (
       id: string;
       type: "data_ownership";
       /** At least one of tables, topics and buckets has an entry. */
-      tables?: Array<{ name: string; owner: string }>;
-      topics?: Array<{ name: string; owner: string }>;
-      buckets?: Array<{ name: string; owner: string }>;
+      tables?: DataOwnership[];
+      topics?: DataOwnership[];
+      buckets?: DataOwnership[];
       services: Array<{ name: string; paths?: string[] }>;
       description: string;
       rationale: string;
@@ -104,6 +105,19 @@ export type Rule = (
       services: Array<{ name: string; paths?: string[] }>;
       uses: Array<{ from: string; to: string }>;
       known: string[];
+      description: string;
+      rationale: string;
+      severity: Severity;
+    }
+  /**
+   * Guardrails on the Terraform code in `files` (every .tf file when absent): tags each resource needs, and what may not
+   * be open to the public or the internet, or exist at all. See infraFindings.
+   */
+  | {
+      id: string;
+      type: "infra";
+      files?: string[];
+      checks: InfraCheck[];
       description: string;
       rationale: string;
       severity: Severity;
@@ -130,11 +144,23 @@ export interface SystemUse {
   channels?: string[];
 }
 
-/** A table, topic or bucket of the system map, and the service that owns it. */
+/**
+ * A table, topic or bucket of a data_ownership rule: the service that owns it, the only one that may write it, and, when
+ * listed, the other services that may read it. Without readers, reads are not checked; with them, even an empty list,
+ * only the owner and the readers may read it.
+ */
+export interface DataOwnership {
+  name: string;
+  owner: string;
+  readers?: string[];
+}
+
+/** A table, topic or bucket of the system map, the service that owns it, and the services that may read it, if listed. */
 export interface SystemData {
   name: string;
   kind: "table" | "topic" | "bucket";
   owner: string;
+  readers?: string[];
 }
 
 export interface SystemMark {
@@ -266,8 +292,14 @@ export interface ProjectGraph {
   unclearWrites?: Array<{ file: string; line: number; op: string }>;
   /** Literals of the calls that publish to topics or write to buckets, for data_ownership rules. */
   sends?: DataSend[];
+  /** The tables the SQL and ORM calls of each file read, for data_ownership rules that list readers. */
+  reads?: TableWrite[];
+  /** Literals of the calls that consume from topics and queues or read from buckets, for rules that list readers. */
+  receives?: DataSend[];
   /** Where code and manifests may name other services, for service_calls rules. */
   refs?: ServiceRef[];
+  /** The resources and providers of the Terraform files, for infra rules. */
+  terraform?: TerraformGraph;
   /** docker-compose and Kubernetes files of the tree whose contents were not read. */
   unreadManifests?: string[];
   /** SQL and Prisma schema files of the tree whose contents were not read, so what they write is not known. */

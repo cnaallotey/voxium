@@ -1,0 +1,368 @@
+/* ── The desktop computer around the dashboard (components/desktop.tsx) ──────────────────────────────────────────────
+ * Built in CSS 3D: a front bezel, a stack of rounded slices behind it for depth, a neck and a flat foot, then a keyboard
+ * and a mouse lying on the desk and one of the felt cast standing beside it. Sizes are in cqw, so the whole desk scales
+ * with its width, phone to wide screen. Flat colours, no shadows or glows. */
+.mk .dk {
+  --dk-shell: light-dark(#d6d1c6, #45433e);
+  --dk-side: light-dark(#bfb9ad, #33322e);
+  --dk-bezel: light-dark(#151514, #1d1d1c);
+  --dk-key: light-dark(#f8f6f1, #5c5a54);
+  --dk-r: clamp(12px, 2cqw, 28px);
+  --dk-pad: clamp(7px, 1.2cqw, 16px);
+  --dk-step: clamp(2px, 0.34cqw, 4.6px);
+  container-type: inline-size;
+  perspective: min(1700px, 160vw);
+  perspective-origin: 50% 20%;
+}
+.mk .dk-rig {
+  position: relative;
+  margin-bottom: 15cqw;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+}
+/* Wide: the monitor to the left of centre, with room on the right for the felt friend. */
+.mk .dk-unit {
+  position: relative;
+  width: 80%;
+  margin-left: 3%;
+  transform-style: preserve-3d;
+}
+.mk .dk-monitor {
+  position: relative;
+  z-index: 1;
+  transform-style: preserve-3d;
+}
+
+/* Depth: rounded slices stepping back, then the back panel. */
+.mk .dk-slice {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--dk-r);
+  background: var(--dk-side);
+  transform: translateZ(calc(var(--z) * var(--dk-step) * -1));
+}
+.mk .dk-slice:last-of-type {
+  background: var(--dk-shell);
+}
+
+/* The front: a thin dark bezel all round, a camera dot, the screen. */
+.mk .dk-front {
+  position: relative;
+  padding: var(--dk-pad);
+  border-radius: var(--dk-r);
+  background: var(--dk-bezel);
+  border: 1px solid light-dark(#0000, rgba(255, 255, 255, 0.16));
+}
+.mk .dk-cam {
+  position: absolute;
+  top: calc(var(--dk-pad) / 2);
+  left: 50%;
+  width: clamp(3px, 0.4cqw, 6px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2c2c2a;
+  translate: -50% -50%;
+}
+.mk .dk-screen {
+  position: relative;
+  border-radius: calc(var(--dk-r) - var(--dk-pad));
+  overflow: hidden;
+  background: light-dark(#fff, #0b0b0b);
+}
+.mk .dk-screen .pm {
+  border: 0;
+  border-radius: 0;
+}
+/* On a screen narrower than the dashboard's own width, keep its wide layout and scale it down to fit
+ * (desktop-screen.tsx), undoing the phone layout the page's own breakpoints would give it. */
+.mk .dk-screen.fit .pm {
+  width: var(--dk-w);
+  zoom: var(--dk-s);
+  font-size: 13px;
+}
+.mk .dk-screen.fit .pm-body {
+  grid-template-columns: 200px 1fr;
+}
+.mk .dk-screen.fit .pm-side,
+.mk .dk-screen.fit .pm-tabs {
+  display: flex;
+}
+.mk .dk-screen.fit .pm-kpis {
+  grid-template-columns: repeat(4, 1fr);
+}
+.mk .dk-screen.fit .pm-row {
+  grid-template-columns: 1.15fr 1fr;
+}
+.mk .dk-screen.fit .pm-card strong {
+  font-size: 34px;
+}
+.mk .dk-screen.fit .pm-main {
+  padding: 22px;
+}
+.mk .dk-glare,
+.mk .dk-off {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mk .dk-glare {
+  background: linear-gradient(105deg, transparent 38%, light-dark(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.07)) 46%, transparent 54%);
+  translate: -110% 0;
+  mix-blend-mode: normal;
+}
+.mk .dk-off {
+  background: #0b0b0a;
+  opacity: 0;
+}
+.mk .dk-off::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: light-dark(#fff, #e8e6e1);
+  opacity: 0;
+}
+
+/* The stand: a neck rising behind the monitor and a flat foot lying on the desk. */
+.mk .dk-stand {
+  position: relative;
+  height: 7cqw;
+  transform-style: preserve-3d;
+}
+.mk .dk-neck {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 12cqw;
+  height: 22cqw;
+  margin-left: -6cqw;
+  transform-style: preserve-3d;
+  transform: translateZ(-4cqw);
+}
+.mk .dk-neck > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--dk-shell);
+}
+.mk .dk-neck-f {
+  left: 0;
+  right: 0;
+}
+.mk .dk-neck > .dk-neck-l,
+.mk .dk-neck > .dk-neck-r {
+  width: 2.2cqw;
+  background: var(--dk-side);
+}
+.mk .dk-neck-l {
+  left: 0;
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+}
+.mk .dk-neck-r {
+  right: 0;
+  transform-origin: 100% 50%;
+  transform: rotateY(-90deg);
+}
+.mk .dk-foot {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 30cqw;
+  height: 15cqw;
+  margin-left: -15cqw;
+  border-radius: 1.6cqw;
+  background: var(--dk-shell);
+  transform-origin: 50% 100%;
+  transform: translateZ(4cqw) rotateX(90deg);
+}
+.mk .dk-foot-edge {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 30cqw;
+  height: clamp(4px, 0.7cqw, 9px);
+  margin-left: -15cqw;
+  border-radius: 0 0 0.6cqw 0.6cqw;
+  background: var(--dk-side);
+  transform: translateZ(4cqw);
+}
+
+/* The desk: a keyboard and a mouse lying flat in front of the foot, and a felt friend standing beside the monitor. The
+ * desk line is the bottom of the stand; each flat piece is laid back from its front edge. */
+.mk .dk-desk {
+  --kb-x: 22cqw;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+.mk .dk-kb {
+  position: absolute;
+  bottom: 0;
+  left: var(--kb-x);
+  width: 42cqw;
+  height: 13cqw;
+  border-radius: 1cqw;
+  background: var(--dk-shell);
+  transform-origin: 50% 100%;
+  transform: translateZ(22cqw) rotateX(90deg);
+}
+.mk .dk-keys,
+.mk .dk-space {
+  position: absolute;
+  background: var(--dk-key);
+}
+.mk .dk-keys {
+  inset: 0.9cqw 1cqw;
+  mask-image: linear-gradient(90deg, #000 80%, transparent 0), linear-gradient(#000 76%, transparent 0);
+  mask-size: calc(100% / 14) 20%;
+  mask-composite: intersect;
+}
+.mk .dk-space {
+  left: 32%;
+  width: 36%;
+  bottom: calc(0.9cqw + (13cqw - 1.8cqw) * 0.048);
+  height: calc((13cqw - 1.8cqw) * 0.152);
+  border-radius: 0.2cqw;
+}
+.mk .dk-kb-edge,
+.mk .dk-mouse-edge {
+  position: absolute;
+  top: 0;
+  height: clamp(3px, 0.8cqw, 10px);
+  background: var(--dk-side);
+}
+.mk .dk-kb-edge {
+  left: var(--kb-x);
+  width: 42cqw;
+  border-radius: 0 0 0.6cqw 0.6cqw;
+  transform: translateZ(22cqw);
+}
+.mk .dk-mouse {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--kb-x) + 45cqw);
+  width: 5.4cqw;
+  height: 8.6cqw;
+  border-radius: 2.7cqw / 3.2cqw;
+  background: var(--dk-key);
+  transform-origin: 50% 100%;
+  transform: translateZ(20cqw) rotateX(90deg);
+}
+.mk .dk-mouse::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: 38%;
+  background: var(--dk-side);
+}
+.mk .dk-mouse-edge {
+  left: calc(var(--kb-x) + 45.8cqw);
+  width: 3.8cqw;
+  border-radius: 0 0 1cqw 1cqw;
+  transform: translateZ(20cqw);
+}
+.mk .dk-desk .dk-buddy {
+  position: absolute;
+  left: 84cqw;
+  bottom: -0.9cqw;
+  width: 15cqw;
+  height: auto;
+  transform: translateZ(3cqw);
+}
+
+/* Without scroll timelines: the screen switches on and the machine settles in once, when the page opens. */
+.mk .dk-rig {
+  animation: dk-settle 1.6s 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mk .dk-off {
+  animation: dk-power 1.1s 0.6s ease-out both;
+}
+.mk .dk-off::after {
+  animation: dk-line 1.1s 0.6s ease-out both;
+}
+
+/* With them: tied to the scroll. The desk zooms in from small as it comes up, holds at full size, and zooms back out as
+ * it leaves; the glare slides across the glass on the way. */
+@supports (animation-timeline: view()) {
+  .mk .dk-rig {
+    animation: dk-zoom linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+  .mk .dk-glare {
+    animation: dk-glare linear both;
+    animation-timeline: view();
+    animation-range: cover 25% cover 75%;
+  }
+}
+
+@keyframes dk-settle {
+  from {
+    scale: 0.74;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes dk-zoom {
+  0%,
+  8% {
+    scale: 0.7;
+  }
+  46%,
+  64% {
+    scale: 1;
+  }
+  100% {
+    scale: 0.82;
+  }
+}
+@keyframes dk-glare {
+  from {
+    translate: -110% 0;
+  }
+  to {
+    translate: 110% 0;
+  }
+}
+@keyframes dk-power {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dk-line {
+  0% {
+    opacity: 0;
+    transform: scale(0.2, 0.006);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1, 0.006);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk .dk-rig,
+  .mk .dk-off,
+  .mk .dk-off::after,
+  .mk .dk-glare {
+    animation: none;
+  }
+}

@@ -1,6 +1,8 @@
 import { currentUser } from "@/lib/auth";
 import { Mail } from "@/components/site";
 import { CtaBand, Icon, PageHero, SectionHead, type IconName } from "@/components/marketing";
+import { FeltScene } from "@/components/felt";
+import { JungleCanopy, JungleDefs } from "@/components/jungle";
 import { LEGAL } from "@/lib/legal";
 import "./security.css";
 
@@ -32,6 +34,8 @@ const STORED: Array<[string, string]> = [
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
   ["Your system map, if you draw one", "Your services, the repositories they live in, the API contracts between them and who owns each table, topic and bucket. A repository's name is shown only to people who can open it."],
   ["Billing, on a paid plan", "The organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices stay with Chargebee, our billing provider."],
+  ["AI fix suggestions, if you turn them on", "Off by default, per repository. The rules a pull request breaks and the changed lines of those files go to Anthropic, and the suggestions go to the pull request. Voxium keeps neither, only which commit got them."],
+  ["AI checks of setup drafts and rule changes, when you ask", "Names, folders, rules and counts, never code, go to Anthropic. The suggestions for a setup draft stay with the draft; a risk review of a rule change is kept for 30 days."],
   ["A rule drafted from words, when you ask for one", "The sentence you write and the repository's rules (module names, paths and rule descriptions, never code) go to Anthropic, and the draft comes back to your form. Voxium keeps neither, only that a draft was made, for the daily limit."],
 ];
 
@@ -52,7 +56,7 @@ const PROCESSORS: Array<[string, string, string]> = [
   ["Cloudflare", "Always", "Hosts the service and its database. Its request logs, with IP addresses, are deleted after a short period, currently 7 days."],
   ["Resend", "Emails", "Sends sign up and password emails, invitations, and the weekly email to those who ask for it."],
   ["Chargebee", "Paid plans", "Runs subscriptions. It receives the organization's name, the Owner's email and the payment details entered in its own checkout."],
-  ["Anthropic", "If turned on", "Reviews pull request diffs for the advisory review, and drafts a rule from your words. It does not train on them and deletes them within 30 days."],
+  ["Anthropic", "If turned on", "Reviews pull request diffs for the advisory review, suggests fixes, checks setup drafts and rule changes, and drafts a rule from your words. It does not train on them and deletes them within 30 days."],
   ["Slack", "If connected", "Receives notifications that name repositories, rules and files, never code."],
   ["GitLab and Google", "If used", "Tell Voxium who you are when you sign in with them; GitLab also serves the projects you connect."],
 ];
@@ -69,8 +73,10 @@ export default async function Security() {
   const signedIn = Boolean(await currentUser().catch(() => null));
   return (
     <>
+      <JungleDefs />
       <PageHero
         label="Security"
+        scene={<FeltScene name="security" set="jungle" cast={["bit", "tag", "vox", "loop"]} className="mk-page-scene" />}
         title={
           <>
             Read what it needs. Keep only results. <span className="soft-text">Write only through pull requests.</span>
@@ -89,6 +95,7 @@ export default async function Security() {
       </PageHero>
 
       <section className="mk-section">
+        <JungleCanopy seed={41} fly />
         <div className="mk-wrap">
           <div className="mk-stats" data-reveal style={{ marginTop: 0 }}>
             <div>
@@ -108,6 +115,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={42} sparse narrow dart />
         <div className="mk-wrap mk-split">
           <SectionHead
             n="01"
@@ -127,6 +135,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={43} narrow fly />
         <div className="mk-wrap">
           <SectionHead
             n="02"
@@ -153,6 +162,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={44} dart />
         <div className="mk-wrap">
           <SectionHead n="03" label="Integrity" title="Checks that cannot be talked around." />
           <div className="mk-cards">
@@ -170,6 +180,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={45} sparse narrow />
         <div className="mk-wrap">
           <SectionHead
             n="04"
@@ -196,6 +207,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section">
+        <JungleCanopy seed={46} fly />
         <div className="mk-wrap mk-split">
           <SectionHead n="05" label="Sessions" title="Signing in, and staying signed in." />
           <div className="mk-table" data-reveal>
@@ -210,6 +222,7 @@ export default async function Security() {
       </section>
 
       <section className="mk-section" id="disclosure">
+        <JungleCanopy seed={47} sparse dart />
         <div className="mk-wrap mk-split">
           <SectionHead n="06" label="Disclosure" title="Reporting a vulnerability." />
           <div className="mk-disclosure" data-reveal>
@@ -230,7 +243,7 @@ export default async function Security() {
         </div>
       </section>
 
-      <CtaBand signedIn={signedIn} />
+      <CtaBand signedIn={signedIn} jungle />
     </>
   );
 }

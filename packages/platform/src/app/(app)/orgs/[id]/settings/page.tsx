@@ -7,7 +7,7 @@ import { openMemberOrg } from "@/lib/open-org";
 import { listGitlabProjects } from "@/lib/gitlab-store";
 import { ErrorNotice, Notice, OrgTabs, PageHeader } from "@/components/ui";
 import { BillingCard } from "@/components/billing-card";
-import { getBilling, planPrices } from "@/lib/billing";
+import { activeDevelopers, getBilling, planPrices, reviewAllowance } from "@/lib/billing";
 import { chargebeeOn } from "@/lib/chargebee";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +51,7 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   const billingOn = chargebeeOn(env);
   const billing = billingOn ? await getBilling(env.DB, org.id) : null;
   const prices = billingOn ? await planPrices(env) : null;
+  const usage = billing?.plan ? { developers: await activeDevelopers(env.DB, org.id), reviews: (await reviewAllowance(env, org.id)).used } : undefined;
   const manager = owner || role === "team_leader";
 
   return (
@@ -91,7 +92,7 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
         </dl>
       </section>
 
-      {billingOn && <BillingCard orgId={org.id} owner={owner} billing={billing} prices={prices} />}
+      {billingOn && <BillingCard orgId={org.id} owner={owner} billing={billing} prices={prices} usage={usage} />}
 
       {!workspace && (
       <section className="card settings-card" id="installation">

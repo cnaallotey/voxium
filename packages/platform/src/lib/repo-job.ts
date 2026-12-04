@@ -1,4 +1,5 @@
 import { runAdvisory } from "./advisory-job";
+import { runFixes } from "./ai-fixes";
 import { noticeContractBreak } from "./contract-notice";
 import {
   AGENT_FILES,
@@ -39,7 +40,7 @@ import {
 } from "./github";
 import { readTarGz } from "./tar";
 import { beginCheck, getOrg, getProposalByPr, getRepoByGithubId, getRoleByGithubUser, getSelfApproval, isLatestCheck, saveAnalysis, setRepoSetup, type OrgRow, type ProposalRow, type RepoRow } from "./store";
-import { privateRepoBlocked } from "./billing";
+import { noteContributor, privateRepoBlocked } from "./billing";
 
 export interface PrEvent {
   installationId: number;
@@ -302,6 +303,8 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
       await status("error", "Voxium's free plan checks one private repository. Subscribe to check this one.");
       return;
     }
+    // The author counts as one of the organization's developers, for plans priced by them.
+    if (known) await noteContributor(env.DB, known.org.id, `github:${ev.authorId}`, ev.authorLogin?.endsWith("[bot]") ?? false).catch(() => {});
     // A review that cannot change anything must not disturb the status that is already there.
     if (ev.reviewerId !== undefined && !(await reviewMatters(env, token, ev, ev.reviewerId))) return;
     run = await beginCheck(env.DB, ev.repoId, ev.headSha, context);
@@ -412,13 +415,15 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     isLatest: () => isLatestCheck(env.DB, ev.repoId, ev.headSha, context, run),
   });
 
-  // After the verdict and its comments, so that it never changes them: the advisory review, where a repo turned it on.
+  // After the verdict and its comments, so that they never change them: the advisory review and the fix suggestions,
+  // where a repo turned them on, side by side so that both fit in the time a Worker has after the webhook.
   if (known) {
-    try {
-      await runAdvisory(env, token, ev, known.repo, baseArch, pullFiles);
-    } catch (err) {
-      console.error("voxium advisory review failed", ev.fullName, ev.number, err);
-    }
+    const [advisory, fixes] = await Promise.allSettled([
+      runAdvisory(env, token, ev, known.repo, baseArch, pullFiles),
+      runFixes(env, token, ev, known.repo, outcome, pullFiles),
+    ]);
+    if (advisory.status === "rejected") console.error("voxium advisory review failed", ev.fullName, ev.number, advisory.reason);
+    if (fixes.status === "rejected") console.error("voxium fix suggestions failed", ev.fullName, ev.number, fixes.reason);
   }
 
   // Last, so that it never changes the verdict.

@@ -3,6 +3,7 @@
  * Import from "@voxium/core/node". The main entry point stays free of node:* imports
  * so it can run in Cloudflare Workers.
  */
+import { isInfraPath } from "./infra.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +38,7 @@ function walk(root: string, dir: string, acc: FileMap, links: Record<string, str
 
 /** Source files, and the config files that say what their imports stand for. */
 /** Source and config files, and the SQL and Prisma files whose writes to tables the data_ownership rules judge. */
-const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel) || isGoModPath(rel) || isDataPath(rel) || isManifestPath(rel);
+const wanted = (rel: string) => isSourcePath(rel) || isConfigPath(rel) || isGoModPath(rel) || isDataPath(rel) || isManifestPath(rel) || isInfraPath(rel);
 
 /** No fsmonitor command, which a repository's config could name, runs while Voxium reads it. */
 const SAFE_GIT = ["-c", "core.fsmonitor=false"];
@@ -325,11 +326,52 @@ export function readStaged(root: string, extra: readonly string[] = []): Tree & 
  * Paths that differ between the work tree and where HEAD branched off from a ref, untracked ones included. Renames
  * count as both paths.
  */
+/** The most commits gitHistory reads. */
+export const MAX_HISTORY = 5000;
+
+/**
+ * The files each commit changed, newest first, without merges: up to `max` commits (500 by default), and only since
+ * `since`, a date git understands, when given. Paths are relative to root, and commits that changed nothing under it
+ * are left out. Empty when root is not in a git repository.
+ */
+export function gitHistory(root: string, opts: { max?: number; since?: string } = {}): string[][] {
+  const max = Math.min(Math.max(1, Math.floor(opts.max ?? 500)), MAX_HISTORY);
+  // A date, never an option: "--since=" keeps whatever follows as its value.
+  if (opts.since !== undefined && !/^[\w :.,+-]{1,64}$/.test(opts.since)) throw new Error("--since needs a date, such as 2026-01-01 or \"6 months ago\".");
+  let out: string;
+  try {
+    out = git(root, ["log", "--no-merges", "--relative", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", "--format=%x01%H", "-n", String(max), ...(opts.since ? [`--since=${opts.since}`] : []), "--", "."]);
+  } catch {
+    return [];
+  }
+  return out
+    .split("\x01")
+    .slice(1)
+    .map((chunk) =>
+      chunk
+        .slice(chunk.indexOf("\0") + 1)
+        .split("\0")
+        .map((f) => f.replace(/^\n/, ""))
+        .filter(Boolean),
+    )
+    .filter((files) => files.length);
+}
+
 export function changedSince(root: string, ref: string): string[] {
   const sha = mergeBaseOf(root, ref);
   const diff = git(root, ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", sha, "--"]);
   const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
   return [...new Set(`${diff}\0${untracked}`.split("\0").filter(Boolean))].sort();
+}
+
+/**
+ * The unified diff of the work tree against where it branched off a ref, tracked files only, as plain text: no external
+ * diff tools or text conversions, which a repository could set to run commands, and no renames, so that a moved file is
+ * all new lines.
+ */
+export function diffSince(root: string, ref: string): string {
+  const sha = mergeBaseOf(root, ref);
+  return git(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "-U3", sha, "--"]);
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { D1Database } from "./d1";
-import { contractPathOf, contractsOf, isContractLabel, MAX_MAP_BYTES, systemMapErrors, type SystemContract, type SystemMap } from "@voxium/core";
+import { channelsInWords, contractPathOf, onlyInWords, contractsOf, isContractLabel, MAX_MAP_BYTES, systemMapErrors, type DomainAllowance, type SystemCommunication, type SystemContract, type SystemMap } from "@voxium/core";
 import { rulesHash } from "./proposals";
 import { latestSystemMap, listReposForUser, type SystemDraftRow, type SystemMapRow } from "./store";
 
@@ -44,6 +44,7 @@ export function redactMap(map: SystemMap, visible: ReadonlySet<string>): SystemM
     services: map.services.map((s) => (visible.has(lower(s.repo)) ? s : { ...s, repo: `${HIDDEN_PREFIX}${hidden.findIndex((h) => lower(h) === lower(s.repo)) + 1}` })),
     contracts: map.contracts,
     ...(map.data ? { data: map.data } : {}),
+    ...(map.communication ? { communication: map.communication } : {}),
   };
 }
 
@@ -83,8 +84,21 @@ export function readSentMap(input: unknown, base: SystemMap | null, visible: Rea
   const problems = systemMapErrors(map);
   if (problems.length) return { ok: false, errors: problems.slice(0, 10) };
   // Stored as Voxium writes it, so the same map is the same text.
-  const stored: SystemMap = { services: map.services, contracts: map.contracts, ...(map.data?.length ? { data: map.data } : {}) };
+  const stored: SystemMap = { services: map.services, contracts: map.contracts, ...(map.data?.length ? { data: map.data } : {}), ...(map.communication ? { communication: map.communication } : {}) };
   return { ok: true, map: stored, text: `${JSON.stringify(stored, null, 2)}\n` };
+}
+
+/** Who may read a table, topic or bucket, as a version changes it: limited, opened up, or readers added and taken off. */
+function readerChanges(d: NonNullable<SystemMap["data"]>[number], o: NonNullable<SystemMap["data"]>[number] | undefined): string[] {
+  const item = `the ${d.kind} ${d.name}`;
+  const [was, now] = [o?.readers, d.readers];
+  const who = (list: string[]) => (list.length ? `${d.owner} and ${list.join(", ")}` : d.owner);
+  if (now && !was) return [`Lets only ${who(now)} read ${item}`];
+  if (!now && was) return [`Lets any service read ${item}`];
+  if (!now || !was) return [];
+  const added = now.filter((r) => !was.includes(r));
+  const gone = was.filter((r) => !now.includes(r));
+  return [...(added.length ? [`Lets ${added.join(", ")} read ${item}`] : []), ...(gone.length ? [`No longer lets ${gone.join(", ")} read ${item}`] : [])];
 }
 
 /** What a preview showed, so that saving saves that and nothing that changed since. */
@@ -111,7 +125,9 @@ export function describeMapChange(before: SystemMap | null, after: SystemMap, re
       if (JSON.stringify(o.paths ?? []) !== JSON.stringify(s.paths ?? [])) out.push(`Changes where the code of ${name} is`);
       for (const p of s.clients ?? []) if (!(o.clients ?? []).includes(p)) out.push(`${p} is now a client package of ${name}`);
       for (const p of o.clients ?? []) if (!(s.clients ?? []).includes(p)) out.push(`${p} is no longer a client package of ${name}`);
+      if ((o.domain ?? "") !== (s.domain ?? "")) out.push(s.domain ? `Puts ${name} in the domain ${s.domain}${o.domain ? `, from ${o.domain}` : ""}` : `Takes ${name} out of the domain ${o.domain}`);
     }
+    if (!o && s.domain) out.push(`Puts ${name} in the domain ${s.domain}`);
   }
   for (const name of oldS.keys()) if (!newS.has(name)) out.push(`Removes the service ${name}`);
 
@@ -140,8 +156,11 @@ export function describeMapChange(before: SystemMap | null, after: SystemMap, re
     if (!o) out.push(`Says ${d.owner} owns the ${d.kind} ${d.name}${checked}`);
     else if (o.owner !== d.owner) out.push(`Moves the ${d.kind} ${d.name} from ${o.owner} to ${d.owner}${checked}`);
     else if ((o.description ?? "") !== (d.description ?? "")) out.push(`Changes the description of the ${d.kind} ${d.name}`);
+    out.push(...readerChanges(d, o));
   }
   for (const [k, o] of oldD) if (!newD.has(k)) out.push(`Removes the ${o.kind} ${o.name}${o.kind === "table" ? ", so any service may write it" : ""}`);
+
+  out.push(...communicationChanges(was.communication, after.communication));
   return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES), `And ${out.length - MAX_LINES} more`] : out;
 }
 
@@ -192,9 +211,26 @@ export async function affectedServices(
   return { contracts, mapVersion: row?.version ?? null };
 }
 
+/** What a new version changes in how domains talk, in plain lines. */
+function communicationChanges(was: SystemCommunication | undefined, now: SystemCommunication | undefined): string[] {
+  if (!was && !now) return [];
+  if (!now) return ["Removes the communication rule, so services of different domains may call each other wherever the map lists a use"];
+  const out: string[] = [];
+  const between = (c: SystemCommunication) => onlyInWords(c.betweenDomains);
+  if (!was) out.push(`Services of different domains may talk ${between(now)}, unless a pair of domains is allowed more`);
+  else if (between(was) !== between(now)) out.push(`Services of different domains may now talk ${between(now)}, instead of ${between(was)}`);
+  const pair = (a: DomainAllowance) => `${a.from} to ${a.to}`;
+  const before = new Map((was?.allow ?? []).map((a) => [pair(a), channelsInWords(a.channels)]));
+  const after = new Map((now.allow ?? []).map((a) => [pair(a), channelsInWords(a.channels)]));
+  for (const [k, v] of after) if (before.get(k) !== v) out.push(`Services of ${k.replace(" to ", " may also call services of ")} ${v}`);
+  for (const k of before.keys()) if (!after.has(k)) out.push(`Services of ${k.replace(" to ", " may no longer call services of ")} beyond the general rule`);
+  return out;
+}
+
 export interface DiagramNode {
   name: string;
   repo: string;
+  domain?: string;
   x: number;
   y: number;
 }
@@ -246,11 +282,14 @@ export function layoutSystem(map: SystemMap, calls: Array<{ from: string; to: st
     const row = [...names].filter((s) => depth.get(s) === d).sort();
     for (let i = 0; i < row.length; i += DIAGRAM.perRow) rows.push(row.slice(i, i + DIAGRAM.perRow));
   }
-  const repoOf = new Map(map.services.map((s) => [s.name, s.repo]));
+  const byName = new Map(map.services.map((s) => [s.name, s]));
   const nodes: DiagramNode[] = [];
   rows.forEach((row, r) => {
     const gap = DIAGRAM.width / row.length;
-    row.forEach((name, i) => nodes.push({ name, repo: repoOf.get(name)!, x: gap * i + gap / 2 - DIAGRAM.boxW / 2, y: r * DIAGRAM.rowH }));
+    row.forEach((name, i) => {
+      const s = byName.get(name)!;
+      nodes.push({ name, repo: s.repo, ...(s.domain ? { domain: s.domain } : {}), x: gap * i + gap / 2 - DIAGRAM.boxW / 2, y: r * DIAGRAM.rowH });
+    });
   });
   const edges: DiagramEdge[] = [];
   for (const [from, tos] of uses) for (const to of [...tos].sort()) edges.push({ from, to, kind: "uses", channels: [...channels.get(`${from}\u0000${to}`)!].sort(), count: 0, known: 0 });

@@ -71,7 +71,13 @@ function systemOf(arch: Architecture) {
   // What the calls rule forbids, by service: the client packages of each service none of this repository's services uses.
   const forbidden = new Map<string, string[]>();
   for (const [pkg, svc] of Object.entries(calls?.system?.services ?? {})) forbidden.set(svc, [...(forbidden.get(svc) ?? []), pkg]);
-  return { sys, calls, split, urls, matchers, serviceOf, forbidden, uses: sys.uses ?? [] };
+  // A service the map lists as used whose client or address is forbidden all the same is used only through events: the
+  // communication rule allows no direct calls between their domains.
+  // Only a repository that is one service says exactly whom it uses, so only there is this known.
+  const eventsOnly = (service: string, from?: string | null) =>
+    sys.services.length === 1 &&
+    (sys.uses ?? []).some((u) => u.service === service) && (forbidden.has(service) || (!!urls && !urls.uses.some((u) => u.to === service && (!from || u.from === from))));
+  return { sys, calls, split, urls, matchers, serviceOf, forbidden, eventsOnly, uses: sys.uses ?? [] };
 }
 
 const NOT_IN_MAP =
@@ -95,7 +101,12 @@ export function getSystemContext(ctx: ToolContext, filePath?: string, dataName?:
     services: s.sys.services.map((name) => ({ name, ...(s.matchers.find((m) => m.name === name) ? { paths: s.matchers.find((m) => m.name === name)!.paths } : {}) })),
     ...(filePath !== undefined ? { path: filePath, service } : {}),
     mayCall: [
-      ...s.uses.map((u) => ({ service: u.service, ...(u.clients?.length ? { importClient: u.clients } : {}), over: u.channels ?? [] })),
+      ...s.uses.map((u) => ({
+        service: u.service,
+        ...(u.clients?.length ? { importClient: u.clients } : {}),
+        over: u.channels ?? [],
+        ...(s.eventsOnly(u.service, service) ? { onlyThroughEvents: true, note: `Publish or subscribe to ${u.service}'s events. The communication rule between domains allows no direct call: no client import, URL or address.` } : {}),
+      })),
       ...internal.map((t) => ({ service: t, sameRepository: true, note: `${t} shares this repository; ${service} may import its code.` })),
     ],
     mustNotCall: [...s.forbidden].map(([svc, clients]) => ({ service: svc, clientPackages: clients })),
@@ -110,7 +121,7 @@ const MAX_DATA_SHOWN = 50;
 
 /**
  * The tables, topics and buckets of the map: the one asked about with its owner and whether the path's service may write
- * it, or those this repository's services own and how many others own.
+ * it and read it, or those this repository's services own and how many others own.
  */
 function dataContext(items: SystemData[], own: string[], service: string | null | undefined, name?: string) {
   if (name !== undefined) {
@@ -123,17 +134,29 @@ function dataContext(items: SystemData[], own: string[], service: string | null 
       data: found.map((d) => {
         const writer = service ?? (own.length === 1 ? own[0] : null);
         const mayWrite = writer ? d.owner === writer : null;
+        // Without readers, reads are not limited; with them, only the owner and the readers may read.
+        const mayRead = d.readers === undefined ? true : writer ? d.owner === writer || d.readers.includes(writer) : null;
+        const reads =
+          d.readers === undefined
+            ? ""
+            : mayRead === true
+              ? ` ${writer} may read it.`
+              : mayRead === false
+                ? ` Only ${[d.owner, ...d.readers].join(", ")} may read it, so get this data from ${d.owner}'s API or events instead of reading it from ${writer}.`
+                : ` Only ${[d.owner, ...d.readers].join(", ")} may read it.`;
         return {
           name: d.name,
           kind: d.kind,
           owner: d.owner,
+          ...(d.readers ? { readers: d.readers } : {}),
           mayWrite,
+          mayRead,
           note:
-            mayWrite === true
+            (mayWrite === true
               ? `${d.owner} owns ${d.name}, and this code is ${d.owner}'s.`
               : mayWrite === false
                 ? `${d.owner} owns ${d.name}. Change it through ${d.owner}'s API or an event, not by writing it from ${writer}.`
-                : `${d.owner} owns ${d.name}. Pass the path of the file to learn whether its code may write it.`,
+                : `${d.owner} owns ${d.name}. Pass the path of the file to learn whether its code may write it.`) + reads,
         };
       }),
     };
@@ -189,6 +212,18 @@ export function checkServiceCall(ctx: ToolContext, fromPath: string, target: str
     return ok
       ? { allowed: true, from, to: service, note: `${from} may import ${service}'s code: the map lists it as using ${service}.` }
       : { allowed: false, from, to: service, rule: s.split.id, reason: `${from} does not use ${service} in the system map, so its code may not import ${service}'s.`, fix, alternatives };
+  }
+  if (s.eventsOnly(service, from)) {
+    return {
+      allowed: false,
+      from,
+      to: service,
+      over: ["event"],
+      rule: s.forbidden.has(service) ? s.calls!.id : s.urls!.id,
+      reason: `This repository uses ${service} only through events in the system map: the communication rule between their domains allows no direct call, by client, URL, address or manifest link.`,
+      fix: `Publish or subscribe to ${service}'s events instead, or ask an Owner or Team Leader to allow direct calls between the two domains on the organization's System page.`,
+      alternatives,
+    };
   }
   if (s.uses.some((u) => u.service === service)) {
     const use = s.uses.find((u) => u.service === service)!;

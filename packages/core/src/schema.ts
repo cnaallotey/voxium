@@ -1,5 +1,6 @@
 import { CHANNELS, CONTRACT_KINDS, contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, plainLine, repoNameOk, serviceNameOk } from "./contracts.js";
 import { DATA_KINDS, dataNameOk, MAX_DATA } from "./data.js";
+import { INFRA_CHECK_KINDS, MAX_INFRA_CHECKS, MAX_INFRA_ENTRIES } from "./infra.js";
 import { MAX_ORG_RULES, ORG_RULE_TYPES, overrideErrors } from "./org.js";
 import type { Architecture } from "./types.js";
 
@@ -8,7 +9,7 @@ export interface ValidationResult {
   errors: string[];
 }
 
-const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api", "advisory", "service_dependency", "data_ownership", "service_calls"];
+const RULE_TYPES = ["layers", "no_cycles", "deny_dependency", "deny_external", "max_file_lines", "no_opaque_imports", "naming", "placement", "public_api", "advisory", "service_dependency", "data_ownership", "service_calls", "infra"];
 /** Advisory rules are reviewed by a model, which may be wrong, so they can never block. */
 const MAX_ADVISORY_TEXT = 1000;
 export const NAMING_STYLES = ["kebab", "camel", "pascal", "snake"];
@@ -98,6 +99,7 @@ export function validateArchitecture(input: unknown): ValidationResult {
       if (rule.type === "service_dependency") errors.push(...serviceRuleErrors(id, rule));
       if (rule.type === "data_ownership") errors.push(...dataRuleErrors(id, rule));
       if (rule.type === "service_calls") errors.push(...callsRuleErrors(id, rule));
+      if (rule.type === "infra") errors.push(...infraRuleErrors(id, rule));
       if (rule.type === "naming") {
         if (rule.module !== EVERY_MODULE && !isModule(modules, rule.module)) errors.push(`rule ${id} needs a module that exists, or "${EVERY_MODULE}".`);
         errors.push(...globErrors(id, "files", rule.files));
@@ -184,14 +186,15 @@ function usesOk(v: unknown): boolean {
   });
 }
 
-/** meta.system.data: up to MAX_DATA tables, topics and buckets, each once, with the service that owns it. */
+/** meta.system.data: up to MAX_DATA tables, topics and buckets, each once, with the service that owns it and any readers. */
 function dataListOk(v: unknown): boolean {
   if (!Array.isArray(v) || v.length > MAX_DATA) return false;
   const seen = new Set<string>();
   return v.every((d) => {
     if (!d || typeof d !== "object" || Array.isArray(d)) return false;
     const o = d as Record<string, unknown>;
-    if (!onlyKeys(o, ["name", "kind", "owner"]) || !DATA_KINDS.includes(o.kind as never) || !dataNameOk(o.kind, o.name) || !serviceNameOk(o.owner)) return false;
+    if (!onlyKeys(o, ["name", "kind", "owner", "readers"]) || !DATA_KINDS.includes(o.kind as never) || !dataNameOk(o.kind, o.name) || !serviceNameOk(o.owner)) return false;
+    if (readersErrors("", o.readers, o.owner).length) return false;
     const key = `${o.kind}\0${o.name.toLowerCase()}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -289,6 +292,26 @@ function serviceRuleErrors(id: string, rule: Record<string, unknown>): string[] 
   }
   return errors;
 }
+/** The most services that may read one table, topic or bucket. */
+export const MAX_READERS = 200;
+
+/**
+ * The readers of a table, topic or bucket: services other than its owner, each once. Absent means reads are not checked;
+ * a list, even an empty one, means only the owner and those services may read it.
+ */
+export function readersErrors(at: string, readers: unknown, owner: unknown): string[] {
+  if (readers === undefined) return [];
+  if (!Array.isArray(readers) || readers.length > MAX_READERS || readers.some((r) => !serviceNameOk(r))) return [`${at}: readers is a list of up to ${MAX_READERS} service names.`];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  for (const r of readers as string[]) {
+    if (r === owner) errors.push(`${at}: its owner ${r} reads it anyway, so it is not listed as a reader.`);
+    else if (seen.has(r)) errors.push(`${at} lists the reader ${r} twice.`);
+    seen.add(r);
+  }
+  return errors;
+}
+
 /** A data_ownership rule: 1 to MAX_DATA tables, topics and buckets with their owners, and the 1 to 20 services the repository is. */
 function dataRuleErrors(id: string, rule: Record<string, unknown>): string[] {
   const errors: string[] = [];
@@ -321,12 +344,13 @@ function dataRuleErrors(id: string, rule: Record<string, unknown>): string[] {
     total += list.length;
     const seen = new Set<string>();
     for (const t of list as Array<Record<string, unknown>>) {
-      if (!t || typeof t !== "object" || Object.keys(t).some((k) => k !== "name" && k !== "owner") || !dataNameOk(kind, t.name) || !serviceNameOk(t.owner)) {
+      if (!t || typeof t !== "object" || Object.keys(t).some((k) => k !== "name" && k !== "owner" && k !== "readers") || !dataNameOk(kind, t.name) || !serviceNameOk(t.owner)) {
         errors.push(kind === "table" ? `rule ${id}: each table has a name, such as orders or billing.invoices, and the service that owns it.` : `rule ${id}: each ${kind} has a name and the service that owns it.`);
         continue;
       }
       if (seen.has(t.name.toLowerCase())) errors.push(`rule ${id} lists the ${kind} ${t.name} twice.`);
       seen.add(t.name.toLowerCase());
+      errors.push(...readersErrors(`rule ${id}: the ${kind} ${t.name}`, t.readers, t.owner));
     }
   }
   if (total < 1 || total > MAX_DATA) errors.push(`rule ${id} needs 1 to ${MAX_DATA} tables, topics and buckets, each with its owner.`);
@@ -396,6 +420,56 @@ function systemMarkErrors(id: string, rule: Record<string, unknown>): string[] {
 
 const isModule = (modules: unknown, name: unknown): boolean =>
   !!modules && typeof modules === "object" && typeof name === "string" && name !== EVERY_MODULE && Object.hasOwn(modules, name);
+
+/** A resource type, or a glob over them: letters, digits, "_" and "*". */
+const RESOURCE_GLOB = /^[A-Za-z0-9_*]{1,128}$/;
+/** A tag or label key, and one of its values. */
+const TAG_KEY = /^[A-Za-z0-9_.:/=+@ -]{1,128}$/;
+
+/** An infra rule: 1 to MAX_INFRA_CHECKS checks, each of a known kind, and optionally the files it is about. */
+function infraRuleErrors(id: string, rule: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  if (rule.files !== undefined && (!stringList(rule.files, MAX_ENTRIES, true) || rule.files.some((g) => !g || g.length > MAX_GLOB))) {
+    errors.push(`rule ${id}: files is a list of 1 to ${MAX_ENTRIES} globs of at most ${MAX_GLOB} characters.`);
+  }
+  const checks = rule.checks;
+  if (!Array.isArray(checks) || checks.length < 1 || checks.length > MAX_INFRA_CHECKS) return [...errors, `rule ${id} needs 1 to ${MAX_INFRA_CHECKS} checks.`];
+  checks.forEach((c: unknown, i) => {
+    const at = `rule ${id}, check ${i + 1}`;
+    if (!c || typeof c !== "object" || Array.isArray(c)) return void errors.push(`${at} must be an object with a kind.`);
+    const o = c as Record<string, unknown>;
+    if (!INFRA_CHECK_KINDS.includes(o.kind as never)) return void errors.push(`${at} has the kind "${String(o.kind).slice(0, 40)}"; it is one of ${INFRA_CHECK_KINDS.join(", ")}.`);
+    const allowed: Record<string, string[]> = { require_tags: ["kind", "resources", "tags", "values"], deny_public: ["kind"], deny_open_ingress: ["kind", "ports"], deny_resources: ["kind", "resources"] };
+    const extra = Object.keys(o).filter((k) => !allowed[o.kind as string].includes(k));
+    if (extra.length) errors.push(`${at} (${String(o.kind)}) does not take ${extra.join(", ")}.`);
+    const resourcesOk = (v: unknown) => stringList(v, MAX_INFRA_ENTRIES, true) && v.every((r) => RESOURCE_GLOB.test(r));
+    if (o.kind === "require_tags" || o.kind === "deny_resources") {
+      if (!resourcesOk(o.resources)) errors.push(`${at}: resources is a list of 1 to ${MAX_INFRA_ENTRIES} resource types, such as aws_s3_bucket or aws_*.`);
+    }
+    if (o.kind === "require_tags") {
+      if (!stringList(o.tags, MAX_INFRA_ENTRIES, true) || o.tags.some((t) => !TAG_KEY.test(t)) || new Set(o.tags).size !== o.tags.length) {
+        errors.push(`${at}: tags is a list of 1 to ${MAX_INFRA_ENTRIES} different tag names.`);
+      }
+      if (o.values !== undefined) {
+        const v = o.values as Record<string, unknown>;
+        const tags = Array.isArray(o.tags) ? (o.tags as string[]) : [];
+        if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).length > MAX_INFRA_ENTRIES) errors.push(`${at}: values maps tag names to the values each may have.`);
+        else {
+          for (const [k, list] of Object.entries(v)) {
+            if (!tags.includes(k)) errors.push(`${at}: values names the tag ${k.slice(0, 60)}, which is not in tags.`);
+            if (!stringList(list, 200, true) || list.some((x) => typeof x !== "string" || x.length > 256)) errors.push(`${at}: the values of ${k.slice(0, 60)} are 1 to 200 strings.`);
+          }
+        }
+      }
+    }
+    if (o.kind === "deny_open_ingress" && o.ports !== undefined) {
+      if (!Array.isArray(o.ports) || o.ports.length > MAX_INFRA_ENTRIES || o.ports.some((p) => !Number.isInteger(p) || (p as number) < 0 || (p as number) > 65535)) {
+        errors.push(`${at}: ports is a list of up to ${MAX_INFRA_ENTRIES} port numbers.`);
+      }
+    }
+  });
+  return errors;
+}
 
 function stringList(value: unknown, max: number, required: boolean): value is string[] {
   return Array.isArray(value) && value.length <= max && (!required || value.length > 0) && value.every((x) => typeof x === "string");

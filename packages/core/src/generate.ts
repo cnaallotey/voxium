@@ -1,3 +1,4 @@
+import { describeInfraCheck } from "./infra.js";
 import { consumerName } from "./contracts.js";
 import { styleName } from "./conventions.js";
 import { DEPCRUISE_FILE_PATH, renderDependencyCruiser } from "./depcruise.js";
@@ -97,6 +98,15 @@ export function renderAgentRules(arch: Architecture, cliPackage?: string): strin
   lines.push("");
   const conventions = conventionLines(arch);
   if (conventions.length) lines.push("### Names, places and entry points", ...conventions, "");
+  const infra = arch.rules.filter((r) => r.type === "infra");
+  if (infra.length) {
+    lines.push("### Infrastructure (Terraform)");
+    for (const r of infra) {
+      const where = r.files?.length ? ` in ${text(r.files.join(", "))}` : "";
+      lines.push(`* ${text(r.id)}${where}: ${r.checks.map((c) => text(describeInfraCheck(c))).join("; ")}.`);
+    }
+    lines.push("A resource that needs to break one of these needs an exception a Team Leader approves, with its owner, reason and expiry.", "");
+  }
   const contracts = contractLines(arch);
   if (contracts.length) lines.push("### Services and the contracts other services depend on", ...contracts, "");
   lines.push("### How to work within this");
@@ -138,6 +148,20 @@ function contractLines(arch: Architecture): string[] {
     out.push(
       `Data (${text(r.id)}): ${shown.length ? `this repository's services own the ${shown.join(", ")}${more}` : "this repository's services own none of the data in the system map"}. Only the owning service's code may write a table (in SQL or through an ORM), publish to a topic or write to a bucket; to change another service's data, call its API or publish an event of your own.`,
     );
+    // Data of other services that limits who reads it, and whether these services may.
+    const limited = items.filter((t) => !own.has(t.owner) && t.readers !== undefined);
+    if (limited.length) {
+      const can = limited.filter((t) => t.readers!.some((x) => own.has(x)));
+      const cannot = limited.filter((t) => !t.readers!.some((x) => own.has(x)));
+      const list = (xs: typeof limited) => {
+        const shownNow = xs.slice(0, 30).map((t) => `${t.kind} \`${text(t.name)}\` (${text(t.owner)})`);
+        return `${shownNow.join(", ")}${xs.length > shownNow.length ? ` and ${xs.length - shownNow.length} more` : ""}`;
+      };
+      const parts: string[] = [];
+      if (can.length) parts.push(`this repository's services may read the ${list(can)}`);
+      if (cannot.length) parts.push(`${can.length ? "they" : "this repository's services"} may not read the ${list(cannot)}, so get that data from its owner's API or events`);
+      out.push(`Reads (${text(r.id)}): ${parts.join("; ")}. Reading a table (SELECT, JOIN or an ORM query), consuming from a topic and reading a bucket all count.`);
+    }
   }
   for (const c of arch.contracts ?? []) {
     const users = (c.consumers ?? []).map((u) => text(consumerName(u)));
@@ -161,9 +185,26 @@ export function upsertBlock(existing: string | undefined, block: string): string
   return `${existing.replace(/\s*$/, "")}\n\n${block}\n`;
 }
 
-export function renderWorkflow(cliPackage: string): string {
+/** The step that uploads a check's SARIF to GitHub code scanning, as renderWorkflow writes it with codeScanning. */
+const UPLOAD_SARIF = "github/codeql-action/upload-sarif@v3";
+
+/** Whether a workflow Voxium wrote uploads its results to code scanning, so that regenerating it keeps doing so. */
+export function workflowHasCodeScanning(workflow: string | null | undefined): boolean {
+  return !!workflow && workflow.includes(`uses: ${UPLOAD_SARIF}`);
+}
+
+export interface WorkflowOptions {
+  /**
+   * Also upload the result to GitHub code scanning, so violations show as alerts on the lines of the pull
+   * request. Free for public repositories; private ones need GitHub Advanced Security, so it is opt-in.
+   */
+  codeScanning?: boolean;
+}
+
+export function renderWorkflow(cliPackage: string, opts: WorkflowOptions = {}): string {
   const cli = parseCliPackage(cliPackage);
   if (!cli) throw new Error("The workflow needs a Voxium CLI package.");
+  const scan = !!opts.codeScanning;
   return `name: Voxium architecture check
 
 on:
@@ -171,7 +212,7 @@ on:
 
 permissions:
   contents: read
-
+${scan ? "  # Only to upload the result to code scanning.\n  security-events: write\n" : ""}
 jobs:
   architecture:
     runs-on: ubuntu-latest
@@ -191,8 +232,22 @@ jobs:
         env:
           # The full ref name, because a tag called "origin/main" would win over the branch.
           RULES_FROM: refs/remotes/origin/\${{ github.event.repository.default_branch }}
-        run: npx --yes ${cli} check --root "$GITHUB_WORKSPACE/repo" --rules-from "$RULES_FROM" --format github
-`;
+        run: npx --yes ${cli} check --root "$GITHUB_WORKSPACE/repo" --rules-from "$RULES_FROM" --format github${scan ? ` --sarif "$RUNNER_TEMP/voxium.sarif"` : ""}
+${
+  scan
+    ? `      # Code scanning keeps the result, so violations show as alerts on the lines of the pull request.
+      # It runs when the check fails too, and a failed upload, as from a fork, does not hide the check's own result.
+      - name: Upload to code scanning
+        if: always()
+        continue-on-error: true
+        uses: ${UPLOAD_SARIF}
+        with:
+          sarif_file: \${{ runner.temp }}/voxium.sarif
+          checkout_path: \${{ github.workspace }}/repo
+          category: voxium
+`
+    : ""
+}`;
 }
 
 /** A GitHub login, or an organization's team as "org/team". Anything else could add owners or lines of its own. */
@@ -320,6 +375,8 @@ export interface SetupFilesInput {
   owners?: string[];
   /** Also write voxium/dependency-cruiser.json. */
   withTests?: boolean;
+  /** The workflow also uploads its result to GitHub code scanning. See WorkflowOptions. */
+  codeScanning?: boolean;
 }
 
 /**
@@ -340,7 +397,7 @@ export function buildSetupFiles(input: SetupFilesInput): Record<string, string> 
     [CODEOWNERS_PATH]: renderCodeowners(input.owners),
   };
   if (cli) {
-    out[WORKFLOW_FILE_PATH] = renderWorkflow(cli);
+    out[WORKFLOW_FILE_PATH] = renderWorkflow(cli, { codeScanning: input.codeScanning });
     out[GITLAB_FILE_PATH] = renderGitlabCi(cli);
     out[PRE_COMMIT_PATH] = renderPreCommit(cli);
   }

@@ -16,6 +16,7 @@ import {
   isGoModPath,
   isSourcePath,
   isDataPath,
+  isInfraPath,
   isManifestPath,
   locateCycle,
   moduleConnections,
@@ -37,6 +38,7 @@ import {
   type Override,
   type Violation,
 } from "@voxium/core";
+import { setupFacts, type SetupFacts } from "./setup-facts";
 import { suggestFix, type Suggestion } from "./suggest";
 
 /** Agent files that setup extends or writes, and whose Voxium block a check compares. */
@@ -49,9 +51,9 @@ export function wantFile(path: string): boolean {
 
 /**
  * What to read from a commit that these rules check: wantFile, the SQL and Prisma schema files when a rule of any of them
- * judges writes to data, and docker-compose and Kubernetes files when one judges calls by URL or link. The rules are those
- * of the base branch, or the approved rules of a pull request. Only then, so that a repository without such rules keeps
- * its memory for code.
+ * judges writes to data, docker-compose and Kubernetes files when one judges calls by URL or link, and Terraform files
+ * when one is an infra rule. The rules are those of the base branch, or the approved rules of a pull request. Only then,
+ * so that a repository without such rules keeps its memory for code.
  */
 export function wantFor(...rules: Array<string | Architecture | null | undefined>): (path: string) => boolean {
   const types = new Set<string>();
@@ -61,12 +63,10 @@ export function wantFor(...rules: Array<string | Architecture | null | undefined
   }
   const data = types.has("data_ownership");
   const calls = types.has("service_calls");
-  if (data && calls) return wantAll;
-  return data ? wantWithData : calls ? wantWithManifests : wantFile;
+  const infra = types.has("infra");
+  if (!data && !calls && !infra) return wantFile;
+  return (p: string) => wantFile(p) || (data && isDataPath(p)) || (calls && isManifestPath(p)) || (infra && isInfraPath(p));
 }
-const wantWithData = (p: string) => wantFile(p) || isDataPath(p);
-const wantWithManifests = (p: string) => wantFile(p) || isManifestPath(p);
-const wantAll = (p: string) => wantFile(p) || isDataPath(p) || isManifestPath(p);
 
 export interface InferenceSummary {
   confidence: number;
@@ -133,6 +133,8 @@ export interface SetupDraft {
   /** How many violations each rule finds in the code the draft was inferred from, by rule id. */
   violations: Record<string, number>;
   summary: InferenceSummary;
+  /** Names, paths and counts about the code, for the AI setup assistant. Drafts made before it have none. */
+  facts?: SetupFacts;
 }
 
 /** Source and config files that could not be read and that an architecture does not leave out, and why, when known. */
@@ -158,6 +160,7 @@ export function draftSetup(files: FileMap, treePaths?: string[]): SetupDraft & P
     architecture: inf.architecture,
     proposals: inf.proposals,
     violations,
+    facts: setupFacts(inf.architecture, graph, treePaths ?? Object.keys(files)),
     summary: {
       confidence: inf.confidence,
       layers: inf.architecture.layers,

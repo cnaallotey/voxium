@@ -44,10 +44,10 @@ export function BrandLogo({ brand, size = 22 }: { brand: Brand; size?: number })
 /** The tools named on the site, with the colour each turns on hover. */
 export const WORKS_WITH: Array<{ brand: Brand; name: string; color: string }> = [
   { brand: "claude", name: "Claude Code", color: "#d97757" },
-  { brand: "cursor", name: "Cursor", color: "#ffffff" },
-  { brand: "copilot", name: "GitHub Copilot", color: "#ffffff" },
-  { brand: "openai", name: "Codex", color: "#ffffff" },
-  { brand: "mcp", name: "Model Context Protocol", color: "#ffffff" },
-  { brand: "agents", name: "AGENTS.md", color: "#ffb27a" },
-  { brand: "github", name: "GitHub", color: "#ffffff" },
+  { brand: "cursor", name: "Cursor", color: "light-dark(#0b0b0a, #ffffff)" },
+  { brand: "copilot", name: "GitHub Copilot", color: "light-dark(#0b0b0a, #ffffff)" },
+  { brand: "openai", name: "Codex", color: "light-dark(#0b0b0a, #ffffff)" },
+  { brand: "mcp", name: "Model Context Protocol", color: "light-dark(#0b0b0a, #ffffff)" },
+  { brand: "agents", name: "AGENTS.md", color: "var(--sig-3)" },
+  { brand: "github", name: "GitHub", color: "light-dark(#0b0b0a, #ffffff)" },
 ];

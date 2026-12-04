@@ -1,5 +1,6 @@
 import { findTableWrites, isSqlPath, MAX_DATA, sameTable, tableNameOk } from "./data.js";
 import { parse as parseYaml } from "yaml";
+import { directUsesOf, limitOf, onlyInWords } from "./communication.js";
 import { contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, serviceNameOk, type ContractKind } from "./contracts.js";
 import { clientPackageOk } from "./schema.js";
 import { MAX_MAP_CONTRACTS, MAX_SERVICES, systemMapErrors, type SystemContract, type SystemMap, type SystemService } from "./system.js";
@@ -302,13 +303,25 @@ function merge(
       note(u.repo, `${u.text}, but ${to.name} has no contract in the map yet, so this use is not recorded. Add the file of its API to record it.`, "medium");
       continue;
     }
+    // What was found is a direct call. Between two domains the communication rule keeps from calling directly, it is not
+    // recorded as a use but reported, since the check will fail it.
+    const allowed = limitOf(map)(from.name, to.name);
+    if (allowed && !theirs.some((c) => allowed.has(channelOf(c)))) {
+      note(u.repo, `${u.text}, but ${from.name} may reach ${to.name} ${onlyInWords(allowed)} by the communication rule between their domains, so this call is not recorded and will fail the check.`, "medium");
+      continue;
+    }
     let added = false;
     for (const c of theirs) {
       if (c.consumers.some((x) => x.service === from.name) || c.consumers.length >= MAX_CONSUMERS) continue;
+      if (allowed && !allowed.has(channelOf(c))) continue;
       c.consumers.push({ service: from.name, channel: channelOf(c) });
       added = true;
     }
     if (added) note(u.repo, `${from.name} uses ${to.name}: ${u.text}`, u.confidence);
+    // A direct call between two limited domains needs a use over HTTP or gRPC; one over events alone will fail the check.
+    else if (allowed && !directUsesOf(map).get(from.name)?.has(to.name)) {
+      note(u.repo, `${u.text}, but the map lists ${from.name} as using ${to.name} only over events, and between their domains a direct call needs a use over HTTP or gRPC, so the check will fail it.`, "medium");
+    }
   }
 
   // Tables, each owned by the one service whose SQL files create it. A table the map has keeps its owner.

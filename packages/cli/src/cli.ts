@@ -4,10 +4,14 @@ import { VERSION } from "./version.js";
 import fs from "node:fs";
 import path from "node:path";
 import { runMcp } from "./mcp.js";
+import { runCoupling } from "./coupling.js";
+import { runReview } from "./review.js";
+import { FORMATS, ghText, oneLine, print, report, type Format, type TreeCheck } from "./output.js";
 import {
   checkArchitecture,
+  changeCoupling,
+  couplingNotes,
   createProposal,
-  failing,
   inferArchitecture,
   applyTemplate,
   isTemplateName,
@@ -18,6 +22,7 @@ import {
   contractsOf,
   findContractChanges,
   cliPackageInWorkflow,
+  workflowHasCodeScanning,
   expectedBlock,
   findProtectedChanges,
   moduleConnections,
@@ -40,6 +45,7 @@ import {
   buildGraphBefore,
   changedSince,
   commitOf,
+  gitHistory,
   loadArchitecture,
   loadBaseline,
   mergeBaseOf,
@@ -54,7 +60,7 @@ import {
   saveProposal,
   writeText,
 } from "@voxium/core/node";
-import type { Architecture, BuildGraphOptions, CheckResult, FileMap, InferResult, ProjectGraph, ProtectedContents, TemplateName, UnparsedFile, Violation } from "@voxium/core";
+import type { Architecture, BuildGraphOptions, FileMap, InferResult, ProjectGraph, ProtectedContents, TemplateName } from "@voxium/core";
 
 const HELP = `Voxium: keep developers and coding agents inside your architecture.
 
@@ -70,12 +76,18 @@ Commands:
   mcp        Run the MCP server over stdio so coding agents can check rules and changes.
   propose    Save a proposal to change the rules in voxium/proposals, for a Team Leader to decide.
              Commit it in a pull request and the platform picks it up.
+  coupling   Show what changes together in the git history: modules that change together
+             without importing each other, and the files that usually change with one file.
+  review     Review your changes against the advisory rules (rules written in words) with Claude,
+             using your own key in ANTHROPIC_API_KEY. The diff goes to Anthropic. Never blocks
+             unless --fail-on-findings.
   report     Send Voxium which tools coding agents called through the MCP server (never files or
              code), with the token of the repository in VOXIUM_TOKEN.
 
 Options:
   --root <dir>        Project root (default: current directory)
-  --format <fmt>      check output: text (default), json, github
+  --format <fmt>      check output: text (default), json, github, sarif
+  --sarif <file>      check: also write the result as SARIF to a file, for GitHub code scanning
   --rules-from <ref>  check: take the rules and baseline from a git ref, such as origin/main,
                       so a change is not judged by its own edits to them
   --staged            check: check what is staged, as the pre-commit hook does, by the rules and
@@ -88,6 +100,9 @@ Options:
                       (or set VOXIUM_CLI_PACKAGE). generate keeps the version the workflow pins.
   --with-tests        init, generate: also write voxium/dependency-cruiser.json (generate keeps
                       writing it once it is there)
+  --code-scanning     init, generate: the CI workflow also uploads its result to GitHub code
+                      scanning (free on public repositories; private ones need Advanced
+                      Security). generate keeps it once the workflow does it
   --force             init: overwrite an existing architecture file
   --template <name>   init: start from a template instead of the inferred modules, keeping only
                       the modules that match a file: ${TEMPLATE_NAMES.join(", ")}
@@ -95,6 +110,13 @@ Options:
                       propose: what should change and why (all three are required)
   --architecture <f>  propose: a file with the whole architecture as it should be
   --accept-debt       propose: accept as debt the violations the change would make new
+  --max-commits <n>   coupling: read at most this many commits (default 500)
+  --since <date>      coupling: only commits since a date, such as 2026-01-01 or "6 months ago"
+  --file <path>       coupling: the files that usually change with this one
+  --base <ref>        review: compare with where the work tree branched off this ref (default
+                      origin/HEAD, then main). Formats: text (default), json, github
+  --model <id>        review: the Claude model (default claude-sonnet-5-5)
+  --fail-on-findings  review: exit 1 when the review has findings
   --url <address>     report: where your Voxium is (or set VOXIUM_URL). The token is only ever
                       read from VOXIUM_TOKEN, so that it is not in your shell history
   -h, --help          Show this help
@@ -104,7 +126,8 @@ Options:
 interface Args {
   cmd?: string;
   root: string;
-  format: "text" | "json" | "github";
+  format: Format;
+  sarif?: string;
   updateBaseline: boolean;
   rulesFrom?: string;
   cliPackage?: string;
@@ -120,11 +143,18 @@ interface Args {
   staged: boolean;
   changed?: string;
   withTests: boolean;
+  codeScanning: boolean;
   url?: string;
+  maxCommits?: number;
+  since?: string;
+  file?: string;
+  base?: string;
+  model?: string;
+  failOnFindings: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { root: process.cwd(), format: "text", updateBaseline: false, force: false, help: false, version: false, acceptDebt: false, staged: false, withTests: false };
+  const args: Args = { root: process.cwd(), format: "text", updateBaseline: false, force: false, help: false, version: false, acceptDebt: false, staged: false, withTests: false, codeScanning: false, failOnFindings: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "-h" || a === "--help") args.help = true;
@@ -132,8 +162,13 @@ function parseArgs(argv: string[]): Args {
     else if (a === "--root") args.root = path.resolve(argv[++i] ?? ".");
     else if (a === "--format") {
       const f = argv[++i];
-      if (f !== "text" && f !== "json" && f !== "github") throw new Error(`Unknown format "${f}".`);
-      args.format = f;
+      if (!FORMATS.includes(f as Format)) throw new Error(`Unknown format "${f}".`);
+      args.format = f as Format;
+    } else if (a === "--sarif") {
+      const file = argv[++i];
+      // A file name that looks like an option is an option that was given too early, as in --sarif --root x.
+      if (!file || file.startsWith("-")) throw new Error("--sarif needs a file to write.");
+      args.sarif = file;
     } else if (a === "--rules-from") {
       const ref = argv[++i];
       if (!ref) throw new Error("--rules-from needs a git ref.");
@@ -155,6 +190,19 @@ function parseArgs(argv: string[]): Args {
       if (!isTemplateName(name)) throw new Error(`--template needs one of: ${TEMPLATE_NAMES.join(", ")}.`);
       args.template = name;
     } else if (a === "--accept-debt") args.acceptDebt = true;
+    else if (a === "--max-commits") {
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 1) throw new Error("--max-commits needs a whole number.");
+      args.maxCommits = n;
+    } else if (a === "--since" || a === "--file") {
+      const value = argv[++i];
+      if (!value || value.startsWith("-")) throw new Error(`${a} needs a value.`);
+      args[a.slice(2) as "since" | "file"] = value;
+    } else if (a === "--base" || a === "--model") {
+      const value = argv[++i];
+      if (!value || value.startsWith("-")) throw new Error(`${a} needs a value.`);
+      args[a.slice(2) as "base" | "model"] = value;
+    } else if (a === "--fail-on-findings") args.failOnFindings = true;
     else if (a === "--url") {
       const value = argv[++i];
       if (!value) throw new Error("--url needs an address.");
@@ -162,6 +210,7 @@ function parseArgs(argv: string[]): Args {
     }
     else if (a === "--staged") args.staged = true;
     else if (a === "--with-tests") args.withTests = true;
+    else if (a === "--code-scanning") args.codeScanning = true;
     else if (a === "--update-baseline") args.updateBaseline = true;
     else if (a === "--force") args.force = true;
     else if (!args.cmd && !a.startsWith("-")) args.cmd = a;
@@ -174,7 +223,7 @@ function writeSetupFiles(
   root: string,
   arch: Architecture,
   baseline: string[],
-  opts: { cliPackage?: string; only?: (p: string) => boolean; withTests?: boolean } = {},
+  opts: { cliPackage?: string; only?: (p: string) => boolean; withTests?: boolean; codeScanning?: boolean } = {},
 ): string[] {
   const { only } = opts;
   const workflow = readIfExists(root, WORKFLOW_FILE_PATH);
@@ -185,6 +234,7 @@ function writeSetupFiles(
     baseline,
     cliPackage,
     withTests: opts.withTests || readIfExists(root, DEPCRUISE_FILE_PATH) !== undefined,
+    codeScanning: opts.codeScanning || workflowHasCodeScanning(workflow),
     existing: {
       "CLAUDE.md": readIfExists(root, "CLAUDE.md"),
       "AGENTS.md": readIfExists(root, "AGENTS.md"),
@@ -206,93 +256,8 @@ function writeSetupFiles(
   return written;
 }
 
-/** Names from the project must not be able to end a line, or to steer the terminal. */
-const oneLine = (s: string) =>
-  s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => (c === "\n" ? "\\n" : c === "\r" ? "\\r" : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
-
-/** GitHub takes a line that starts with "::", after any spaces, and "##[" anywhere, for a command. */
-const notACommand = (s: string) => s.replace(/::/g, "%3A%3A").replace(/##\[/g, "##%5B");
-
-type Print = (line: string) => void;
-const print: Print = (line) => console.log(oneLine(line));
-const printInLog: Print = (line) => print(notACommand(line));
-
-function printViolation(v: Violation, print: Print): void {
-  const tag = v.baseline ? " (baseline)" : v.excepted ? " (excepted)" : "";
-  print(`  ${v.severity === "block" ? "ERROR" : "WARN "} ${v.ruleId}${tag}  ${v.file}${v.line ? `:${v.line}` : ""}`);
-  print(`         ${v.message}`);
-  if (!v.baseline && !v.excepted) {
-    print(`         Fix: ${v.fix}`);
-    print(`         Why: ${v.rationale}`);
-  }
-}
-
-/** The result of a check, and the files that keep it from being complete. */
-interface TreeCheck {
-  result: CheckResult;
-  unparsed: UnparsedFile[];
-}
-
-function reportText({ result, unparsed }: TreeCheck, print: Print): void {
-  const fresh = result.violations.filter((v) => !v.baseline && !v.excepted);
-  const old = result.violations.filter((v) => v.baseline || v.excepted);
-  const { stats } = result;
-  const unresolved = stats.unresolved ? `, ${stats.unresolved} that lead to no file` : "";
-  console.log(`Checked ${stats.files} files (${stats.assigned} in ${stats.modules} modules, ${stats.edges} imports${unresolved}).`);
-  if (fresh.length) {
-    console.log(`\nNew violations: ${fresh.length}`);
-    for (const v of fresh) printViolation(v, print);
-  }
-  if (result.expiredExceptions.length) {
-    console.log(`\nExpired exceptions: ${result.expiredExceptions.length}`);
-    for (const ex of result.expiredExceptions) {
-      print(`  ${ex.rule} ${ex.file} (owner ${ex.owner}, expired ${ex.expires}): ${ex.reason}`);
-    }
-  }
-  if (result.expiredOverrides.length) {
-    console.log(`\nExpired overrides, whose rules are enforced again: ${result.expiredOverrides.length}`);
-    for (const o of result.expiredOverrides) print(`  ${o.rule} (owner ${o.owner}, expired ${o.expires}): ${o.reason}`);
-  }
-  if (old.length) console.log(`\nAccepted debt (baseline or exceptions): ${old.length}`);
-  if (unparsed.length) {
-    console.log(`\nCould not be read, so their imports are not checked: ${unparsed.length}`);
-    for (const u of unparsed) print(`  ${u.file} ${u.reason}`);
-    console.log(`  Fix the code or config file, or add files that are not source code to "ignore" in ${ARCH_FILE}.`);
-  }
-  const bad = failing(result);
-  if (unparsed.length && !bad.length) console.log("\nINCOMPLETE: not all code could be checked.");
-  else console.log(bad.length ? `\nFAILED: ${bad.length} blocking violation(s).` : "\nPASSED: no new blocking violations.");
-}
-
-/** GitHub reads these lines as commands, so names from the project must not be able to end one or start another. */
-const ghText = (s: string) => oneLine(s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"));
-const ghProperty = (s: string) => ghText(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
-
-function reportGithub({ result, unparsed }: TreeCheck): void {
-  for (const v of result.violations) {
-    if (v.baseline || v.excepted) continue;
-    const level = v.severity === "block" ? "error" : "warning";
-    const msg = `${v.ruleId}: ${v.message} Fix: ${v.fix}`.replace(/\r?\n/g, " ");
-    console.log(`::${level} file=${ghProperty(v.file)}${v.line ? `,line=${v.line}` : ""}::${ghText(msg)}`);
-  }
-  for (const ex of result.expiredExceptions) {
-    console.log(`::error::${ghText(`Expired exception for ${ex.rule} on ${ex.file} (owner ${ex.owner}).`)}`);
-  }
-  for (const o of result.expiredOverrides) {
-    console.log(`::error::${ghText(`Expired override of ${o.rule} (owner ${o.owner}). The rule is enforced again; renew or remove the override.`)}`);
-  }
-  for (const u of unparsed) console.log(`::error file=${ghProperty(u.file)}::${ghText(`${u.file} ${u.reason}, so its imports are not checked.`)}`);
-  reportText({ result, unparsed }, printInLog);
-}
-
-function report(check: TreeCheck, format: Args["format"]): number {
-  const { result, unparsed } = check;
-  if (format === "json") console.log(JSON.stringify({ ...result, cycles: undefined, unparsed }, null, 2));
-  else if (format === "github") reportGithub(check);
-  else reportText(check, print);
-  if (unparsed.length) return 2;
-  return failing(result).length > 0 || result.expiredExceptions.length > 0 || result.expiredOverrides.length > 0 ? 1 : 0;
-}
+/** How to report a check: the format on stdout, and a SARIF file to write as well. */
+type Output = Pick<Args, "format" | "sarif">;
 
 /** Where the code to check comes from, and the code from before the change. */
 interface Source {
@@ -330,6 +295,7 @@ function checkTree(source: Source, arch: Architecture, baseline: string[]): Tree
   return {
     result: before ? checkArchitecture(arch, graph, { baseline, connections: moduleConnections(arch, before) }) : result,
     unparsed: unparsedFiles(graph, arch.ignore),
+    arch,
     graph,
   };
 }
@@ -359,7 +325,7 @@ function checkTrusted(
   earlierAgents: (paths: string[]) => ProtectedContents,
   contractsAt: (paths: string[]) => { base: ProtectedContents; mergeBase: ProtectedContents; head: ProtectedContents },
   source: Source,
-  format: Args["format"],
+  out: Output,
 ): number {
   const archText = trusted[ARCH_FILE];
   if (archText === null || archText === undefined) {
@@ -380,7 +346,7 @@ function checkTrusted(
   const changed = [...files, ...blockChanges(trusted, own, files, ownAgents, earlierAgents), ...contracts];
   if (changed.length) {
     const msg = `${changed.join(", ")} changed. The rules from ${label} still apply here. Merging needs Team Leader approval.`;
-    if (format === "github") console.log(`::warning::${ghText(msg)}`);
+    if (out.format === "github") console.log(`::warning::${ghText(msg)}`);
     else console.error(oneLine(`WARNING: ${msg}`));
   }
   // Rules that do not parse would break every later check, so never let them through.
@@ -396,11 +362,11 @@ function checkTrusted(
     );
     check.result.expiredOverrides = check.result.expiredOverrides.filter((ov) => (ownArch.overrides ?? []).some((o) => o.rule === ov.rule && o.expires === ov.expires));
   }
-  return report(check, format);
+  return report(check, out.format, out.sarif);
 }
 
 /** Check the working tree by the rules at a trusted git ref instead of its own. */
-function checkAgainstRef(root: string, ref: string, format: Args["format"]): number {
+function checkAgainstRef(root: string, ref: string, out: Output): number {
   const trusted = readProtectedAtRef(root, ref);
   // The blocks are compared with where the change started.
   const earlier = (paths: string[]) => readProtectedAtRef(root, mergeBaseOf(root, ref), paths);
@@ -409,14 +375,14 @@ function checkAgainstRef(root: string, ref: string, format: Args["format"]): num
     mergeBase: earlier(paths),
     head: Object.fromEntries(paths.map((p) => [p, readIfExists(root, p) ?? null])),
   });
-  return checkTrusted(root, ref, trusted, readProtected(root), agentFiles(root), earlier, contracts, workTree(root, ref), format);
+  return checkTrusted(root, ref, trusted, readProtected(root), agentFiles(root), earlier, contracts, workTree(root, ref), out);
 }
 
 /**
  * Check what is staged, as the next commit would hold it, by the rules and baseline of HEAD, so that staging weaker
  * rules does not help. Before the first commit, the staged rules are the first ones.
  */
-function checkStaged(root: string, format: Args["format"]): number {
+function checkStaged(root: string, out: Output): number {
   const staged = readStaged(root, [...PROTECTED_FILES, ...AGENT_FILES]);
   const head = commitOf(root, "HEAD");
   const trusted = head ? readProtectedAtRef(root, head) : {};
@@ -425,13 +391,13 @@ function checkStaged(root: string, format: Args["format"]): number {
   if (!trusted[ARCH_FILE] && staged.extra[ARCH_FILE]) {
     // Nothing committed has rules yet: judge the staged code by the staged rules, which are all there are.
     const arch = parseArchitecture(staged.extra[ARCH_FILE]!, `${ARCH_FILE} as staged`);
-    return report(checkTree(source, arch, parseBaseline(staged.extra[BASELINE_FILE]) ?? []), format);
+    return report(checkTree(source, arch, parseBaseline(staged.extra[BASELINE_FILE]) ?? []), out.format, out.sarif);
   }
   const contracts = (paths: string[]) => {
     const committed = earlier(paths);
     return { base: committed, mergeBase: committed, head: readStaged(root, paths).extra };
   };
-  return checkTrusted(root, "HEAD", trusted, staged.extra, staged.extra, earlier, contracts, source, format);
+  return checkTrusted(root, "HEAD", trusted, staged.extra, staged.extra, earlier, contracts, source, out);
 }
 
 /** Only the violations in the files changed since a ref and in the files that import them. */
@@ -469,6 +435,7 @@ function main(): number {
       console.error(`\nConfidence: ${(res.confidence * 100).toFixed(0)}%`);
       for (const p of res.proposals) console.error(oneLine(`  ${p.kind} ${p.name}: ${(p.confidence * 100).toFixed(0)}%. ${p.evidence}`));
       res.notes.forEach((n) => console.error(oneLine(`Note: ${n}`)));
+      couplingNotes(changeCoupling(gitHistory(root), res.architecture, graph)).forEach((n) => console.error(oneLine(`Note: ${n}`)));
       return 0;
     }
 
@@ -496,7 +463,7 @@ function main(): number {
       }
       const result = checkArchitecture(arch, graph);
       const baselineIds = result.violations.filter((v) => v.severity === "block").map((v) => v.id);
-      const written = writeSetupFiles(root, arch, baselineIds, { cliPackage: args.cliPackage, withTests: args.withTests });
+      const written = writeSetupFiles(root, arch, baselineIds, { cliPackage: args.cliPackage, withTests: args.withTests, codeScanning: args.codeScanning });
       console.log(args.template ? `Voxium set up from the ${args.template} template.` : `Voxium set up. Confidence in the inferred layers: ${(res.confidence * 100).toFixed(0)}%.`);
       console.log(`\nLayers, top to bottom:\n  ${arch.layers.map(oneLine).join("\n  ")}`);
       console.log(`\nWritten: ${written.join(", ")}`);
@@ -514,6 +481,7 @@ function main(): number {
       const written = writeSetupFiles(root, arch, loadBaseline(root), {
         cliPackage: args.cliPackage,
         withTests: args.withTests,
+        codeScanning: args.codeScanning,
         only: (p) => !keep.includes(p),
       });
       console.log(`Regenerated: ${written.join(", ")}`);
@@ -523,11 +491,11 @@ function main(): number {
     case "check": {
       const modes = [args.rulesFrom && "--rules-from", args.staged && "--staged", args.changed && "--changed", args.updateBaseline && "--update-baseline"].filter(Boolean);
       if (modes.length > 1) throw new Error(`${modes.join(" and ")} cannot be combined.`);
-      if (args.rulesFrom) return checkAgainstRef(root, args.rulesFrom, args.format);
-      if (args.staged) return checkStaged(root, args.format);
+      if (args.rulesFrom) return checkAgainstRef(root, args.rulesFrom, args);
+      if (args.staged) return checkStaged(root, args);
       const arch = loadArchitecture(root);
       let baseline = loadBaseline(root);
-      if (args.changed) return report(nearChanges(root, args.changed, checkTree(workTree(root), arch, baseline)), args.format);
+      if (args.changed) return report(nearChanges(root, args.changed, checkTree(workTree(root), arch, baseline)), args.format, args.sarif);
       let check = checkTree(workTree(root), arch, baseline);
       if (args.updateBaseline && check.unparsed.length) {
         console.error("The baseline was not updated, because some code could not be read.");
@@ -537,7 +505,7 @@ function main(): number {
         check = checkTree(workTree(root), arch, baseline);
         console.error(`Baseline updated with ${baseline.length} violation(s). Only a Team Leader should approve this change.`);
       }
-      return report(check, args.format);
+      return report(check, args.format, args.sarif);
     }
 
     case "propose": {
@@ -562,7 +530,11 @@ function main(): number {
       return 0;
     }
 
+    case "coupling":
+      return runCoupling(args);
+
     case "mcp":
+    case "review":
       return -1; // handled in the async entry below
 
     default:
@@ -576,6 +548,10 @@ async function run(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.cmd === "mcp" && !args.help) {
     await runMcp(args.root); // stays alive, serving over stdio
+    return;
+  }
+  if (args.cmd === "review" && !args.help) {
+    process.exitCode = await runReview(args);
     return;
   }
   if (args.cmd === "report" && !args.help) {

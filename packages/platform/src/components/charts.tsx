@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { SERIES } from "./chart-colors";
 
 /**
  * Small charts for the analytics page, in plain SVG: thin marks, a recessive grid, a legend and direct labels for two
@@ -8,7 +9,6 @@ import { useId, useState } from "react";
  * is fine or accepted, orange for what needs attention (validated together for colour blindness on the dark surface).
  */
 
-export const SERIES = { calm: "#338ced", alert: "#e76624" } as const;
 
 const W = 640;
 const H = 220;

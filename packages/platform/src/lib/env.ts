@@ -35,6 +35,8 @@ export interface Env {
   CHARGEBEE_API_KEY?: string;
   CHARGEBEE_WEBHOOK_USER?: string;
   CHARGEBEE_WEBHOOK_PASSWORD?: string;
+  /** Ringline's secret key (sk_…), which signs a signed-in person's id. Without it, Ringline sees everyone as anonymous. */
+  RINGLINE_SECRET_KEY?: string;
 }
 
 /** Only call inside a request handler. Bindings do not exist at build time. */

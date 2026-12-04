@@ -117,4 +117,68 @@ describe("data in the map", () => {
       "Removes the table invoices, so any service may write it",
     ]);
   });
+
+  it("says who may read data, and keeps readers through the page", () => {
+    const limited = (readers?: string[]): SystemMap => ({ ...MAP, data: [{ name: "accounts", kind: "table", owner: "users", ...(readers ? { readers } : {}) }] });
+    expect(describeMapChange(limited(), limited([]), (r) => r)).toEqual(["Lets only users read the table accounts"]);
+    expect(describeMapChange(limited(), limited(["billing"]), (r) => r)).toEqual(["Lets only users and billing read the table accounts"]);
+    expect(describeMapChange(limited([]), limited(["billing"]), (r) => r)).toEqual(["Lets billing read the table accounts"]);
+    expect(describeMapChange(limited(["billing"]), limited([]), (r) => r)).toEqual(["No longer lets billing read the table accounts"]);
+    expect(describeMapChange(limited(["billing"]), limited(), (r) => r)).toEqual(["Lets any service read the table accounts"]);
+    const visible = new Map(MAP.services.map((x) => [x.repo.toLowerCase(), x.repo]));
+    const read = readSentMap(JSON.stringify(limited(["billing"])), limited(), visible);
+    expect(read.ok && read.map.data).toEqual([{ name: "accounts", kind: "table", owner: "users", readers: ["billing"] }]);
+    const ghost = readSentMap(JSON.stringify(limited(["ghost"])), limited(), visible);
+    expect(ghost.ok).toBe(false);
+  });
+});
+
+describe("domains and the communication rule in the map", () => {
+  const ruled: SystemMap = {
+    ...MAP,
+    services: MAP.services.map((s) => ({ ...s, domain: s.name === "users" ? "identity" : "money" })),
+    communication: { betweenDomains: ["event", "http"] },
+  };
+
+  it("keeps domains and the rule through a save, and through redaction", () => {
+    const sent = redactMap(ruled, new Set(visible.keys()));
+    expect(sent.communication).toEqual(ruled.communication);
+    sent.services[0] = { ...sent.services[0], repo: "acme/users" };
+    const read = readSentMap(JSON.stringify(sent), ruled, visible);
+    expect(read.ok && read.map.communication).toEqual(ruled.communication);
+    expect(read.ok && read.map.services.map((s) => s.domain)).toEqual(ruled.services.map((s) => s.domain));
+  });
+
+  it("refuses a save whose uses break the rule", () => {
+    const sent = redactMap({ ...ruled, communication: { betweenDomains: ["event"] } }, new Set(visible.keys()));
+    sent.services[0] = { ...sent.services[0], repo: "acme/users" };
+    const read = readSentMap(JSON.stringify(sent), ruled, visible);
+    expect(read.ok).toBe(false);
+    expect(!read.ok && read.errors.join(" ")).toMatch(/may talk to services of identity only over events/);
+  });
+
+  it("says what a new version does to domains and the rule", () => {
+    expect(describeMapChange(MAP, ruled, (r) => r)).toEqual([
+      "Puts users in the domain identity",
+      "Puts billing in the domain money",
+      "Puts ledger in the domain money",
+      "Services of different domains may talk only over HTTP or events, unless a pair of domains is allowed more",
+    ]);
+    const next: SystemMap = { ...ruled, communication: { betweenDomains: ["event"], allow: [{ from: "money", to: "identity", channels: ["http"] }] } };
+    expect(describeMapChange(ruled, next, (r) => r)).toEqual([
+      "Services of different domains may now talk only over events, instead of only over HTTP or events",
+      "Services of money may also call services of identity over HTTP",
+    ]);
+    expect(describeMapChange(next, { ...MAP }, (r) => r)).toEqual([
+      "Takes users out of the domain identity",
+      "Takes billing out of the domain money",
+      "Takes ledger out of the domain money",
+      "Removes the communication rule, so services of different domains may call each other wherever the map lists a use",
+    ]);
+  });
+
+  it("writes each service's domain in the picture", () => {
+    const { nodes } = layoutSystem(ruled, []);
+    expect(Object.fromEntries(nodes.map((n) => [n.name, n.domain]))).toEqual({ billing: "money", ledger: "money", users: "identity" });
+  });
 });

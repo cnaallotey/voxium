@@ -1,5 +1,5 @@
-import { PLAN_NAMES, priceLabel, type BillingRow } from "@/lib/billing";
-import type { ItemPrice, PaidPlan } from "@/lib/chargebee";
+import { extraDevelopers, PLAN_LIMITS, PLAN_NAMES, planAllowanceText, priceLabel, type BillingRow, type PlanPrices } from "@/lib/billing";
+import type { PaidPlan } from "@/lib/chargebee";
 
 const STATUS: Record<string, string> = {
   active: "Active",
@@ -27,11 +27,14 @@ export function BillingCard({
   owner,
   billing,
   prices,
+  usage,
 }: {
   orgId: number;
   owner: boolean;
   billing: BillingRow | null;
-  prices: Record<PaidPlan, ItemPrice[]> | null;
+  prices: PlanPrices | null;
+  /** Developers who opened a pull request or merge request Voxium checked in the last 30 days, and this month's AI reviews. */
+  usage?: { developers: number; reviews: number };
 }) {
   const plan = billing?.plan ?? "free";
   const ends = day(billing?.term_end ?? null);
@@ -52,6 +55,19 @@ export function BillingCard({
               <dd>{ends}</dd>
             </>
           )}
+          {usage && (
+            <>
+              <dt>Developers</dt>
+              <dd>
+                {usage.developers} in the last 30 days, {PLAN_LIMITS[billing.plan].developers} included
+                {extraDevelopers(billing.plan, usage.developers) > 0 && `, ${extraDevelopers(billing.plan, usage.developers)} more charged`}
+              </dd>
+              <dt>AI reviews</dt>
+              <dd>
+                {usage.reviews.toLocaleString("en-US")} of {PLAN_LIMITS[billing.plan].reviews.toLocaleString("en-US")} this month
+              </dd>
+            </>
+          )}
         </dl>
       ) : (
         <p className="muted small">
@@ -67,6 +83,7 @@ export function BillingCard({
             <div key={p} className={`plan-choice${billing?.plan === p ? " current" : ""}`}>
               <strong>{PLAN_NAMES[p]}</strong>
               <p className="muted small">{PLAN_TEXT[p]}</p>
+              <p className="muted small">{planAllowanceText(prices, p)}</p>
               {owner ? (
                 <div className="form-actions">
                   {prices[p].map((price) => (
@@ -96,7 +113,7 @@ export function BillingCard({
       )}
       <p className="muted small">
         {owner
-          ? "Payments are taken by Chargebee, Voxium's billing provider. Voxium never sees your card. Plans renew until you cancel."
+          ? "Payments are taken by Chargebee, Voxium's billing provider. Voxium never sees your card. Plans renew until you cancel. A developer is anyone who opened a pull request or merge request Voxium checked in the last 30 days; bots are not counted, and a change in the count is charged from the next renewal."
           : "Only an Owner of the organization can change its plan."}
       </p>
     </section>

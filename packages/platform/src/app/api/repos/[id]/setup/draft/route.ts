@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (Object.keys(draft.architecture.modules).length === 0) {
       return back("/dashboard", `Could not find any folders to treat as modules in ${repo.full_name}.`);
     }
-    const stored: SetupDraft = { architecture: draft.architecture, proposals: draft.proposals, violations: draft.violations, summary: draft.summary };
+    const stored: SetupDraft = { architecture: draft.architecture, proposals: draft.proposals, violations: draft.violations, summary: draft.summary, facts: draft.facts };
     await saveSetupDraft(env.DB, { repo_id: repo.id, user_id: user.id, commit_sha: branch.sha, draft_json: JSON.stringify(stored) });
     await audit(env.DB, org.id, user.id, "setup_drafted", `${repo.full_name} at ${branch.sha}`);
     return back(`/repos/${repo.id}/setup`);
