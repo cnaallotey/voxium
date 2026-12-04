@@ -14,6 +14,9 @@ import type { StoredOutcome } from "@/lib/analysis-types";
 import { affectedServices } from "@/lib/system-map";
 
 import { ErrorNotice, Notice, PageHeader } from "@/components/ui";
+import { RiskReview } from "@/components/risk-review";
+import { pullSubject, readRiskNote } from "@/lib/ai-review";
+import { canManage, githubStanding, resolveRole } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +30,7 @@ export default async function PullPage({ params, searchParams }: Props) {
   const { id, number } = await params;
   const open = /^\d{1,10}$/.test(number) ? await openRepo(id) : null;
   if (!open) notFound();
-  const { env, user, org, repo, role, token } = open;
+  const { env, user, org, repo, role, level, token } = open;
   const pull = await getPull(token, repo.full_name, Number(number));
   if (!pull) notFound();
   const { error } = await searchParams;
@@ -52,6 +55,11 @@ export default async function PullPage({ params, searchParams }: Props) {
       : mine
         ? await selfApprovalProblem(token, org, repo.full_name, user, role)
         : null;
+  // The AI risk review of this commit's change to the rules, for an Owner or Team Leader who may approve it.
+  // When GitHub cannot say, the page shows without it.
+  const approver =
+    changed.length > 0 && level !== "read" && (await githubStanding(token, org, user).then((s) => canManage(resolveRole(s, role)), () => false));
+  const risk = approver ? await readRiskNote(env.DB, repo.id, pullSubject(pull.number), pull.head.sha) : null;
   // Directly, however many checks of other pull requests came after it.
   const check = await getPrCheck(env.DB, repo.id, pull.number, pull.head.sha);
   const agents = pull.head.ref ? await agentSummary(env.DB, repo.id, { branch: pull.head.ref }) : { sessions: 0, checked: 0 };
@@ -280,6 +288,7 @@ ${env.VOXIUM_CLI_PACKAGE ? `npx --yes ${env.VOXIUM_CLI_PACKAGE}` : "voxium"} che
               </p>
             </div>
           )}
+          {approver && <RiskReview repoId={repo.id} note={risk} canAsk={Boolean(env.ANTHROPIC_API_KEY)} fields={{ pull: String(pull.number) }} />}
         </>
       )}
 

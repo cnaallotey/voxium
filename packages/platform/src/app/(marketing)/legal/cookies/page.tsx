@@ -1,4 +1,4 @@
-import { LegalPage, Mail } from "@/components/site";
+import { Company, LegalPage, Mail } from "@/components/site";
 import { TableWrap } from "@/components/ui";
 import { LEGAL } from "@/lib/legal";
 
@@ -6,10 +6,11 @@ import { LEGAL } from "@/lib/legal";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Cookie Notice", description: "The cookies Voxium sets, and why each one is needed.", path: "/legal/cookies", image: "default" });
+export const metadata = pageMeta({ title: "Cookie Notice", description: "The cookies Voxium sets, what Ringline keeps in your browser, and why.", path: "/legal/cookies", image: "default" });
 
 const SECTIONS: Array<[string, string]> = [
   ["what", "The cookies we set"],
+  ["ringline", "Ringline"],
   ["none", "What we do not use"],
   ["control", "Your choices"],
   ["contact", "Contact"],
@@ -18,13 +19,17 @@ const SECTIONS: Array<[string, string]> = [
 const COOKIES: Array<[string, string, string]> = [
   ["voxium_session", "Keeps you signed in. It holds a signed session, not your GitHub token.", "8 hours, or until you sign out"],
   ["voxium_oauth_state", "Protects the sign in with GitHub against forged requests.", "10 minutes, removed once you are signed in"],
+  ["voxium_theme", "Remembers whether you chose the light or the dark theme. It holds only that choice, and is not set if you leave it to your device.", "1 year, or until you choose System"],
 ];
 
 export default function Cookies() {
   return (
     <LegalPage title="Cookie Notice" sections={SECTIONS}>
       <h2 id="what">1. The cookies we set</h2>
-      <p>Voxium sets only the cookies it needs to work. Both are HTTP-only, so scripts on a page cannot read them, are sent only to Voxium, and are marked secure on HTTPS.</p>
+      <p>
+        Voxium sets only the cookies below. They are sent only to Voxium and are marked secure on HTTPS. The two that keep you signed in are
+        HTTP-only, so scripts on a page cannot read them.
+      </p>
       <TableWrap>
         <table>
           <thead><tr><th>Name</th><th>What it is for</th><th>How long</th></tr></thead>
@@ -36,16 +41,29 @@ export default function Cookies() {
         </table>
       </TableWrap>
 
-      <h2 id="none">2. What we do not use</h2>
-      <p>No analytics, advertising or tracking cookies, no third party scripts, and nothing stored in your browser's local storage.</p>
-
-      <h2 id="control">3. Your choices</h2>
+      <h2 id="ringline">2. Ringline</h2>
       <p>
-        Because these cookies are strictly necessary, the service does not ask for consent to them. You can delete them in your browser at any time;
-        you will then be signed out.
+        The site loads Ringline, a service also run by <Company />, from ringline.clientra.tech. It lets our team see who is on the site and which
+        page they are on, and offer them a voice call in the browser. It sets no cookies. It keeps a random id in your browser's local storage, to
+        recognise the same browser, and a session id in its session storage that lasts until you close the tab. The{" "}
+        <a href="/legal/privacy#ringline">Privacy Policy</a> says what it records.
       </p>
 
-      <h2 id="contact">4. Contact</h2>
+      <h2 id="none">3. What we do not use</h2>
+      <p>
+        No advertising cookies or advertising scripts, and no tracking cookies. Besides Ringline, the site loads one other script from outside
+        Voxium: Cloudflare Web Analytics, from static.cloudflareinsights.com, added by Cloudflare, which hosts the site. It counts visits and
+        measures how fast pages load, sets no cookies and keeps nothing in your browser.
+      </p>
+
+      <h2 id="control">4. Your choices</h2>
+      <p>
+        The cookies that keep you signed in are strictly necessary, so the service does not ask for consent to them. You can delete any of these
+        cookies, and what Ringline keeps, in your browser at any time; deleting the session cookie signs you out, and deleting Ringline's id makes
+        your browser new to it. When Ringline offers you a call, you can decline it, and the offer has a link to stop offers like it.
+      </p>
+
+      <h2 id="contact">5. Contact</h2>
       <p>
         <Mail value={LEGAL.privacyEmail} />
       </p>

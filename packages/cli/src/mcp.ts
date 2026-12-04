@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
+  changesWith,
   checkChange,
   checkImport,
   checkServiceCall,
@@ -11,7 +12,8 @@ import {
   getRulesForPath,
   type ToolContext,
 } from "@voxium/core";
-import { loadArchitecture, loadBaseline, readProjectFiles, saveProposal } from "@voxium/core/node";
+import { gitHistory, loadArchitecture, loadBaseline, readProjectFiles, saveProposal } from "@voxium/core/node";
+import { architectureOf } from "./coupling.js";
 import { sessionLog } from "./agent-log.js";
 import { VERSION } from "./version.js";
 
@@ -99,7 +101,7 @@ export function createServer(root: string, env: NodeJS.ProcessEnv = process.env)
         "Before calling another service, changing an API this repository offers or writing to a table, ask the organization's system map: which service a file is in, which services it may call and which client package to import for each, which it must not call, the contracts it offers with the services that use them, and which service owns a table, topic or bucket.",
       inputSchema: {
         path: z.string().optional().describe("Repo relative path of the file you are working on, to learn which service it is in"),
-        data: z.string().optional().describe("A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it"),
+        data: z.string().optional().describe("A table, topic or bucket name such as 'orders', to learn which service owns it and whether this code may write it and read it"),
       },
     },
     async ({ path, data }) => guard(() => getSystemContext(context(root), path === undefined ? undefined : cleanPath(path), data === undefined ? undefined : data.slice(0, 255))),
@@ -116,6 +118,26 @@ export function createServer(root: string, env: NodeJS.ProcessEnv = process.env)
       },
     },
     async ({ from, target }) => guard(() => checkServiceCall(context(root), cleanPath(from), target.slice(0, 300))),
+  );
+
+  server.registerTool(
+    "get_change_coupling",
+    {
+      description:
+        "Before you finish a change, ask which files usually change together with a file you changed, from the git history. A file that changed with it in most past commits, with no import between them, often needs the same change too: a shared format, a copy of the logic, a test or a migration.",
+      inputSchema: {
+        path: z.string().describe("Repo relative path of a file you are changing"),
+        maxCommits: z.number().int().min(1).max(5000).optional().describe("How many recent commits to read, 500 by default"),
+      },
+    },
+    async ({ path, maxCommits }) =>
+      guard(() => {
+        const file = cleanPath(path);
+        const commits = gitHistory(root, { max: maxCommits });
+        if (!commits.length) return { file, commits: 0, changesWith: [], note: "No git history to read here." };
+        const { arch, graph } = architectureOf(root);
+        return { ...changesWith(commits, file, graph, { ignore: arch.ignore }), read: commits.length };
+      }),
   );
 
   server.registerTool(

@@ -33,6 +33,8 @@ interface DataItem {
   name: string;
   kind: DataKind;
   owner: string;
+  /** Absent: any service may read it. A list, even empty: only the owner and these services may. */
+  readers?: string[];
   description?: string;
 }
 export interface EditorMap {
@@ -97,16 +99,20 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
     setPathText({});
     // A removed service no longer serves or uses anything.
     if (gone) setContracts((list) => list.filter((c) => c.service !== gone).map((c) => ({ ...c, consumers: c.consumers.filter((u) => u.service !== gone) })));
-    // Its data has no owner until someone picks one.
-    if (gone) setData((list) => list.map((d) => (d.owner === gone ? { ...d, owner: "" } : d)));
+    // Its data has no owner until someone picks one, and it reads nothing any more.
+    if (gone) setData((list) => list.map((d) => ({ ...(d.owner === gone ? { ...d, owner: "" } : d), ...(d.readers ? { readers: d.readers.filter((r) => r !== gone) } : {}) })));
   };
   const renameService = (i: number, name: string) => {
     const old = services[i]?.name;
     setService(i, { name });
     if (old) setContracts((list) => list.map((c) => ({ ...c, service: c.service === old ? name : c.service, consumers: c.consumers.map((u) => (u.service === old ? { ...u, service: name } : u)) })));
-    if (old) setData((list) => list.map((d) => (d.owner === old ? { ...d, owner: name } : d)));
+    if (old) setData((list) => list.map((d) => ({ ...d, owner: d.owner === old ? name : d.owner, ...(d.readers ? { readers: d.readers.map((r) => (r === old ? name : r)) } : {}) })));
   };
   const setItem = (i: number, patch: Partial<DataItem>) => setData((list) => list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+  /** Picking an owner takes it off the readers: an owner reads its own data anyway. */
+  const setOwner = (i: number, owner: string) => setData((list) => list.map((d, j) => (j === i ? { ...d, owner, ...(d.readers ? { readers: d.readers.filter((r) => r !== owner) } : {}) } : d)));
+  const toggleReader = (i: number, service: string, on: boolean) =>
+    setData((list) => list.map((d, j) => (j === i ? { ...d, readers: on ? [...(d.readers ?? []), service] : (d.readers ?? []).filter((r) => r !== service) } : d)));
   const setContract = (i: number, patch: Partial<Contract>) => setContracts((list) => list.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const toggleUser = (i: number, service: string, on: boolean) =>
     setContract(i, { consumers: on ? [...contracts[i].consumers, { service, channel: "http" }] : contracts[i].consumers.filter((u) => u.service !== service) });
@@ -130,6 +136,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       ? {
           data: data.map((d) => {
             const out: DataItem = { name: d.name.trim(), kind: d.kind, owner: d.owner };
+            if (d.readers) out.readers = d.readers.filter((r) => r !== d.owner && names.includes(r));
             if (d.description?.trim()) out.description = d.description.trim();
             return out;
           }),
@@ -365,7 +372,8 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
       <h3>Data</h3>
       <p className="muted">
         Tables, topics and buckets, each with the one service that owns it. Only the owner&apos;s code may write a table, in SQL or through an ORM,
-        publish to a topic or queue, or write to a bucket; another service doing so fails the check.
+        publish to a topic or queue, or write to a bucket; another service doing so fails the check. You can also limit who reads one: then
+        only the owner and the services you tick may read the table, consume from the topic or read the bucket.
       </p>
       {data.length === 0 && <p className="muted">No data yet.</p>}
       {data.map((d, i) => (
@@ -394,7 +402,7 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
           </label>
           <label>
             Owned by
-            <select value={d.owner} onChange={(e) => setItem(i, { owner: e.target.value })} required>
+            <select value={d.owner} onChange={(e) => setOwner(i, e.target.value)} required>
               <option value="">Pick a service</option>
               {names.map((n) => (
                 <option key={n} value={n}>
@@ -407,6 +415,28 @@ export function SystemEditor({ map, repos, note = "", action, maxNote }: Props) 
             What it holds (optional)
             <input type="text" value={d.description ?? ""} maxLength={300} onChange={(e) => setItem(i, { description: e.target.value })} />
           </label>
+          <div className="sys-wide">
+            <label className="check">
+              <input type="checkbox" checked={d.readers !== undefined} onChange={(e) => setItem(i, { readers: e.target.checked ? [] : undefined })} /> Limit who may read it
+            </label>
+            {d.readers !== undefined && (
+              <>
+                <span className="sys-label">Read by (besides {d.owner || "its owner"})</span>
+                {names.filter((n) => n !== d.owner).length === 0 && <p className="muted">Add the services that read it above.</p>}
+                <ul className="sys-users">
+                  {names
+                    .filter((n) => n !== d.owner)
+                    .map((n) => (
+                      <li key={n}>
+                        <label className="check">
+                          <input type="checkbox" checked={d.readers!.includes(n)} onChange={(e) => toggleReader(i, n, e.target.checked)} /> {n}
+                        </label>
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </div>
           <div className="sys-actions">
             <button type="button" className="danger" onClick={() => setData((list) => list.filter((_, j) => j !== i))}>
               Remove {d.name || "this item"}

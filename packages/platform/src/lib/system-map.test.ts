@@ -117,6 +117,20 @@ describe("data in the map", () => {
       "Removes the table invoices, so any service may write it",
     ]);
   });
+
+  it("says who may read data, and keeps readers through the page", () => {
+    const limited = (readers?: string[]): SystemMap => ({ ...MAP, data: [{ name: "accounts", kind: "table", owner: "users", ...(readers ? { readers } : {}) }] });
+    expect(describeMapChange(limited(), limited([]), (r) => r)).toEqual(["Lets only users read the table accounts"]);
+    expect(describeMapChange(limited(), limited(["billing"]), (r) => r)).toEqual(["Lets only users and billing read the table accounts"]);
+    expect(describeMapChange(limited([]), limited(["billing"]), (r) => r)).toEqual(["Lets billing read the table accounts"]);
+    expect(describeMapChange(limited(["billing"]), limited([]), (r) => r)).toEqual(["No longer lets billing read the table accounts"]);
+    expect(describeMapChange(limited(["billing"]), limited(), (r) => r)).toEqual(["Lets any service read the table accounts"]);
+    const visible = new Map(MAP.services.map((x) => [x.repo.toLowerCase(), x.repo]));
+    const read = readSentMap(JSON.stringify(limited(["billing"])), limited(), visible);
+    expect(read.ok && read.map.data).toEqual([{ name: "accounts", kind: "table", owner: "users", readers: ["billing"] }]);
+    const ghost = readSentMap(JSON.stringify(limited(["ghost"])), limited(), visible);
+    expect(ghost.ok).toBe(false);
+  });
 });
 
 describe("domains and the communication rule in the map", () => {

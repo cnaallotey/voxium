@@ -1,5 +1,6 @@
 import { dataFindings, servicesLedTo, TEST_FILE } from "./data.js";
 import { callFindings } from "./calls.js";
+import { infraFindings } from "./infra.js";
 import { conventionViolations, importTarget, throughTarget } from "./conventions.js";
 import { connection, locateCycle, moduleGraph } from "./cycles.js";
 import { compileGlob, compileGlobs } from "./glob.js";
@@ -443,6 +444,11 @@ export function checkArchitecture(
   // Services are called by URL, address, variable or link only where the map lets them.
   for (const r of ruleOf(arch, "service_calls")) {
     for (const f of callFindings(r, graph, (file) => ignored(file) || isIgnored(file), arch.meta?.system?.services.length === 1 ? arch.meta.system.uses?.map((u) => u.service) : [])) add({ ruleId: r.id, severity: r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
+  }
+
+  // Guardrails on Terraform. Terraform files are no nodes of the graph either, so the ignore globs are matched against them.
+  for (const r of ruleOf(arch, "infra")) {
+    for (const f of infraFindings(r, graph, (file) => ignored(file) || isIgnored(file))) add({ ruleId: r.id, severity: f.severity ?? r.severity, file: f.file, line: f.line, key: f.key, message: f.message, fix: f.fix, rationale: r.rationale });
   }
 
   // Layer and dependency denial rules, evaluated per file edge.

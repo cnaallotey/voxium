@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
+import { aiHelp } from "./docs-ai";
 
 /**
  * The guides of /docs: what Voxium does and how to use it, written from what the product does today. Each guide has
@@ -141,6 +142,7 @@ const rules: Guide = {
     ["packages", "Packages"],
     ["conventions", "Naming, placement and public API"],
     ["limits", "Limits and opaque imports"],
+    ["infra", "Infrastructure (Terraform)"],
     ["exceptions", "Exceptions and debt"],
     ["from-words", "Rules from plain words"],
   ],
@@ -235,6 +237,33 @@ const rules: Guide = {
         </li>
       </ul>
 
+      <h2 id="infra">Infrastructure (Terraform)</h2>
+      <p>
+        A rule of the type <code>infra</code> reads the repository&apos;s Terraform files as text, without running Terraform, with up to 20 checks:
+      </p>
+      <ul>
+        <li>
+          <code>require_tags</code>: resources of the types listed (<code>aws_*</code> takes a prefix) carry each tag, or label on Google Cloud,
+          optionally with one of a list of values. AWS <code>default_tags</code> count.
+        </li>
+        <li>
+          <code>deny_public</code>: no bucket, container, database or service open to everyone, such as an S3 bucket with a public ACL or policy, an
+          RDS instance that is <code>publicly_accessible</code> or a role granted to <code>allUsers</code>.
+        </li>
+        <li>
+          <code>deny_open_ingress</code>: no security group or firewall rule open to <code>0.0.0.0/0</code>, except on the ports listed.
+        </li>
+        <li>
+          <code>deny_resources</code>: no resource of the types listed.
+        </li>
+      </ul>
+      <Code>{`{ "id": "INFRA01", "type": "infra", "severity": "block", "description": "...", "rationale": "...",
+  "checks": [{ "kind": "require_tags", "resources": ["aws_*"], "tags": ["owner"] }, { "kind": "deny_public" }] }`}</Code>
+      <p>
+        Values Terraform only knows when it runs are not guessed: a tag set from a variable is a warning, and the other checks pass over it. A
+        Terraform file that cannot be read fails the rule.
+      </p>
+
       <h2 id="exceptions">Exceptions and debt</h2>
       <p>
         An exception is scoped to a rule and some files, and needs an owner, a reason and an expiry date. Once it expires, the check fails until it is
@@ -328,8 +357,11 @@ const advisory: Guide = {
           comment that is edited on each new commit.
         </li>
         <li>
-          The diff sent is at most 60,000 characters. Files that do not fit are counted in the comment. A review that times out says so and runs again
-          on the next push.
+          A big diff is split into up to three parts of 60,000 characters, reviewed side by side as one review. Files that do not fit are counted in
+          the comment. A review that times out says so and runs again on the next push.
+        </li>
+        <li>
+          A finding about a line is also posted on that line, at most 10 a commit and once a pull request. See <a href="/docs/ai-help">AI help</a>.
         </li>
       </ul>
       <Note>
@@ -490,7 +522,9 @@ const contracts: Guide = {
         </li>
         <li>
           List your <strong>data</strong>: tables, topics and buckets, each with the one service that owns it. Each repository then gets a rule,{" "}
-          <code>SYS-DATA</code>: only the owner&apos;s code may write a table, publish to a topic or write to a bucket.
+          <code>SYS-DATA</code>: only the owner&apos;s code may write a table, publish to a topic or write to a bucket. Tick{" "}
+          <strong>Limit who may read it</strong> to name the services that may read an item as well: then only they and the owner may select from a
+          table (SQL or an ORM query), consume from a topic or read from a bucket, and a read by any other service fails.
           <ul>
             <li>
               <strong>Tables in SQL:</strong> an <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>MERGE</code>,{" "}
@@ -683,7 +717,7 @@ const agents: Guide = {
         <dd>
           From the organization&apos;s system map: which service a file is in, which services it may call and which client package to import for each, which
           it must not call, the contracts it offers with the services that use them, and the data its services own. Given a table, topic or bucket, it
-          says which service owns it and whether the file&apos;s code may write it.
+          says which service owns it and whether the file&apos;s code may write it and read it.
         </dd>
         <dt>
           <code>check_service_call</code>
@@ -691,6 +725,13 @@ const agents: Guide = {
         <dd>
           Whether a call to another service, named by service, client package, URL, address or environment variable, is allowed; if not, why, and which
           services it may call instead.
+        </dd>
+        <dt>
+          <code>get_change_coupling</code>
+        </dt>
+        <dd>
+          From the git history, the files that usually change together with a file the agent changed, and whether imports connect them, so a change
+          is not left half done. Only in <code>voxium mcp</code>, which can read the history.
         </dd>
         <dt>
           <code>propose_architecture_change</code>
@@ -863,6 +904,22 @@ const cli: Guide = {
         </dt>
         <dd>Run the MCP server over stdio.</dd>
         <dt>
+          <code>voxium review</code>
+        </dt>
+        <dd>
+          The <a href="/docs/advisory-review">advisory review</a> of your changes since <code>--base</code> (by default where you branched off the
+          main branch), with your own Anthropic key in <code>ANTHROPIC_API_KEY</code>. Your diff goes to Anthropic. It never fails unless you add{" "}
+          <code>--fail-on-findings</code>; <code>--format github</code> writes annotations for GitHub Actions.
+        </dd>
+        <dt>
+          <code>voxium coupling</code>
+        </dt>
+        <dd>
+          What changes together in the git history: modules that change together without importing each other (hidden coupling, such as a shared
+          table or copied code), and with <code>--file &lt;path&gt;</code> the files that usually change with one file. <code>--since</code> and{" "}
+          <code>--max-commits</code> choose the history, 500 commits by default.
+        </dd>
+        <dt>
           <code>voxium propose</code>
         </dt>
         <dd>
@@ -886,7 +943,8 @@ const cli: Guide = {
 voxium check --rules-from origin/main # by the rules and baseline of a ref, as CI should
 voxium check --staged                # what git has staged, by the rules of HEAD
 voxium check --changed origin/main   # only files changed since the ref, and their importers
-voxium check --format github         # text (default), json or github annotations
+voxium check --format github         # text (default), json, github annotations or sarif
+voxium check --sarif voxium.sarif    # also write SARIF 2.1.0 for code scanning
 voxium check --update-baseline       # accept today's violations as debt`}</Code>
       <p>
         <code>--rules-from</code>, <code>--staged</code>, <code>--changed</code> and <code>--update-baseline</code> cannot be combined.{" "}
@@ -905,6 +963,10 @@ voxium check --update-baseline       # accept today's violations as debt`}</Code
         </li>
         <li>
           <code>--with-tests</code> also writes <code>voxium/dependency-cruiser.json</code>.
+        </li>
+        <li>
+          <code>--code-scanning</code> makes the workflow also upload the check to GitHub code scanning as SARIF, so violations show as code
+          scanning alerts on the lines of a pull request. On a private repository this needs GitHub Advanced Security. <code>generate</code> keeps the step.
         </li>
         <li>
           <code>--force</code> lets <code>init</code> overwrite an existing architecture file.
@@ -1509,7 +1571,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, php, rust, cli, ci];
+export const GUIDES: Guide[] = [gettingStarted, rules, advisory, aiHelp, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, php, rust, cli, ci];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);

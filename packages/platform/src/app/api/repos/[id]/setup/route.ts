@@ -46,7 +46,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const parsed = parseEditForm(fields, draft.architecture, ["draft", "confirm"]);
     if (!parsed.ok) return back(env, review, parsed.error);
     const confirmed = fields.some(([k, v]) => k === "confirm" && v === "on");
-    const inferred: SetupDraft = { architecture: draft.architecture, proposals: draft.proposals, violations: draft.violations, summary: draft.summary };
+    // What the draft keeps whatever happens to this form: the inference, its facts and what the AI assistant suggested.
+    const inferred: Pick<StoredDraft, keyof SetupDraft | "assistant"> = {
+      architecture: draft.architecture,
+      proposals: draft.proposals,
+      violations: draft.violations,
+      summary: draft.summary,
+      facts: draft.facts,
+      assistant: draft.assistant,
+    };
     // Kept with the draft when the pull request is not opened, so that the page shows them again with what went wrong.
     const keep = async (more: Pick<StoredDraft, "errors" | "warnings">) => {
       await updateSetupDraft(env.DB, repo.id, row.draft_json, JSON.stringify({ ...inferred, submitted: draft.submitted, edits: parsed.edits, ...more }));
@@ -100,7 +108,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       throw err;
     }
     const submitted = { by: user.login, at, sha: branch.sha, counts: result.counts };
-    await updateSetupDraft(env.DB, repo.id, claimed, JSON.stringify({ ...inferred, edits: parsed.edits, submitted }));
+    if (!(await updateSetupDraft(env.DB, repo.id, claimed, JSON.stringify({ ...inferred, edits: parsed.edits, submitted })))) {
+      console.error("setup draft not marked as submitted", repo.full_name);
+    }
 
     await setRepoSetup(env.DB, repo.id, "setup_pr_open", pr.url);
     await saveAnalysis(env.DB, {

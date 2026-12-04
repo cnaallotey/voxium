@@ -1,3 +1,4 @@
+import { terraformOf } from "./infra.js";
 import { expandImports, newBudget } from "./expand.js";
 import { MAX_OPAQUE, scanFile, type ImportScan, type ManyImports } from "./imports.js";
 import { pythonLinkText, resolvePython } from "./python.js";
@@ -625,6 +626,6 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   if (leftOut.length)
     notes.push(`${leftOut.length} Go file(s) have no go.mod above them and are in no module, so their imports are not checked, such as ${leftOut[0]}`);
   // SQL that changes tables, in the code and in .sql files, for the data_ownership rules.
-  const data = { ...tableWritesOf(input, files, paths), ...serviceRefsOf(input, files, paths) };
+  const data = { ...tableWritesOf(input, files, paths), ...serviceRefsOf(input, files, paths), ...terraformOf(input, paths) };
   return { root: rootLabel, files, lines, edges, opaque, unparsed, ...data, unresolved, ...(Object.keys(aliases).length ? { aliases } : {}), ...(notes.length ? { notes } : {}) };
 }

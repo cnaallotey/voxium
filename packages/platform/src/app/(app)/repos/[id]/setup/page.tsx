@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ArchitectureEditor } from "@/components/architecture-editor";
+import { SetupAssistantCard } from "@/components/setup-assistant";
 import { currentUser } from "@/lib/auth";
 import { draftHash, openSetup, type StoredDraft } from "@/lib/setup";
 import { getSetupDraft } from "@/lib/store";
@@ -23,6 +24,7 @@ export default async function SetupPage({ params, searchParams }: Props) {
   const { error } = await searchParams;
   const row = await getSetupDraft(env.DB, repo.id);
   const draft = row && (JSON.parse(row.draft_json) as StoredDraft);
+  const hash = row ? await draftHash(row) : "";
   const infer = (label: string) => (
     <form method="post" action={`/api/repos/${repo.id}/setup/draft`}>
       <button type="submit" className={draft ? "secondary" : undefined}>{label}</button>
@@ -87,8 +89,9 @@ export default async function SetupPage({ params, searchParams }: Props) {
           {(draft.errors ?? []).map((e) => (
             <Notice tone="error" key={e}>{e}</Notice>
           ))}
+          <SetupAssistantCard repoId={repo.id} hash={hash} assistant={draft.assistant} arch={draft.architecture} enabled={Boolean(env.ANTHROPIC_API_KEY)} locked={Boolean(draft.opening)} />
           <form method="post" action={`/api/repos/${repo.id}/setup`}>
-            <input type="hidden" name="draft" value={await draftHash(row)} />
+            <input type="hidden" name="draft" value={hash} />
             <h2>Step 2: Check Voxium&apos;s suggestion</h2>
             <p className="muted">
               Areas of your code are called modules. Layers go top to bottom; each may only use the ones below it.

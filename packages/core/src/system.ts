@@ -1,7 +1,7 @@
 import { CHANNELS, CONTRACT_KINDS, contractPathOk, MAX_CONSUMERS, MAX_CONTRACTS, plainLine, repoNameOk, serviceNameOk, type Channel, type ContractDef, type ContractKind } from "./contracts.js";
 import { communicationErrors, directUsesOf, eventsOnly, limitOf, onlyInWords, type SystemCommunication } from "./communication.js";
 import { DATA_KINDS, dataNameOk, MAX_DATA, type DataKind } from "./data.js";
-import { clientPackageOk, DATA_RULE_ID, SERVICES_RULE_ID, SYSTEM_RULE_ID, URLS_RULE_ID, validateArchitecture } from "./schema.js";
+import { clientPackageOk, DATA_RULE_ID, readersErrors, SERVICES_RULE_ID, SYSTEM_RULE_ID, URLS_RULE_ID, validateArchitecture } from "./schema.js";
 import type { Architecture, Rule, SystemData, SystemUse } from "./types.js";
 
 /*
@@ -44,11 +44,15 @@ export interface SystemContract {
   consumers: SystemConsumer[];
 }
 
-/** A table, topic or bucket, and the one service that owns it: the only one that may write it. */
+/**
+ * A table, topic or bucket, and the one service that owns it: the only one that may write it. With readers, only the
+ * owner and those services may read it; without, reads are not checked.
+ */
 export interface SystemDataItem {
   name: string;
   kind: DataKind;
   owner: string;
+  readers?: string[];
   description?: string;
 }
 
@@ -145,12 +149,17 @@ export function systemMapErrors(input: unknown): string[] {
   const named = new Set<string>();
   (Array.isArray(data) ? data : []).forEach((d, i) => {
     const at = `Data item ${i + 1}`;
-    if (!isObj(d) || !onlyKeys(d, ["name", "kind", "owner", "description"])) return void errors.push(`${at} must have a name, a kind and the service that owns it.`);
+    if (!isObj(d) || !onlyKeys(d, ["name", "kind", "owner", "readers", "description"])) return void errors.push(`${at} must have a name, a kind and the service that owns it.`);
     if (!DATA_KINDS.includes(d.kind as never)) return void errors.push(`${at}: the kind is one of ${DATA_KINDS.join(", ")}.`);
     if (!dataNameOk(d.kind, d.name)) {
       return void errors.push(d.kind === "table" ? `${at}: a table is named as SQL names it, such as orders or billing.invoices.` : `${at}: a ${d.kind} name has letters, digits, ".", "_", "-", ":" or "/", up to 255 characters.`);
     }
     if (!serviceNameOk(d.owner) || !repoOf.has(d.owner)) errors.push(`The ${d.kind} ${d.name}: the service that owns it must be a service of the map.`);
+    const readerErrors = readersErrors(`The ${d.kind} ${d.name}`, d.readers, d.owner);
+    errors.push(...readerErrors);
+    if (!readerErrors.length && Array.isArray(d.readers)) {
+      for (const r of d.readers as string[]) if (!repoOf.has(r)) errors.push(`The ${d.kind} ${d.name}: its reader ${r} must be a service of the map.`);
+    }
     const key = `${d.kind}\0${d.name.toLowerCase()}`;
     if (named.has(key)) errors.push(`The ${d.kind} ${d.name} is listed twice.`);
     named.add(key);
@@ -237,7 +246,7 @@ export function servicesRule(map: SystemMapVersion, own: string[]): Rule | null 
  */
 export function dataRule(map: SystemMapVersion, own: string[]): Rule | null {
   if (!own.length) return null;
-  const of = (kind: string) => (map.data ?? []).filter((d) => d.kind === kind).map((d) => ({ name: d.name, owner: d.owner }));
+  const of = (kind: string) => (map.data ?? []).filter((d) => d.kind === kind).map((d) => ({ name: d.name, owner: d.owner, ...(d.readers ? { readers: [...d.readers] } : {}) }));
   const [tables, topics, buckets] = [of("table"), of("topic"), of("bucket")];
   const all = [...tables, ...topics, ...buckets];
   if (!all.length || (own.length === 1 && all.every((t) => t.owner === own[0]))) return null;
@@ -292,7 +301,7 @@ export function urlsRule(map: SystemMapVersion, own: string[]): Rule | null {
 
 /** The map's tables, topics and buckets with their owners, for the repository's agents. */
 export function dataOf(map: SystemMap): SystemData[] {
-  return (map.data ?? []).slice(0, MAX_DATA).map((d) => ({ name: d.name, kind: d.kind, owner: d.owner }));
+  return (map.data ?? []).slice(0, MAX_DATA).map((d) => ({ name: d.name, kind: d.kind, owner: d.owner, ...(d.readers ? { readers: [...d.readers] } : {}) }));
 }
 
 /** What a repository's services use outside it: each service, its client packages and the channels, in name order. */

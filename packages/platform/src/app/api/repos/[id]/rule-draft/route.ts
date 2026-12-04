@@ -32,6 +32,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const fields = await readForm(req);
   if (!fields) return back(page, "The form was too large or not sent from Voxium.");
   const sentence = (fields.find(([k]) => k === "sentence")?.[1] ?? "").trim();
+  // From "Make it checkable" next to an advisory rule: the same draft, but an advisory rule is no answer.
+  const checkable = fields.some(([k, v]) => k === "checkable" && v === "1");
   if (sentence.length < MIN_SENTENCE || sentence.length > MAX_SENTENCE) return back(`${page}#describe`, `Describe the rule in ${MIN_SENTENCE} to ${MAX_SENTENCE} characters.`);
   if (!env.ANTHROPIC_API_KEY) return back(`${page}#describe`, "This Voxium has no model key, so rules cannot be drafted from words. Use the editor below.");
 
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const current = parseArch(await getFileAtRef(token, repo.full_name, ARCH_FILE_PATH, await getBranchSha(token, repo.full_name, repo.default_branch)));
     if (!current) return back(page, "Voxium is not set up on the default branch, or its rules are invalid.");
     if (!(await claimDraft(env.DB, org.id, user.id))) return back(`${page}#describe`, "That is as many rules as can be drafted today. Try again tomorrow, or use the editor below.");
-    const draft = await draftRule(current, sentence, anthropicModel(env.ANTHROPIC_API_KEY));
+    const draft = await draftRule(current, sentence, anthropicModel(env.ANTHROPIC_API_KEY), undefined, { checkable });
     await audit(env.DB, org.id, user.id, "rule_drafted", repo.full_name);
     if (!draft.ok) {
       const url = new URL(`${page}#describe`, env.APP_URL);

@@ -267,7 +267,7 @@ describe("developers and AI reviews", () => {
     expect(billingRow(1)).toMatchObject({ plan: "team", extra_developers: 4 });
   });
 
-  it("pauses AI reviews for the rest of the month once a plan's allowance is used, over GitHub and GitLab", async () => {
+  it("pauses AI reviews for the rest of the month once a plan's allowance is used, over GitHub, GitLab and fix suggestions", async () => {
     addRepo(1, 1, true, "active");
     subs.sub_1 = sub("sub_1", 1, "active");
     await syncSubscription(env(), "sub_1");
@@ -276,7 +276,8 @@ describe("developers and AI reviews", () => {
     insert.run("old", "2026-11-30 23:59:59");
     const now = at("2026-12-15T00:00:00Z");
     expect(await reviewAllowance(env(), 1, now)).toEqual({ ok: true, plan: "team", used: 299, limit: 300 });
-    insert.run("last", "2026-12-14 00:00:00");
+    // An AI fix suggestion on a pull request counts as a review too.
+    raw.prepare("INSERT INTO pr_ai_runs (repo_id, head_sha, kind, created_at) VALUES (1, 'last', 'fixes', '2026-12-14 00:00:00')").run();
     const full = await reviewAllowance(env(), 1, now);
     expect(full).toMatchObject({ ok: false, used: 300, limit: 300 });
     expect(full.reason).toBe("this organization has used the 300 AI reviews its Team plan includes this month. They start again on 1 January.");

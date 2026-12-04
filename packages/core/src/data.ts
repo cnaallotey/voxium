@@ -1,7 +1,8 @@
 import { compileGlobs } from "./glob.js";
 import { findOrmWrites, isPrismaPath, modelTables } from "./orm.js";
+import { findOrmReads, findReceives, findTableReads } from "./reads.js";
 import { findSends, sameTarget } from "./sends.js";
-import type { ProjectGraph, Rule, TableWrite } from "./types.js";
+import type { DataOwnership, ProjectGraph, Rule, TableWrite } from "./types.js";
 
 /*
  * Data ownership: which service may write each table. Writes are found in SQL, in .sql files and in the strings of the
@@ -124,8 +125,10 @@ export function findUnclearWrites(file: string, text: string): { writes: TableWr
  * whose table is worked out at run time, the literals of calls that publish or write to buckets, and the SQL and Prisma
  * files of the tree that were not read.
  */
-export function tableWritesOf(input: Record<string, string>, sources: string[], paths: Iterable<string> | null): Pick<ProjectGraph, "writes" | "unclearWrites" | "sends" | "unreadSql"> {
+export function tableWritesOf(input: Record<string, string>, sources: string[], paths: Iterable<string> | null): Pick<ProjectGraph, "writes" | "unclearWrites" | "sends" | "reads" | "receives" | "unreadSql"> {
   const writes: TableWrite[] = [];
+  const reads: TableWrite[] = [];
+  const receives: NonNullable<ProjectGraph["receives"]> = [];
   const unclearWrites: NonNullable<ProjectGraph["unclearWrites"]> = [];
   const sends: NonNullable<ProjectGraph["sends"]> = [];
   const sql = Object.keys(input).filter(isSqlPath).sort();
@@ -134,6 +137,7 @@ export function tableWritesOf(input: Record<string, string>, sources: string[], 
   for (const file of [...sources, ...sql]) {
     const text = input[file];
     writes.push(...findTableWrites(file, text));
+    reads.push(...findTableReads(file, text));
     const unclear = findUnclearWrites(file, text);
     writes.push(...unclear.writes);
     unclearWrites.push(...unclear.unclear);
@@ -141,6 +145,8 @@ export function tableWritesOf(input: Record<string, string>, sources: string[], 
   for (const file of sources) {
     writes.push(...findOrmWrites(file, input[file], models));
     sends.push(...findSends(file, input[file]));
+    reads.push(...findOrmReads(file, input[file], models));
+    receives.push(...findReceives(file, input[file]));
   }
   const unread: string[] = [];
   if (paths) for (const p of paths) if (isDataPath(p) && !Object.hasOwn(input, p) && unread.length < MAX_UNREAD_SQL) unread.push(p);
@@ -148,6 +154,8 @@ export function tableWritesOf(input: Record<string, string>, sources: string[], 
     ...(writes.length ? { writes } : {}),
     ...(unclearWrites.length ? { unclearWrites } : {}),
     ...(sends.length ? { sends } : {}),
+    ...(reads.length ? { reads } : {}),
+    ...(receives.length ? { receives } : {}),
     ...(unread.length ? { unreadSql: unread.sort() } : {}),
   };
 }
@@ -272,7 +280,7 @@ export interface DataFinding {
  * service, such as shared database code, is judged as every service whose code imports it; one no service's code
  * imports, such as a migration in a shared folder, may write a table owned by any of the repository's services. With one
  * service, every file of the repository is its code. A SQL file that could not be read breaks it, since what it writes
- * is not known.
+ * is not known. An item that lists its readers may be read only by its owner and those readers, judged the same way.
  */
 export function dataFindings(rule: DataRule, graph: ProjectGraph, ignored: (f: string) => boolean): DataFinding[] {
   const out: DataFinding[] = [];
@@ -336,6 +344,48 @@ export function dataFindings(rule: DataRule, graph: ProjectGraph, ignored: (f: s
         message: `${u.file} writes to a table whose name is worked out at run time (${u.op}), so Voxium cannot tell whether ${writers.length ? writers.join(", ") : "this repository"} owns it.`,
         fix: "Name the table in the SQL itself, or, if this code only writes its own service's tables, record that with an exception and its reason.",
       });
+    }
+  }
+  // Reads, of the items that list their readers: only the owner and the readers may read them.
+  const readFix = (item: DataOwnership, kind: string) =>
+    sys
+      ? `Get this data from the ${item.owner} service's API or events, or ask an Owner or Team Leader to add this service as a reader of the ${kind} ${item.name} on the organization's System page.`
+      : `Get this data from the ${item.owner} service's API or events, or add this service to the readers of the ${kind} ${item.name} in rule ${rule.id}.`;
+  const judgeRead = (file: string, line: number, kind: "table" | "topic" | "bucket", item: DataOwnership, did: string, how: string) => {
+    const may = new Set([item.owner, ...(item.readers ?? [])]);
+    const key = kind === "table" ? `${file}->read:${item.name}` : `${file}->read:${kind}:${item.name}`;
+    if (seen.has(key)) return;
+    const { own, writers, exact } = writersOf(file);
+    const doing = `${did} the ${kind} ${item.name} (${how})`;
+    const readers = item.readers?.length ? `; its readers are ${item.readers.join(", ")}` : "; no other service may read it";
+    let message: string;
+    if (exact) {
+      const others = writers.filter((s) => !may.has(s));
+      if (!others.length) return;
+      message = own
+        ? `${file} ${doing}, which the ${item.owner} service owns${where}${readers}, not ${own}.`
+        : `${file} ${doing} and is imported by the code of ${others.join(", ")}, but the ${item.owner} service owns ${item.name}${where}${readers}.`;
+    } else {
+      if (names.some((n) => may.has(n))) return;
+      message = `${file} ${doing}, which the ${item.owner} service owns${where}${readers}. This repository is ${names.join(", ")}.`;
+    }
+    seen.add(key);
+    out.push({ key, file, line, message, fix: readFix(item, kind) });
+  };
+  const limited = (items: DataOwnership[] | undefined) => (items ?? []).filter((t) => t.readers !== undefined);
+  const readTables = limited(rule.tables);
+  if (readTables.length) {
+    for (const r of graph.reads ?? []) {
+      if (skip(r.file)) continue;
+      for (const t of readTables) if (sameTable(t.name, r.table)) judgeRead(r.file, r.line, "table", t, "reads", r.op);
+    }
+  }
+  const readTopics = limited(rule.topics);
+  const readBuckets = limited(rule.buckets);
+  if (readTopics.length || readBuckets.length) {
+    for (const r of graph.receives ?? []) {
+      if (skip(r.file)) continue;
+      for (const t of r.kind === "topic" ? readTopics : readBuckets) if (sameTarget(t.name, r.target)) judgeRead(r.file, r.line, r.kind, t, r.kind === "topic" ? "consumes from" : "reads from", r.via);
     }
   }
   for (const file of graph.unreadSql ?? []) {

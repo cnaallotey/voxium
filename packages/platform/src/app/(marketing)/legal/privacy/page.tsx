@@ -31,6 +31,7 @@ const DATA: Array<[string, string, string]> = [
   ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
   ["Developers counted for billing", "The GitHub or GitLab id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
   ["Billing", "An organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices are kept by Chargebee, not by Voxium", "From Chargebee, when an Owner subscribes or the subscription changes"],
+  ["Your visit, through Ringline", "The pages you open (never the query string), clicks repeated quickly on one element, the names of form fields that were rejected (never what you typed), requests that failed, and time on a page without input. If you are signed in, your account id and name. If you are offered a call: whether you accepted, and the call's time and length", "From your browser, while you use the site and the service"],
 ];
 
 export default function Privacy() {
@@ -54,7 +55,8 @@ export default function Privacy() {
         </table>
       </TableWrap>
       <p>
-        We set two cookies that the service needs to work, described in the <a href="/legal/cookies">Cookie Notice</a>. Our hosting provider records
+        We set two cookies that the service needs to work, and one that remembers your theme, described in the{" "}
+        <a href="/legal/cookies">Cookie Notice</a>. Our hosting provider records
         technical request data, such as IP addresses, in its logs, and deletes them after a short period, currently 7 days.
       </p>
 
@@ -62,11 +64,15 @@ export default function Privacy() {
       <ul>
         <li>
           The contents of your source files. A check reads the repository archive into memory and drops it when the check is done. Where a repository
-          turns on the advisory review, the pull request's diff is sent to Anthropic for the review and is not kept by Voxium either.
+          turns on the advisory review or AI fix suggestions, the pull request's changes are sent to Anthropic and are not kept by Voxium either.
         </li>
         <li>Your GitHub password. You sign in on GitHub.</li>
         <li>Your GitHub sign in token. It is used once, when you sign in, to read your organizations and repositories, and is not kept.</li>
-        <li>Analytics or advertising data. There are no tracking cookies and no third party scripts.</li>
+        <li>Advertising data. There are no advertising or tracking cookies.</li>
+        <li>
+          Through Ringline: what you type into forms, card numbers, passwords and one-time codes, which are masked in your browser before anything is
+          sent; the query strings of page addresses; what you do on other sites; and the sound of calls, which are never recorded or transcribed.
+        </li>
       </ul>
 
       <h2 id="why">4. Why we use it</h2>
@@ -75,10 +81,11 @@ export default function Privacy() {
         <li>To bill organizations that subscribe to a paid plan, and to give them what their plan includes.</li>
         <li>To keep the rules trustworthy: to decide who may approve a change, and to keep the decision log and the audit log that your organization's Owners read.</li>
         <li>To keep the service secure and working.</li>
+        <li>To help people while they use the site: to see when someone seems stuck, and to offer them a voice call.</li>
       </ul>
       <p>
         Legal basis: we use your data to perform our agreement with you, to provide the service you signed up for; for our legitimate interests in
-        keeping the service secure and its decision and audit logs reliable; and with your consent where we ask for it, such as for the weekly
+        keeping the service secure and its decision and audit logs reliable, and in helping people who are using it; and with your consent where we ask for it, such as for the weekly
         email. We process personal data in line with Ghana's Data Protection Act, 2012 (Act 843) and, where it applies to you, the law where you
         live.
       </p>
@@ -87,11 +94,19 @@ export default function Privacy() {
       <p>We do not sell personal data. We use these providers to run the service:</p>
       <ul>
         <li>GitHub, which Voxium reads from and writes pull requests, statuses and comments to, as you ask.</li>
-        <li>Cloudflare, which hosts the service and its database.</li>
+        <li>
+          Cloudflare, which hosts the service and its database, and whose Web Analytics script counts visits to the site and measures how fast
+          pages load, without cookies.
+        </li>
         <li>
           Chargebee, which runs the subscriptions of paid plans: when an Owner subscribes, it receives the organization's name, the Owner's email
           address and the payment and billing details they enter in its checkout, and passes payments to the payment processor it uses. It also
           receives how many developers beyond those included the organization has, as a number, never who they are.
+        </li>
+        <li id="ringline">
+          Ringline, a service also run by <Company />, which the site loads to show our team who is on it, which page they are on and the moments
+          listed under <a href="#collect">What we collect</a>, and to offer a voice call in the browser. Your browser asks for the microphone only after
+          you accept a call. Calls are voice only and never recorded or transcribed. Ringline handles this data for us, as our processor.
         </li>
         <li>Resend, which sends the emails: to confirm your address, reset your password, invite you to a workspace, tell an organization's Owners before its bill changes or its AI reviews run out, and the weekly email if you ask for it.</li>
         <li>GitLab and Google, when you sign in with them: they tell Voxium your id there, name and email address.</li>
@@ -113,6 +128,15 @@ export default function Privacy() {
           Anthropic, also when someone asks Voxium to draft a rule from a sentence: it receives that sentence and the repository's rules (module
           names, paths and rule descriptions, never code), to draft the rule with its Claude models. Neither is kept by Voxium.
         </li>
+        <li>
+          Anthropic, for repositories where an Owner or Team Leader turned on AI fix suggestions: it receives the rules a pull request breaks and the
+          changed lines of the files that break them, at most 40,000 characters, to suggest fixes. What it suggests goes to the pull request only.
+        </li>
+        <li>
+          Anthropic, when an Owner or Team Leader asks for an AI check of a setup draft or a risk review of a change to the rules: it receives module
+          names, folders, rules, counts of files and imports, the names of outside packages, and for a risk review the title and reason given for the
+          change, never code. Voxium keeps the setup suggestions with the draft, and a risk review for 30 days.
+        </li>
       </ul>
       <p>
         The operators of this Voxium can see accounts (address, name, ways to sign in, organizations and roles) to run the service, for example to
@@ -127,6 +151,7 @@ export default function Privacy() {
         <li>Snapshots of a branch: the newest 400 for each repository.</li>
         <li>Checks of pull requests: the newest 500 for each repository.</li>
         <li>Developers counted for billing: 60 days after the last pull request or merge request each one opened.</li>
+        <li>What Ringline records of a visit: 90 days.</li>
         <li>Account, organization, decision and audit data: while your account or organization uses the service, and <Fill value={LEGAL.retention} /> after.</li>
       </ul>
 

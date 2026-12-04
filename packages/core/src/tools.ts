@@ -121,7 +121,7 @@ const MAX_DATA_SHOWN = 50;
 
 /**
  * The tables, topics and buckets of the map: the one asked about with its owner and whether the path's service may write
- * it, or those this repository's services own and how many others own.
+ * it and read it, or those this repository's services own and how many others own.
  */
 function dataContext(items: SystemData[], own: string[], service: string | null | undefined, name?: string) {
   if (name !== undefined) {
@@ -134,17 +134,29 @@ function dataContext(items: SystemData[], own: string[], service: string | null 
       data: found.map((d) => {
         const writer = service ?? (own.length === 1 ? own[0] : null);
         const mayWrite = writer ? d.owner === writer : null;
+        // Without readers, reads are not limited; with them, only the owner and the readers may read.
+        const mayRead = d.readers === undefined ? true : writer ? d.owner === writer || d.readers.includes(writer) : null;
+        const reads =
+          d.readers === undefined
+            ? ""
+            : mayRead === true
+              ? ` ${writer} may read it.`
+              : mayRead === false
+                ? ` Only ${[d.owner, ...d.readers].join(", ")} may read it, so get this data from ${d.owner}'s API or events instead of reading it from ${writer}.`
+                : ` Only ${[d.owner, ...d.readers].join(", ")} may read it.`;
         return {
           name: d.name,
           kind: d.kind,
           owner: d.owner,
+          ...(d.readers ? { readers: d.readers } : {}),
           mayWrite,
+          mayRead,
           note:
-            mayWrite === true
+            (mayWrite === true
               ? `${d.owner} owns ${d.name}, and this code is ${d.owner}'s.`
               : mayWrite === false
                 ? `${d.owner} owns ${d.name}. Change it through ${d.owner}'s API or an event, not by writing it from ${writer}.`
-                : `${d.owner} owns ${d.name}. Pass the path of the file to learn whether its code may write it.`,
+                : `${d.owner} owns ${d.name}. Pass the path of the file to learn whether its code may write it.`) + reads,
         };
       }),
     };

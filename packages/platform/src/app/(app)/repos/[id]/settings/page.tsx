@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { ADVISORY_MODEL } from "@/lib/advisory";
+import { FIXES_MODEL } from "@/lib/ai-fixes";
 import { listTokens } from "@/lib/api-tokens";
 import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
@@ -35,6 +36,7 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
   const orgSet = await latestOrgRuleSet(env.DB, open.org.id);
   const latest = snapshotData((await newestSnapshots(env.DB, repo.id)).any);
   const advisoryOn = repo.advisory_enabled === 1;
+  const fixesOn = repo.ai_fixes_enabled === 1;
   const github = `https://github.com/${repo.full_name}`;
 
   return (
@@ -135,6 +137,37 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
             Rules of type <code>advisory</code> are checked by {ADVISORY_MODEL} on each pull request into {repo.default_branch}. It reports as the{" "}
             <code>voxium/advisory</code> status and a comment, and never changes <code>voxium/rules</code>. At most 50 pull request commits are
             reviewed a day. <a href="/docs/advisory-review">How it works</a>
+          </p>
+        </details>
+      </section>
+
+      <section className="card settings-card" id="ai-fixes">
+        <div className="row">
+          <h3>Fix suggestions (AI)</h3>
+          <span className={`badge ${fixesOn ? "ok" : ""}`}>{fixesOn ? "On" : "Off"}</span>
+        </div>
+        <p className="muted small">
+          When a pull request breaks a rule, an AI suggests how to fix each break in a comment. It never changes the check&apos;s result.
+        </p>
+        <p className="muted small">
+          Turning it on sends the changes to the files that break a rule (up to 40,000 characters) and the rules they break to Anthropic. Voxium
+          stores none of it. Each run counts as one of your plan&apos;s AI reviews.
+        </p>
+        {!env.ANTHROPIC_API_KEY && <p className="muted small">This Voxium has no AI key yet, so no suggestions are made, whatever is set here.</p>}
+        {manager && (
+          <form method="post" action={`/api/repos/${repo.id}/advisory`}>
+            <input type="hidden" name="feature" value="fixes" />
+            <input type="hidden" name="action" value={fixesOn ? "off" : "on"} />
+            <button type="submit" className={fixesOn ? "secondary" : undefined}>
+              {fixesOn ? "Turn fix suggestions off" : "Turn fix suggestions on"}
+            </button>
+          </form>
+        )}
+        <details className="small">
+          <summary>Technical details</summary>
+          <p className="muted">
+            For up to 6 new blocking violations a commit, on pull requests into {repo.default_branch}, {FIXES_MODEL} suggests a fix in one comment that
+            is edited on each push. At most 50 commits a day. GitHub only for now. <a href="/docs/advisory-review">How it works</a>
           </p>
         </details>
       </section>

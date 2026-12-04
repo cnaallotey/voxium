@@ -1,3 +1,4 @@
+import { describeInfraCheck } from "./infra.js";
 import { consumerName, contractPathOf, contractsOf, diffContract, isContractLabel, type ContractDef } from "./contracts.js";
 import { ARCH_FILE_PATH, BASELINE_FILE_PATH, isBlockLabel, parseBaseline, type ProtectedContents } from "./protect.js";
 import { styleName } from "./conventions.js";
@@ -165,22 +166,29 @@ function ruleDetails(r: Rule): string[] {
       ...(r.uses.length ? r.uses.map((u) => `${ITEM}Rule ${id} lets ${oneLine(u.from, 64)} call ${oneLine(u.to, 64)} by URL or config`) : [`Rule ${id} lets no service call another by URL or config`]),
     ];
   }
+  const inFiles = r.type === "infra" && r.files?.length ? [`Rule ${id} checks the Terraform in ${label(r.files.join(", "), 600)}`] : [];
+  if (r.type === "infra") return [...r.checks.map((c) => `${ITEM}Rule ${id} checks that ${oneLine(describeInfraCheck(c), 600)}`), ...inFiles];
   if (r.type === "data_ownership") {
     return [
       ...r.services.map((x) => `${ITEM}Rule ${id} has the service ${oneLine(x.name, 64)}${x.paths?.length ? `, in ${label(x.paths.join(", "), 600)}` : ""}`),
-      ...ownedItems(r).map(([kind, t]) => `${ITEM}Rule ${id} says ${oneLine(t.owner, 64)} owns the ${kind} ${oneLine(t.name, 255)}`),
+      ...ownedItems(r).map(([kind, t]) => `${ITEM}Rule ${id} says ${oneLine(t.owner, 64)} owns the ${kind} ${oneLine(t.name, 255)}${t.readers ? `, read ${readersText(t.readers)}` : ""}`),
     ];
   }
   return [];
 }
 
 /** A data_ownership rule's tables, topics and buckets, each with its kind. */
-function ownedItems(r: Extract<Rule, { type: "data_ownership" }>): Array<["table" | "topic" | "bucket", { name: string; owner: string }]> {
+function ownedItems(r: Extract<Rule, { type: "data_ownership" }>): Array<["table" | "topic" | "bucket", { name: string; owner: string; readers?: string[] }]> {
   return [
     ...(r.tables ?? []).map((t) => ["table", t] as ["table", typeof t]),
     ...(r.topics ?? []).map((t) => ["topic", t] as ["topic", typeof t]),
     ...(r.buckets ?? []).map((t) => ["bucket", t] as ["bucket", typeof t]),
   ];
+}
+
+/** Who else may read an item, in words: "by its owner only", or "also by a and b". */
+function readersText(readers: string[]): string {
+  return readers.length ? `also by ${label(readers.map((x) => oneLine(x, 64)).join(", "), 600)}` : "by its owner only";
 }
 
 /**
@@ -197,6 +205,15 @@ function dataRuleChanges(was: Extract<Rule, { type: "data_ownership" }>, r: Extr
     const name = `${t.kind} ${oneLine(t.name, 255)}`;
     if (!o) out.push(`Rule ${id} now says ${oneLine(t.owner, 64)} owns the ${name}`);
     else if (o.owner !== t.owner) out.push(`${KEY}Rule ${id} moves the ${name} from ${oneLine(o.owner, 64)} to ${oneLine(t.owner, 64)}, so only ${oneLine(t.owner, 64)} may write it`);
+    // Who may read it. Dropping the limit or adding a reader lets more code read it, so those lines come first.
+    const [r0, r1] = [o?.readers, t.readers];
+    const added = r0 && r1 ? r1.filter((x) => !r0.includes(x)) : [];
+    const gone = r0 && r1 ? r0.filter((x) => !r1.includes(x)) : [];
+    if (r1 && !o) out.push(`Rule ${id} lets the ${name} be read ${readersText(r1)}`);
+    else if (o && r0 && !r1) out.push(`${KEY}Rule ${id} no longer limits who reads the ${name}, so any service may read it`);
+    else if (o && !r0 && r1) out.push(`Rule ${id} now lets the ${name} be read ${readersText(r1)}`);
+    if (added.length) out.push(`${KEY}Rule ${id} lets ${label(added.map((x) => oneLine(x, 64)).join(", "), 600)} read the ${name}`);
+    if (gone.length) out.push(`Rule ${id} no longer lets ${label(gone.map((x) => oneLine(x, 64)).join(", "), 600)} read the ${name}`);
   }
   for (const [key, t] of before) if (!after.has(key)) out.push(`${KEY}Rule ${id} no longer lists the ${t.kind} ${oneLine(t.name, 255)}, so any service may write it`);
   const pathsOf = (x: typeof r) => new Map(x.services.map((s) => [s.name, s.paths ?? []]));

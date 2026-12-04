@@ -228,6 +228,36 @@ export default async function SystemPage({ params, searchParams }: Props) {
               </tbody>
             </table>
           </div>
+          {currentMap.data.some((d) => d.readers) ? (
+            <>
+              <h3>Who may read it</h3>
+              <p className="muted small">Data with a list of readers may be read only by its owner and those services. Anything else may be read by any service.</p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Owner</th>
+                      <th>Also read by</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {currentMap.data
+                      .filter((d) => d.readers)
+                      .map((d) => (
+                        <tr key={`${d.kind}:${d.name}`}>
+                          <td>
+                            {d.kind} <code>{d.name}</code>
+                          </td>
+                          <td>{d.owner}</td>
+                          <td>{d.readers!.length ? d.readers!.join(", ") : "No other service"}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : null}
         </>
       ) : null}
 

@@ -88,6 +88,19 @@ export function readSentMap(input: unknown, base: SystemMap | null, visible: Rea
   return { ok: true, map: stored, text: `${JSON.stringify(stored, null, 2)}\n` };
 }
 
+/** Who may read a table, topic or bucket, as a version changes it: limited, opened up, or readers added and taken off. */
+function readerChanges(d: NonNullable<SystemMap["data"]>[number], o: NonNullable<SystemMap["data"]>[number] | undefined): string[] {
+  const item = `the ${d.kind} ${d.name}`;
+  const [was, now] = [o?.readers, d.readers];
+  const who = (list: string[]) => (list.length ? `${d.owner} and ${list.join(", ")}` : d.owner);
+  if (now && !was) return [`Lets only ${who(now)} read ${item}`];
+  if (!now && was) return [`Lets any service read ${item}`];
+  if (!now || !was) return [];
+  const added = now.filter((r) => !was.includes(r));
+  const gone = was.filter((r) => !now.includes(r));
+  return [...(added.length ? [`Lets ${added.join(", ")} read ${item}`] : []), ...(gone.length ? [`No longer lets ${gone.join(", ")} read ${item}`] : [])];
+}
+
 /** What a preview showed, so that saving saves that and nothing that changed since. */
 export const systemDraftHash = (d: Pick<SystemDraftRow, "based_on" | "map_json" | "note">) => rulesHash(JSON.stringify(["system", d.based_on, d.map_json, d.note]));
 
@@ -143,6 +156,7 @@ export function describeMapChange(before: SystemMap | null, after: SystemMap, re
     if (!o) out.push(`Says ${d.owner} owns the ${d.kind} ${d.name}${checked}`);
     else if (o.owner !== d.owner) out.push(`Moves the ${d.kind} ${d.name} from ${o.owner} to ${d.owner}${checked}`);
     else if ((o.description ?? "") !== (d.description ?? "")) out.push(`Changes the description of the ${d.kind} ${d.name}`);
+    out.push(...readerChanges(d, o));
   }
   for (const [k, o] of oldD) if (!newD.has(k)) out.push(`Removes the ${o.kind} ${o.name}${o.kind === "table" ? ", so any service may write it" : ""}`);
 
