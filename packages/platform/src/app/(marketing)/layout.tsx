@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { currentUser } from "@/lib/auth";
 import { requestTheme } from "@/lib/theme";
 import { MkFooter, MkNav } from "@/components/marketing";
+import { SiteMotion } from "@/components/site-motion";
 import "./marketing.css";
 import "./editorial.css";
 import "./sheets.css";
@@ -17,11 +18,11 @@ export default async function MarketingLayout({ children }: { children: ReactNod
   // A page must not fail because the header could not tell who is signed in.
   const user = await currentUser().catch(() => null);
   return (
-    <div className="mk">
+    <SiteMotion>
       <a className="mk-skip" href="#content">Skip to content</a>
       <MkNav signedIn={Boolean(user)} />
       <main id="content">{children}</main>
       <MkFooter theme={await requestTheme()} />
-    </div>
+    </SiteMotion>
   );
 }

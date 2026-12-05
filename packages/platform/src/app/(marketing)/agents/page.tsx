@@ -1,6 +1,6 @@
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Icon, PageHero, PrimaryCta, SectionHead, type IconName } from "@/components/marketing";
-import { FeltScene } from "@/components/felt";
+import { FeltScene, FeltStory } from "@/components/felt";
 import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { TileField } from "@/components/marketing-art";
 import { ToolCall } from "@/components/product-snips";
@@ -199,6 +199,7 @@ export default async function Agents() {
           </div>
           <p className="mk-note left">Example session. The pull request page shows how many agent sessions on its branch checked the rules, from voxium report.</p>
         </div>
+        <FeltStory name="story-asks" story="asks" className="mk-section-scene" />
       </section>
 
       <section className="mk-section">
@@ -285,6 +286,7 @@ export default async function Agents() {
             ))}
           </div>
         </div>
+        <FeltStory name="story-proposal" story="proposal" className="mk-section-scene" />
       </section>
 
       <section className="mk-section">

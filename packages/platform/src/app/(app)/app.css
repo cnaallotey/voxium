@@ -121,7 +121,7 @@ html:has(.app), html:has(.app) body { background: light-dark(#f6f5f2, #070707); 
 /* ── Main column ─────────────────────────────────────────── */
 .app-main { position: relative; min-width: 0; max-width: none; margin: 0; padding: 0; overflow-x: clip; }
 .app-glow { position: absolute; top: -240px; right: -160px; width: 720px; height: 520px; background: radial-gradient(closest-side, light-dark(rgba(255, 90, 31, 0.1), rgba(255, 90, 31, 0.16)), transparent 70%); filter: blur(30px); pointer-events: none; }
-.app-content { position: relative; max-width: 1160px; margin: 0 auto; padding: 40px 40px 96px; animation: app-in 0.6s var(--ease) both; }
+.app-content { position: relative; max-width: 1160px; margin: 0 auto; padding: 40px 40px 96px; }
 
 /* Page header */
 .app .page-head { margin-bottom: 26px; }
@@ -226,7 +226,7 @@ html:has(.app), html:has(.app) body { background: light-dark(#f6f5f2, #070707); 
 .dash-org-links a { padding: 7px 12px; border-radius: 999px; font-size: 13px; color: var(--fg-2); border: 1px solid var(--hair); background: var(--wash); }
 .dash-org-links a:hover { color: var(--fg); border-color: var(--hair-2); text-decoration: none; }
 .dash-repos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.dash-repo { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px; min-height: 170px; border-radius: var(--radius); background: linear-gradient(180deg, var(--surf-a), var(--surf-b)); border: 1px solid var(--hair); overflow: hidden; transition: transform 0.45s var(--ease), border-color 0.3s; animation: app-in 0.6s calc(var(--i, 0) * 50ms) var(--ease) both; }
+.dash-repo { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px; min-height: 170px; border-radius: var(--radius); background: linear-gradient(180deg, var(--surf-a), var(--surf-b)); border: 1px solid var(--hair); overflow: hidden; transition: transform 0.45s var(--ease), border-color 0.3s; }
 .dash-repo:hover { transform: translateY(-3px); border-color: var(--hair-2); }
 .dash-repo::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: linear-gradient(90deg, transparent, var(--tone, transparent), transparent); opacity: 0.8; }
 .dash-repo.ok { --tone: var(--ok); }
@@ -257,9 +257,8 @@ html:has(.app), html:has(.app) body { background: light-dark(#f6f5f2, #070707); 
 .timeline > li.bad::before { border-color: var(--bad); }
 .timeline .card { margin: 0; }
 
-@keyframes app-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; }
+  .app *, .app *::before, .app *::after { transition: none !important; }
 }
 
 /* ── Small screens ───────────────────────────────────────── */

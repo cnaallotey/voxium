@@ -1,10 +1,13 @@
 "use client";
 
+import { animate, stagger } from "animejs";
 import { useEffect, useRef, type ReactNode } from "react";
+import { SNAP, all, useMotion } from "@/lib/motion";
 
 /*
  * The menu on small screens: a disclosure, so it opens and closes without script. With script it also closes on Escape
  * (handing focus back to the button) and when a link is followed, which matters for links to a place on the same page.
+ * As it opens, the sheet wipes down from the bar and its links rise into place one after another (anime.js).
  */
 export function MkMenu({ icon, closeIcon, children }: { icon: ReactNode; closeIcon: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -30,6 +33,19 @@ export function MkMenu({ icon, closeIcon, children }: { icon: ReactNode; closeIc
       menu.removeEventListener("click", click);
     };
   }, []);
+
+  useMotion(ref, (_scope, root) => {
+    const menu = root as HTMLDetailsElement;
+    const summary = menu.querySelector("summary");
+    const opening = () => {
+      if (menu.open) return;
+      const panel = menu.querySelector(".mk-menu-panel");
+      if (panel) animate(panel, { clipPath: ["inset(0% 0% 100% 0%)", "inset(0% 0% 0% 0%)"], duration: 450, ease: SNAP });
+      animate(all(menu, ".mk-menu-links li"), { opacity: [0, 1], y: [18, 0], duration: 500, delay: stagger(45, { start: 90 }), ease: SNAP });
+    };
+    summary?.addEventListener("click", opening);
+    return () => summary?.removeEventListener("click", opening);
+  });
 
   return (
     <details ref={ref} className="mk-menu">

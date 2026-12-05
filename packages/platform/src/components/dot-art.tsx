@@ -1,5 +1,6 @@
 "use client";
 
+import { createTimer } from "animejs";
 import { useEffect, useRef } from "react";
 
 /*
@@ -51,7 +52,6 @@ export function DotWordmark({ className }: { className?: string }) {
     let size = 4;
     let cols = 0;
     let rows = 0;
-    let raf = 0;
     let last = 0;
     let seen = false;
     const start = performance.now();
@@ -113,19 +113,24 @@ export function DotWordmark({ className }: { className?: string }) {
       ctx.globalAlpha = 1;
     };
 
-    const loop = (now: number) => {
-      raf = 0;
-      if (!seen) return;
-      hover += (hoverAim - hover) * 0.12;
-      const settled = Math.abs(hover - hoverAim) < 0.003;
-      if (now - last > 33 || !settled) {
-        last = now;
-        draw(now);
-      }
-      if (!still.matches || !settled) raf = requestAnimationFrame(loop);
-    };
+    // The picture runs on an anime.js clock: about 30 frames a second while it drifts, every frame while the lens
+    // eases in or out, and it stops when it is off screen or, for people who ask for less motion, once the lens settles.
+    const clock = createTimer({
+      autoplay: false,
+      onUpdate: () => {
+        if (!seen) return void clock.pause();
+        const now = performance.now();
+        hover += (hoverAim - hover) * 0.12;
+        const settled = Math.abs(hover - hoverAim) < 0.003;
+        if (now - last > 33 || !settled) {
+          last = now;
+          draw(now);
+        }
+        if (still.matches && settled) clock.pause();
+      },
+    });
     const kick = () => {
-      if (!raf) raf = requestAnimationFrame(loop);
+      if (seen) clock.resume();
     };
 
     const host = canvas.parentElement ?? canvas;
@@ -165,7 +170,7 @@ export function DotWordmark({ className }: { className?: string }) {
     scheme.addEventListener("change", redraw);
     still.addEventListener("change", kick);
     return () => {
-      cancelAnimationFrame(raf);
+      clock.revert();
       host.removeEventListener("pointermove", move);
       host.removeEventListener("pointerleave", leave);
       sizes.disconnect();

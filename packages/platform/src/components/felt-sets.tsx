@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { C, f1, Felt, Flower, GREENS, Leaf, PETALS, W, circle, roundRect, seeded, type CastName, type Ids } from "./felt-kit";
 import { jungleDress } from "./felt-jungle";
 
@@ -77,7 +77,8 @@ function Meadow({
 const CLOUD = "#f2f0eb";
 
 /** A cloud whose top, at (0, 0), is soft enough to stand in. */
-function Cloud({ id, x, y, s = 1, className, style }: { id: Ids; x: number; y: number; s?: number; className?: string; style?: CSSProperties }) {
+/** A cloud. `dl` offsets its drift, in seconds (felt-motion.ts). */
+function Cloud({ id, x, y, s = 1, className, dl }: { id: Ids; x: number; y: number; s?: number; className?: string; dl?: number }) {
   // Circles only, all drawn the same way round, so where they overlap they add up instead of cutting holes.
   const d = [
     [-62, 46, 32],
@@ -94,7 +95,7 @@ function Cloud({ id, x, y, s = 1, className, style }: { id: Ids; x: number; y: n
     .map(([x, y, r]) => circle(x, y, r))
     .join(" ");
   return (
-    <g className={className} style={style} transform={`translate(${f1(x)} ${f1(y)}) scale(${s})`}>
+    <g className={className} data-dl={dl} transform={`translate(${f1(x)} ${f1(y)}) scale(${s})`}>
       <ellipse cx="0" cy="96" rx="80" ry="8" fill="#000" opacity="0.16" filter={`url(#${id("blur")})`} />
       <Felt id={id} d={d} fill={CLOUD} />
     </g>
@@ -164,7 +165,7 @@ function clouds({ id, cast, rand }: Ctx): Built {
     back: (
       <>
         <Cloud id={id} x={110} y={150} s={0.45} className="felt-drift" />
-        <Cloud id={id} x={1100} y={176} s={0.5} className="felt-drift" style={{ animationDelay: "-6s" }} />
+        <Cloud id={id} x={1100} y={176} s={0.5} className="felt-drift" dl={-6} />
         <path
           className="felt-flow"
           d="M-30,170 C180,40 380,200 600,96 S960,30 1130,96"
@@ -179,7 +180,7 @@ function clouds({ id, cast, rand }: Ctx): Built {
           <Felt id={id} d="M0,0 L-30,2 L-36,16 Z" fill="#dcd8cf" />
         </g>
         {sparks.map((p, i) => (
-          <path key={i} className="felt-spark" style={{ animationDelay: `${-i * 0.9}s` }} d={spark(p.x, p.y, p.r)} fill={C.butter} />
+          <path key={i} className="felt-spark" d={spark(p.x, p.y, p.r)} fill={C.butter} />
         ))}
         {stands.map((st, i) => (
           <Cloud key={i} id={id} x={st.x} y={st.y - 10} s={cast[i] === "vox" ? 1.12 : 0.9} />
@@ -307,7 +308,7 @@ function hill({ id, cast }: Ctx): Built {
           <path d="M-20,-2 Q-13,-10 -6,-2 M6,-2 Q13,-10 20,-2 M-10,12 Q0,20 10,12" fill="none" stroke={C.ink} strokeWidth="3" strokeLinecap="round" />
         </g>
         <Cloud id={id} x={240} y={52} s={0.5} className="felt-drift" />
-        <Cloud id={id} x={760} y={40} s={0.36} className="felt-drift" style={{ animationDelay: "-7s" }} />
+        <Cloud id={id} x={760} y={40} s={0.36} className="felt-drift" dl={-7} />
         <Felt id={id} d={ground(back, 400)} fill={GREENS[2]} rib={0.14} across />
         <Meadow id={id} f={back} seed={100} blades={16} dy={4} />
         <Felt id={id} d={ground(front, 400)} fill={GREENS[1]} rib={0.16} across />

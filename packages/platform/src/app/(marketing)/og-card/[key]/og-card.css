@@ -65,9 +65,7 @@ nextjs-portal {
   display: none !important;
 }
 /* The cast pops in when a scene scrolls into view, which a photograph never does: show it settled. */
-.og-card .felt.armed .felt-char {
-  translate: none !important;
-  scale: none !important;
+.og-card .felt .felt-char {
+  transform: none !important;
   opacity: 1 !important;
-  transition: none !important;
 }

@@ -205,7 +205,7 @@ export function Wire({
     return (
       <g className="iso-cut" style={vars({ "--dur": `${dur}s`, "--delay": `${delay}s` })}>
         <path className="iso-wire bad" d={pathOf([from, to])} />
-        <path className="iso-pkt bad" d={pathOf([from, hit])} pathLength={100} />
+        <path className="iso-pkt bad" d={pathOf([from, hit])} pathLength={100} strokeDashoffset={3} />
         <Block cx={r1(mx)} cy={r1(my)} z={mz} w={20} d={20} h={28} tone="bad" className="iso-wall" />
       </g>
     );
@@ -216,7 +216,7 @@ export function Wire({
       <path className={`iso-wire ${kind}`} d={d} markerEnd={kind === "ok" ? "url(#iso-arrow)" : undefined} />
       {kind === "ok" &&
         Array.from({ length: packets }, (_, k) => (
-          <path key={k} className="iso-pkt" d={d} pathLength={100} style={vars({ "--delay": `${r1(delay + (dur / packets) * k)}s` })} />
+          <path key={k} className="iso-pkt" d={d} pathLength={100} strokeDashoffset={3} style={vars({ "--delay": `${r1(delay + (dur / packets) * k)}s` })} />
         ))}
     </g>
   );

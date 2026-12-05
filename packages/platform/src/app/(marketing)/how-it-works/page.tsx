@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { currentUser } from "@/lib/auth";
 import { CtaBand, Eyebrow, Icon, PageHero, PrimaryCta, SectionHead, type IconName } from "@/components/marketing";
-import { FeltScene } from "@/components/felt";
+import { FeltScene, FeltStory } from "@/components/felt";
 import { JungleCanopy, JungleDefs, JungleHead } from "@/components/jungle";
 import { PrComment, RuleMini } from "@/components/marketing-art";
 import { ProductMock } from "@/components/product-mock";
@@ -185,6 +185,7 @@ export default async function HowItWorks() {
             </div>
           </div>
         </div>
+        <FeltStory name="story-blocked" story="blocked" className="mk-section-scene" />
       </section>
 
       <section className="mk-section">

@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
+import { useMotion } from "@/lib/motion";
 import { Character, f1, FeltDefs, seeded, W, type CastName, type Ids } from "./felt-kit";
+import { feltMotion } from "./felt-motion";
 import { SETS, type SetName } from "./felt-sets";
+import { STORIES, type StoryName } from "./felt-stories";
 
 export type { CastName } from "./felt-kit";
 export type { SetName } from "./felt-sets";
+export type { StoryName } from "./felt-stories";
 
 /** How tall each of the cast stands, before scaling. */
 const TALL: Record<CastName, number> = { vox: 225, bit: 172, loop: 130, tag: 190, note: 96 };
@@ -33,6 +37,7 @@ export function FeltScene({
   cast,
   set = "branch",
   labels,
+  story,
   className,
   children,
 }: {
@@ -40,6 +45,8 @@ export function FeltScene({
   cast: CastName[];
   set?: SetName;
   labels?: string[];
+  /** A story the cast acts out (felt-stories.tsx); FeltStory picks its setting and cast to match. */
+  story?: StoryName;
   className?: string;
   children?: ReactNode;
 }) {
@@ -50,10 +57,10 @@ export function FeltScene({
   // The highest point anything must reach: the tallest of the cast with room to hop, or the setting's own sky. The
   // scene is never drawn shorter than from there down (sheets.css, --felt-k), so a crop only takes empty sky, and the
   // scene is clipped to its box so nothing draws over the text around it.
-  const reach = Math.min(sky, ...cast.map((c, i) => stands[i].y - TALL[c] * (stands[i].s ?? 0.92) * (c === "vox" ? 0.89 : 1) - 40));
+  const reach = Math.min(sky, story ? STORIES[story].sky : sky, ...cast.map((c, i) => stands[i].y - TALL[c] * (stands[i].s ?? 0.92) * (c === "vox" ? 0.89 : 1) - 40));
   const k = (h - Math.max(0, reach)) / W;
 
-  useFeltLife(ref);
+  useFeltLife(ref, story);
 
   return (
     <div className={`felt-scene felt-set-${set}${className ? ` ${className}` : ""}`} style={{ ["--felt-k" as string]: k.toFixed(3) }}>
@@ -67,9 +74,9 @@ export function FeltScene({
           return (
             <g key={c} className={st.keeper ? "felt-keeper" : undefined} transform={`translate(${f1(st.x)} ${f1(st.y)}) scale(${s.toFixed(3)})`}>
               <ellipse cx="0" cy="-4" rx={c === "vox" ? 100 : 60} ry="9" fill="#000" opacity="0.28" filter={`url(#${id("blur")})`} />
-              <g className={`felt-char felt-${c}`} style={{ ["--i" as string]: i }}>
+              <g className={`felt-char felt-${c}`}>
                 <g className="felt-hop">
-                  <g className="felt-bob" style={{ animationDelay: `${-i * 0.7}s` }}>
+                  <g className="felt-bob">
                     <Character id={id} name={c} />
                   </g>
                 </g>
@@ -77,6 +84,7 @@ export function FeltScene({
             </g>
           );
         })}
+        {story && STORIES[story].props({ id, stands })}
         {front}
       </svg>
     </div>
@@ -84,86 +92,20 @@ export function FeltScene({
 }
 
 /**
- * Brings a felt SVG to life: each character blinks now and then, watches the pointer and hops when clicked; the cast pops
- * up the first time it is seen, and everything only moves while it is on screen (sheets.css).
+ * A felt scene whose cast acts out a story on a loop while it is on screen (felt-stories.tsx): an import bounced off a
+ * rule, an agent asking at the gate before it writes, a proposal only a person can approve.
  */
-function useFeltLife(ref: RefObject<SVGSVGElement | null>) {
-useEffect(() => {
-  const svg = ref.current;
-  if (!svg) return;
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const chars = Array.from(svg.querySelectorAll<SVGGElement>(".felt-char"));
-  let seen = false;
-  const timers: number[] = [];
+export function FeltStory({ name, story, className }: { name: string; story: StoryName; className?: string }) {
+  const { set, cast, labels } = STORIES[story];
+  return <FeltScene name={name} set={set} cast={cast} labels={labels} story={story} className={`felt-story${className ? ` ${className}` : ""}`} />;
+}
 
-  const blink = (el: SVGGElement) => {
-    const t = window.setTimeout(
-      () => {
-        if (seen && !still.matches) {
-          el.classList.add("blink");
-          window.setTimeout(() => el.classList.remove("blink"), 140);
-        }
-        blink(el);
-      },
-      2200 + Math.random() * 4200,
-    );
-    timers.push(t);
-  };
-  chars.forEach(blink);
-
-  let raf = 0;
-  let px = 0;
-  let py = 0;
-  const look = () => {
-    raf = 0;
-    for (const el of chars) {
-      const face = el.querySelector(".felt-face");
-      if (!face) continue;
-      const r = face.getBoundingClientRect();
-      const dx = px - (r.left + r.width / 2);
-      const dy = py - (r.top + r.height / 2);
-      const d = Math.hypot(dx, dy) || 1;
-      const k = Math.min(1, d / 220);
-      el.style.setProperty("--ex", `${f1((dx / d) * 5 * k)}px`);
-      el.style.setProperty("--ey", `${f1((dy / d) * 3.6 * k)}px`);
-    }
-  };
-  const move = (e: PointerEvent) => {
-    if (!seen) return;
-    px = e.clientX;
-    py = e.clientY;
-    if (!raf) raf = requestAnimationFrame(look);
-  };
-  const poke = (e: PointerEvent) => {
-    const el = (e.target as Element).closest<SVGGElement>(".felt-char");
-    if (!el) return;
-    el.classList.remove("hop");
-    void el.getBoundingClientRect();
-    el.classList.add("hop", "happy");
-    window.setTimeout(() => el.classList.remove("hop", "happy"), 1000);
-  };
-  window.addEventListener("pointermove", move, { passive: true });
-  svg.addEventListener("pointerdown", poke);
-  // The cast is hidden until the scene is first seen, then pops up (sheets.css). Only once script runs, so the cast
-  // is never hidden from a page without it.
-  svg.classList.add("armed");
-  const view = new IntersectionObserver(
-    ([e]) => {
-      seen = e.isIntersecting;
-      svg.classList.toggle("on", seen);
-      if (seen) svg.classList.add("in");
-    },
-    { threshold: 0.35 },
-  );
-  view.observe(svg);
-  return () => {
-    timers.forEach((t) => window.clearTimeout(t));
-    cancelAnimationFrame(raf);
-    window.removeEventListener("pointermove", move);
-    svg.removeEventListener("pointerdown", poke);
-    view.disconnect();
-  };
-}, []);
+/** Brings a felt SVG to life with anime.js (felt-motion.ts), with its story if it has one; with reduced motion it holds still. */
+function useFeltLife(ref: RefObject<SVGSVGElement | null>, story?: StoryName) {
+  useMotion(ref, (_scope, root) => {
+    const svg = root as SVGSVGElement;
+    return feltMotion(svg, story ? [STORIES[story].play(svg)] : []);
+  });
 }
 
 /**

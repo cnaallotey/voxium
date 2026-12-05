@@ -57,7 +57,7 @@ type Kind = keyof typeof P;
 function JPlant({ id, p, x, y, a, s, c, i, flat }: { id: Ids; p: Plant; x: number; y: number; a: number; s: number; c: string; i: number; flat?: boolean }) {
   return (
     <g transform={`translate(${f1(x)} ${f1(y)}) rotate(${f1(a)}) scale(${s.toFixed(2)})`}>
-      <g className="felt-sway" style={{ animationDelay: `${f1(-i * 1.7)}s`, animationDuration: `${f1(5 + (i % 3) * 1.1)}s` }}>
+      <g className="felt-sway" data-dl={f1(-i * 1.7)} data-d={f1(5 + (i % 3) * 1.1)}>
         {flat ? (
           <>
             {p.stem && <path d={p.stem} fill={c} />}
@@ -80,7 +80,7 @@ function JPlant({ id, p, x, y, a, s, c, i, flat }: { id: Ids; p: Plant; x: numbe
 function Heliconia({ id, x, y, a, s, i }: { id: Ids; x: number; y: number; a: number; s: number; i: number }) {
   return (
     <g transform={`translate(${f1(x)} ${f1(y)}) rotate(${f1(a)}) scale(${s.toFixed(2)})`}>
-      <g className="felt-sway" style={{ animationDelay: `${f1(-i * 1.3)}s` }}>
+      <g className="felt-sway" data-dl={f1(-i * 1.3)}>
         <Felt id={id} d={roundRect(-2.6, -104, 5.2, 104, 2.6)} fill={GREEN[2]} />
         <Felt id={id} d={HELI.blade} fill={GREEN[1]} />
         <Felt id={id} d={HELI.extra ?? ""} fill={C.orange} />
@@ -103,7 +103,7 @@ function Bromeliad({ id, x, y, s }: { id: Ids; x: number; y: number; s: number }
 function Hibiscus({ id, x, y, s, c, i }: { id: Ids; x: number; y: number; s: number; c: string; i: number }) {
   return (
     <g transform={`translate(${f1(x)} ${f1(y)}) scale(${s.toFixed(2)})`}>
-      <g className="felt-nod" style={{ animationDelay: `${f1(-i * 1.1)}s` }}>
+      <g className="felt-nod" data-dl={f1(-i * 1.1)}>
         <Felt id={id} d={HIBISCUS.petals} fill={c} />
         <path d={HIBISCUS.heart} fill={C.butter} />
         <path d="M0,0 L5,-9 M0,0 L-3,-10 M0,0 L1,-11" stroke={C.butter} strokeWidth="1.4" strokeLinecap="round" />
@@ -115,7 +115,7 @@ function Hibiscus({ id, x, y, s, c, i }: { id: Ids; x: number; y: number; s: num
 function Orchid({ x, y, s, flip }: { x: number; y: number; s: number; flip?: boolean }) {
   return (
     <g transform={`translate(${f1(x)} ${f1(y)}) scale(${flip ? -s : s} ${s})`}>
-      <g className="felt-sway" style={{ animationDuration: "7s" }}>
+      <g className="felt-sway" data-d={7}>
         <path d={ORCHID.stem} fill="none" stroke={GREEN[2]} strokeWidth="2.4" strokeLinecap="round" />
         <path d={ORCHID.petals} fill={PINK} />
         <path d={ORCHID.lips} fill="#c2407a" />
@@ -137,7 +137,7 @@ function Butterfly({ x, y, s, c, i }: { x: number; y: number; s: number; c: stri
   );
   return (
     <g transform={`translate(${f1(x)} ${f1(y)}) scale(${s.toFixed(2)})`}>
-      <g className="felt-flutter" style={{ animationDelay: `${f1(-i * 4.5)}s` }}>
+      <g className="felt-flutter" data-dl={f1(-i * 4.5)}>
         <g className="felt-wing">{wing}</g>
         <g className="felt-wing l">
           <g transform="scale(-1 1)">{wing}</g>
@@ -323,7 +323,7 @@ export function jungleDress({ id, xs, top }: { id: Ids; xs: number[]; top: (x: n
       <Parrot id={id} x={(xs[xs.length - 1] + W) / 2 + 6} y={top(W - 100) + 6} s={0.9} />
       {falls.map((f, i) => (
         <g key={i} transform={`translate(${f.x} 70)`}>
-          <path className="felt-fall" d={FALLING} fill={f.c} style={{ animationDelay: `${f.d}s` }} />
+          <path className="felt-fall" d={FALLING} fill={f.c} data-dl={f.d} />
         </g>
       ))}
       <Dragonfly x={820} y={120} s={0.9} />
