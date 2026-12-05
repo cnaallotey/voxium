@@ -212,11 +212,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <>
                 {featured.length > 0 && (
                   <div className="dash-repos">
-                    {featured.map((r, i) => {
+                    {featured.map((r) => {
                       const s = STATUS[r.status] ?? STATUS.connected;
                       const step = next(r);
                       return (
-                        <article className={`dash-repo ${s.cls}`} key={r.id} style={{ ["--i" as string]: i }}>
+                        <article className={`dash-repo ${s.cls}`} key={r.id}>
                           <div className="dash-repo-top">
                             <span className="dash-repo-ic" aria-hidden="true">
                               <Icon name={r.status === "active" ? "shield" : "branch"} size={18} />

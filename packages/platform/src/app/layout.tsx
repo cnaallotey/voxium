@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { getEnv } from "@/lib/env";
 import { OG_VERSION, SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
+import { PRELUDE } from "@/lib/motion-prelude";
 import { requestTheme } from "@/lib/theme";
 import { Ringline } from "@/components/ringline";
 import { Geist, Geist_Mono } from "next/font/google";
@@ -60,6 +61,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = await requestTheme();
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`} data-theme={theme === "system" ? undefined : theme} suppressHydrationWarning>
+      <head>
+        {/* Hides what the public site's opening brings in until it plays; see lib/motion-prelude. */}
+        <script dangerouslySetInnerHTML={{ __html: PRELUDE }} />
+      </head>
       <body>
         {children}
         <Ringline />

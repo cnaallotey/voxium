@@ -38,7 +38,7 @@ export function TileField() {
     <div className="art-tiles">
       <ul className="mk-apps" aria-hidden="true">
         {TILES.map(([icon, label], i) => (
-          <li key={label} style={{ ...APP_SPOTS[i], animationDelay: `${-i * 0.7}s` }}>
+          <li key={label} style={APP_SPOTS[i]}>
             <Icon name={icon} size={24} />
             <span>{label}</span>
           </li>

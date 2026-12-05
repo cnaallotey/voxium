@@ -26,13 +26,7 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 .mk .mk-nav {
   width: 100%; height: 68px; padding: 0 var(--gutter); gap: 12px;
   border: 0; border-bottom: 1px solid transparent; border-radius: 0; box-shadow: none;
-  background: light-dark(rgba(255, 255, 255, 0.95), rgba(7, 7, 7, 0.93)); animation: none;
-}
-@supports (animation-timeline: scroll()) {
-  .mk .mk-nav { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; animation: mk-nav-line linear both; animation-timeline: scroll(); animation-range: 0 140px; }
-}
-@keyframes mk-nav-line {
-  to { border-bottom-color: var(--hair); background: light-dark(rgba(255, 255, 255, 0.95), rgba(7, 7, 7, 0.93)); backdrop-filter: saturate(1.4) blur(16px); }
+  background: light-dark(rgba(255, 255, 255, 0.95), rgba(7, 7, 7, 0.93));
 }
 .mk .mk-nav-links a { font: 500 11px/1 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; padding: 10px 12px; }
 .mk .mk-nav-links a:hover { background: none; color: var(--fg); }
@@ -70,23 +64,22 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 /* ── Home hero ───────────────────────────────────────────── */
 .mk .mk-hero { min-height: 0; padding: 150px 0 72px; display: flex; text-align: left; overflow: clip; }
 .mk .mk-hero-in { z-index: 1; display: flex; flex-direction: column; width: 100%; }
-.mk .mk-hero-top { display: flex; justify-content: space-between; gap: 24px; padding-top: 26px; font: 500 11px/1.7 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-2); animation: mk-rise 0.9s var(--ease) both; }
+.mk .mk-hero-top { display: flex; justify-content: space-between; gap: 24px; padding-top: 26px; font: 500 11px/1.7 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-2); }
 .mk .mk-hero-top .live { display: inline-flex; align-items: flex-start; gap: 8px; }
-.mk .mk-hero-top .live i { width: 7px; height: 7px; margin-top: 6px; background: var(--sig); animation: mk-pulse 1.8s ease-in-out infinite; }
+.mk .mk-hero-top .live i { width: 7px; height: 7px; margin-top: 6px; background: var(--sig); }
 .mk .mk-hero-bottom { margin-top: auto; padding-top: 150px; display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); align-items: end; gap: 40px 56px; }
 .mk .mk-hero .mk-display { font-size: clamp(56px, 9.2vw, 150px); line-height: 0.88; letter-spacing: -0.068em; font-weight: 500; margin: 0; max-width: none; text-wrap: initial; }
 .mk .mk-hero .mk-display span { display: block; }
 .mk .mk-hero .mk-display .soft { background: none; -webkit-background-clip: initial; background-clip: initial; color: var(--fg); }
-.mk .mk-hero-side .mk-sub { margin: 0; font-size: 16.5px; color: var(--fg-2); animation: mk-rise 1s 0.2s var(--ease) both; }
-.mk .mk-hero-side .mk-actions { margin-top: 28px; animation: mk-rise 1s 0.3s var(--ease) both; }
+.mk .mk-hero-side .mk-sub { margin: 0; font-size: 16.5px; color: var(--fg-2); }
+.mk .mk-hero-side .mk-actions { margin-top: 28px; }
 .mk .mk-hero .mk-alert { margin: 24px 0 0; text-align: left; }
 .mk .mk-hero-after { padding: 0; }
 .mk .mk-hero-after .mk-logos { margin-top: 0; padding-top: 36px; border-top: 1px solid var(--hair); }
 .mk .mk-logos-label { justify-content: flex-start; font: 500 11px/1 var(--mono-f); letter-spacing: 0.16em; text-transform: uppercase; }
 .mk .mk-logos-label .line:first-child { display: none; }
 .mk .mk-stage { margin-top: 64px; perspective: none; }
-.mk .mk-stage-tilt, .mk .mk-stage-tilt { transform: none; animation: mk-rise 1.2s 0.2s var(--ease) both; }
-@supports (animation-timeline: view()) { .mk-stage-tilt { animation: mk-reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; } }
+.mk .mk-stage-tilt, .mk .mk-stage-tilt { transform: none; }
 .mk .mk-stage::after { display: none; }
 .mk .mk-beam { display: none; }
 .mk .pm { box-shadow: 0 1px 0 var(--hair), 0 40px 80px -50px light-dark(rgba(20, 16, 10, 0.25), rgba(0, 0, 0, 0.9)); background: var(--card); }
@@ -249,11 +242,10 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 .mk .snip-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--hair); }
 .mk .snip-src { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk .snip .chip { flex: none; font-size: 11px; padding: 3px 9px; }
-.mk .snip .chip i { animation: mk-snip-dot 2.4s ease-in-out infinite; }
 .mk .snip-req { padding: 14px 16px 4px; color: var(--fg-2); word-break: break-word; }
 .mk .snip-req .fn { color: var(--sig-3); }
 .mk .snip-req .arg { color: var(--fg); }
-.mk .snip-req::after { content: ""; display: inline-block; width: 7px; height: 13px; margin-left: 4px; vertical-align: -2px; background: var(--sig); animation: mk-blink 1.2s steps(2) infinite; }
+.mk .snip-req::after { content: ""; display: inline-block; width: 7px; height: 13px; margin-left: 4px; vertical-align: -2px; background: var(--sig); opacity: var(--caret, 1); }
 .mk .snip-title { padding: 14px 16px 2px; font: 500 17px/1.3 var(--sans); letter-spacing: -0.02em; }
 .mk .snip-res { list-style: none; margin: 0; padding: 8px 8px 10px; display: grid; gap: 2px; }
 .mk .snip-res li { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; padding: 7px 8px; border-radius: 8px; }
@@ -268,36 +260,27 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
 .mk .snip-res li.diff em { font-style: normal; display: inline-block; width: 2.6em; color: var(--fg-3); }
 .mk .snip-res li.diff.bad > span { text-decoration: line-through; text-decoration-color: var(--bad-t); }
 .mk .snip-res li.diff.ok { background: light-dark(rgba(94, 224, 143, 0.12), rgba(94, 224, 143, 0.1)); }
-@keyframes mk-snip-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 /* ── The dashboard in the hero, running (components/product-mock.tsx) ─ */
-.mk .pm:not(.on) *, .mk .pm:not(.on) *::before, .mk .pm:not(.on)::before { animation-play-state: paused; }
-.mk .pm .spark .line { stroke-dasharray: 600; stroke-dashoffset: 600; animation: mk-draw 2.2s 0.5s var(--ease) forwards; }
-.mk .pm .spark .fill { opacity: 0; animation: mk-fade 1.2s 1.4s ease forwards; }
 .mk .pm .spark path { transition: d 0.7s var(--ease); }
 .mk .pm-bars i { transition: height 0.5s var(--ease); }
-.mk .pm-bars i.new { animation: mk-grow 0.7s 0s var(--ease) both; background: linear-gradient(180deg, var(--bad-c), light-dark(rgba(200, 40, 30, 0.15), rgba(255, 107, 94, 0.15))); }
+.mk .pm-bars i.new { background: linear-gradient(180deg, var(--bad-c), light-dark(rgba(200, 40, 30, 0.15), rgba(255, 107, 94, 0.15))); }
 .mk .pm-live ul { overflow: hidden; }
-.mk .pm-live li.in { animation: mk-live-in 0.7s 0s var(--ease) both; }
 .mk .pm-live li.in:first-child em { color: var(--fg); }
 /* One line a row, so a new check never changes the height of the dashboard. */
 .mk .pm-live-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk .pm-layer { position: relative; transition: transform 0.35s var(--ease); }
-.mk .pm-flash { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1.5px var(--sig); background: radial-gradient(120% 90% at 50% 0%, rgba(255, 90, 31, 0.1), transparent 60%); animation: mk-fade-out 1.4s ease-out forwards; }
+.mk .pm-flash { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1.5px var(--sig); background: radial-gradient(120% 90% at 50% 0%, rgba(255, 90, 31, 0.1), transparent 60%); }
 .mk .pm-flash.bad { box-shadow: inset 0 0 0 1.5px var(--bad-c); background: radial-gradient(120% 90% at 50% 0%, light-dark(rgba(220, 50, 40, 0.08), rgba(255, 107, 94, 0.12)), transparent 60%); }
 .mk .pm-card.glass .pm-flash { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75); background: radial-gradient(100% 80% at 50% 0%, rgba(255, 255, 255, 0.22), transparent 60%); }
-.mk .pm-tick, .mk .pm-side em { display: block; animation: mk-tick 0.5s var(--ease) both; }
+.mk .pm-tick, .mk .pm-side em { display: block; }
 .mk .pm-side em { display: inline-block; }
-.mk .pm-bolt { offset-path: path("M30 120 C 44 90, 44 60, 30 30"); offset-rotate: 0deg; fill: var(--bad-c); animation: mk-bolt 1.1s var(--ease) forwards; }
+.mk .pm-bolt { fill: var(--bad-c); }
 .mk .pm-bolt.idle { display: none; }
 .mk .pm-card { transition: transform 0.35s var(--ease), border-color 0.35s; }
 .mk .pm-card:hover { transform: translateY(-3px); border-color: var(--hair-2); }
 .mk .pm-layer:hover { transform: translateX(4px); }
 .mk .pm-live li:hover { color: var(--fg); }
-@keyframes mk-live-in { from { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; transform: translateY(-10px); } to { opacity: 1; max-height: 60px; transform: none; } }
-@keyframes mk-fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes mk-tick { from { opacity: 0; transform: translateY(35%); } to { opacity: 1; transform: none; } }
-@keyframes mk-bolt { from { offset-distance: 0%; opacity: 1; } 80% { opacity: 1; } to { offset-distance: 100%; opacity: 0; } }
 
 /* ── Smaller screens ─────────────────────────────────────── */
 @media (max-width: 1080px) {
@@ -348,24 +331,4 @@ html:has(.mk), html:has(.mk) body { background: light-dark(#ffffff, #070707); }
   .mk .mk-hero-side .mk-actions .mk-btn { width: 100%; }
 }
 /* ── Lists come in one item after another, and the orange squares by section labels breathe ── */
-@supports (animation-timeline: view()) {
-  .mk :is(.mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list) > * {
-    animation: mk-stagger linear both; animation-timeline: view(); animation-range: entry 0% entry 70%;
-  }
-  .mk :is(.mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list) > :nth-child(2) { animation-range: entry 10% entry 80%; }
-  .mk :is(.mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list) > :nth-child(3) { animation-range: entry 20% entry 90%; }
-  .mk :is(.mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list) > :nth-child(n + 4) { animation-range: entry 30% entry 100%; }
-  .mk .mk-eyebrow { animation: mk-eyebrow linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
-}
-@keyframes mk-stagger { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: none; } }
-@keyframes mk-eyebrow { from { opacity: 0; } to { opacity: 1; } }
-@keyframes mk-sq { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-.mk .mk-eyebrow .sq { animation: mk-sq 4s ease-in-out infinite; }
 
-@media (prefers-reduced-motion: reduce) {
-  .mk :is(.mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list) > *, .mk .mk-eyebrow, .mk .mk-eyebrow .sq, .mk .snip .chip i, .mk .snip-req::after { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mk .mk-hero-top, .mk .mk-hero-side .mk-sub, .mk .mk-hero-side .mk-actions, .mk .mk-stage-tilt, .mk .pm-tick, .mk .pm-side em { animation: none; }
-}

@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { listOrgsForUser, listReposForUser } from "@/lib/store";
 import { isAdmin } from "@/lib/admin";
+import { AppContent } from "@/components/app-content";
 import { Mark } from "@/components/mark";
 import { Icon } from "@/components/marketing";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -154,7 +155,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       </header>
       <main id="main" className="app-main">
         <div className="app-glow" aria-hidden="true" />
-        <div className="app-content">{children}</div>
+        <AppContent>{children}</AppContent>
       </main>
     </div>
   );

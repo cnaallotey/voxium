@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useMotion } from "@/lib/motion";
 import { seeded } from "./felt-kit";
+import { jungleMotion } from "./jungle-motion";
 import {
   banana,
   bromeliad,
@@ -22,7 +24,7 @@ import {
 } from "./jungle-shapes";
 
 /*
- * The jungle of the home page, in CSS 3D (jungle.css). Each leaf is a flat plant from jungle-shapes.ts standing at its
+ * The jungle of the home page, in CSS 3D (jungle.css), moved by anime.js (jungle-motion.ts). Each leaf is a flat plant from jungle-shapes.ts standing at its
  * own depth; leaves sway from their stems and bend towards and away from the reader, and the whole clump turns or
  * unfolds as the page scrolls, so near leaves slide over far ones.
  *
@@ -152,13 +154,11 @@ function LeafEl({ l, i }: { l: Leaf; i: number }) {
         "--a": `${r2(l.a)}deg`,
         "--s": r2(l.s),
         "--z": `${Math.round(l.z)}px`,
-        "--d": `${(4.4 + (i % 4) * 0.9).toFixed(1)}s`,
-        "--dl": `${(-i * 1.3).toFixed(1)}s`,
-        "--g0": `${(i * 7) % 28}%`,
         color: l.c,
       })}
+      data-g={(i * 7) % 28}
     >
-      <svg className="jg-sway" viewBox="-60 -118 120 120" overflow="visible">
+      <svg className="jg-sway" data-d={(4.4 + (i % 4) * 0.9).toFixed(1)} data-dl={(-i * 1.3).toFixed(1)} viewBox="-60 -118 120 120" overflow="visible">
         <use href={`#jg-${l.k}`} />
       </svg>
     </span>
@@ -169,16 +169,16 @@ function Vine({ x, w, z, c, i, bloom }: { x: number; w: number; z: number; c: st
   return (
     <span
       className="jg-vine"
-      style={vars({ "--x": `${r2(x)}%`, "--w": r2(w), "--z": `${z}px`, "--d": `${(5 + (i % 3)).toFixed(1)}s`, "--dl": `${(-i * 1.9).toFixed(1)}s`, color: c })}
+      style={vars({ "--x": `${r2(x)}%`, "--w": r2(w), "--z": `${z}px`, color: c })}
     >
-      <svg viewBox="-20 0 40 200" overflow="visible">
+      <svg viewBox="-20 0 40 200" overflow="visible" data-d={5 + (i % 3)} data-dl={(-i * 1.9).toFixed(1)}>
         <use href={bloom ? "#jg-bloom" : "#jg-vine"} />
       </svg>
     </span>
   );
 }
 
-/** A butterfly with wings that beat in 3D, flying a loop around its box (jungle.css, .jg-flight). */
+/** A butterfly with wings that beat in 3D, flying a loop around its box (jungle-motion.ts). */
 function Butterfly({ c, path }: { c: string; path: "a" | "b" | "c" }) {
   return (
     <span className={`jg-flight ${path}`}>
@@ -214,7 +214,9 @@ function Drop({ x, y, i }: { x: number; y: number; i: number }) {
   return (
     <span
       className="jg-drop"
-      style={vars({ "--x": `${r2(x)}%`, "--y": `${r2(y)}%`, "--dl": `${(-i * 2.3).toFixed(1)}s`, "--d": `${(5.5 + (i % 3) * 1.4).toFixed(1)}s` })}
+      style={vars({ "--x": `${r2(x)}%`, "--y": `${r2(y)}%` })}
+      data-d={(5.5 + (i % 3) * 1.4).toFixed(1)}
+      data-dl={(-i * 2.3).toFixed(1)}
     >
       <svg viewBox="-5 -1 10 14">
         <use href="#jg-drop" />
@@ -269,16 +271,10 @@ function Frog({ x, y, z }: { x: number; y: number; z: number }) {
   );
 }
 
-/** Adds .on while the piece is on screen, so it only moves while it can be seen. */
+/** Brings a piece to life (jungle-motion.ts); it only moves while it can be seen. */
 function useAlive() {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const view = new IntersectionObserver(([e]) => el.classList.toggle("on", e.isIntersecting), { rootMargin: "80px" });
-    view.observe(el);
-    return () => view.disconnect();
-  }, []);
+  useMotion(ref, (_scope, root) => jungleMotion(root as HTMLElement));
   return ref;
 }
 

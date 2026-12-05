@@ -1,5 +1,6 @@
 "use client";
 
+import { createTimer } from "animejs";
 import { useEffect, useRef } from "react";
 
 /*
@@ -170,7 +171,6 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mouse = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
     let visible = true;
-    let raf = 0;
     const start = performance.now() - Math.random() * 20000;
 
     const resize = () => {
@@ -194,10 +194,8 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
       if (!canvas.classList.contains("on")) canvas.classList.add("on");
     };
 
-    const loop = (now: number) => {
-      draw(now);
-      if (visible && !still) raf = requestAnimationFrame(loop);
-    };
+    // Frames come from an anime.js clock, which runs only while the canvas is on screen and motion is welcome.
+    const clock = createTimer({ autoplay: false, onUpdate: () => draw(performance.now()) });
 
     // Light or dark: read from the text colour the canvas inherits, so a panel kept dark in light mode stays dark.
     const tone = () => {
@@ -225,8 +223,8 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
     const io = new IntersectionObserver(([e]) => {
       const was = visible;
       visible = e.isIntersecting;
-      if (visible && !was && !still) raf = requestAnimationFrame(loop);
-      if (!visible) cancelAnimationFrame(raf);
+      if (visible && !was && !still) clock.resume();
+      if (!visible) clock.pause();
     });
     io.observe(canvas);
 
@@ -238,10 +236,11 @@ export function ShaderCanvas({ scene, className = "" }: { scene: ShaderScene; cl
     window.addEventListener("pointermove", onMove, { passive: true });
 
     resize();
-    raf = requestAnimationFrame(loop);
+    draw(performance.now());
+    if (!still) clock.resume();
 
     return () => {
-      cancelAnimationFrame(raf);
+      clock.revert();
       ro.disconnect();
       io.disconnect();
       mo.disconnect();

@@ -93,7 +93,7 @@ export function MkNav({ signedIn }: { signedIn: boolean }) {
           <div className="mk-menu-panel">
             <ol className="mk-menu-links">
               {LINKS.map(([label, href], i) => (
-                <li key={href} style={{ ["--i" as string]: i }}>
+                <li key={href}>
                   <a href={href}>
                     <span className="n">{String(i + 1).padStart(2, "0")}</span>
                     <span className="t">{label}</span>

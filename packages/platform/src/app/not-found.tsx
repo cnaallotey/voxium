@@ -1,10 +1,11 @@
 import { MkFooter, MkNav } from "@/components/marketing";
+import { SiteMotion } from "@/components/site-motion";
 import "./(marketing)/marketing.css";
 
 /** A page that does not exist, in the look of the public site. */
 export default function NotFound() {
   return (
-    <div className="mk">
+    <SiteMotion>
       <MkNav signedIn={false} />
       <main id="content">
         <section className="mk-page-hero">
@@ -23,6 +24,6 @@ export default function NotFound() {
         </section>
       </main>
       <MkFooter />
-    </div>
+    </SiteMotion>
   );
 }
