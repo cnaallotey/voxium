@@ -15,6 +15,7 @@ import { proposalSubject, readImpact, type ImpactView } from "@/lib/impact";
 import { readRiskNote, riskProposalSubject, type RiskNote } from "@/lib/ai-review";
 import type { Note } from "@/lib/ai";
 import { RiskReview } from "@/components/risk-review";
+import { proposalLink } from "@/lib/ticket-store";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,7 @@ export default async function ProposalPage({ params, searchParams }: Props) {
     if (manager && current && !stale) impact = await readImpact(open.env.DB, askedImpact, repo.id, user.id, proposalSubject(proposal.id));
   }
   const action = `/api/repos/${repo.id}/proposals/${proposal.id}`;
+  const ticket = await proposalLink(open.env.DB, repo.id, proposal.id);
   const asker = proposal.requester_login;
   const pullLink =
     proposal.pr_number !== null ? <a href={`/repos/${repo.id}/pulls/${proposal.pr_number}`}>pull request #{proposal.pr_number}</a> : null;
@@ -80,6 +82,12 @@ export default async function ProposalPage({ params, searchParams }: Props) {
             <span>
               Asked by {asker} on {proposal.created_at}, {proposal.source === "pr" ? "in a file of a pull request" : "in Voxium"}
             </span>
+            {ticket?.url && (
+              <span>
+                Ticket <a href={ticket.url}>{ticket.external_key}</a>
+                {ticket.state === "resolved" ? " (resolved)" : ""}
+              </span>
+            )}
           </>
         }
         lead="A request to change the rules of this repository."

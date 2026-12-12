@@ -53,6 +53,10 @@ const ACTION: Record<string, string> = {
   snapshot_run: "Checked the main branch",
   token_created: "Created an access token",
   token_revoked: "Revoked an access token",
+  tickets_created: "Made Jira or Linear tickets",
+  tickets_target_changed: "Chose where a repository's tickets go",
+  tracker_connected: "Connected Jira or Linear",
+  tracker_disconnected: "Disconnected Jira or Linear",
   workspace_created: "Created the workspace",
 };
 

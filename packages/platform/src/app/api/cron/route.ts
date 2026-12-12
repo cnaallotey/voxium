@@ -7,6 +7,7 @@ import { getEnv } from "@/lib/env";
 import { pruneGitlabApprovals } from "@/lib/gitlab-store";
 import { pruneBitbucketApprovals } from "@/lib/bitbucket-store";
 import { sendMail } from "@/lib/mail";
+import { syncTickets } from "@/lib/ticket-job";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,8 @@ const MAX_BODY = 64 * 1024;
 /**
  * The hourly run, called by the scheduled handler of worker.ts: once a day an organization's Slack reminders of what
  * runs out, the weekly digests still due (from Monday, UTC, until each is sent), and pruning of old notices and GitLab
- * approvals. Each run spends a bounded number of D1 queries and GitHub requests; what it does not reach waits for the
- * next run, unclaimed. A call without the signature is refused as if there were nothing here.
+ * approvals; and the sync of Jira and Linear tickets. Each run spends a bounded number of D1 queries and GitHub and
+ * tracker requests; what it does not reach waits for the next run, unclaimed. A call without the signature is refused as if there were nothing here.
  *
  * With Resend, the digests are sent from here and each is claimed once Resend took it. Otherwise they come back to the
  * scheduled handler, which sends them through its email binding and then calls again with the keys of those it sent,
@@ -65,6 +66,12 @@ export async function POST(req: NextRequest) {
     console.error("digests failed", (err as Error).message);
     return [];
   });
+  // Jira and Linear tickets: comment as debt is paid down, resolve what is done, and make those asked for. Last, and
+  // within its own few requests, so it never holds up the reminders or digests.
+  const tickets = await syncTickets({ ...env, DB: meter.db }, now).catch((err) => {
+    console.error("ticket sync failed", (err as Error).message);
+    return null;
+  });
   if (env.RESEND_API_KEY && emails.length) {
     const sent: string[] = [];
     for (const e of emails) if (await sendMail(env, { to: e.to, subject: e.subject, text: e.text })) sent.push(e.key);
@@ -74,7 +81,7 @@ export async function POST(req: NextRequest) {
       // Sent but not claimed: sent again on a later run, which is better than not at all.
       console.error("digests sent but not recorded", (err as Error).message);
     }
-    return json({ reminders, emails: [], sent: sent.length, failed: emails.length - sent.length });
+    return json({ reminders, tickets, emails: [], sent: sent.length, failed: emails.length - sent.length });
   }
-  return json({ reminders, emails });
+  return json({ reminders, tickets, emails });
 }

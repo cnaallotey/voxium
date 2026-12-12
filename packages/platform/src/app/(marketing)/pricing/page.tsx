@@ -14,7 +14,7 @@ import { getEnv } from "@/lib/env";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team, for up to 10 developers, adds private repositories without a limit, the advisory review, Slack and the hosted MCP server; Organization, for up to 25, adds organization rule sets and the system map. Enterprise is by contract.", path: "/pricing", image: "pricing" });
+export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team, for up to 10 developers, adds private repositories without a limit, the advisory review, Slack, Jira and Linear tickets and the hosted MCP server; Organization, for up to 25, adds organization rule sets and the system map. Enterprise is by contract.", path: "/pricing", image: "pricing" });
 
 const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean; plan?: PaidPlan }> = [
   {
@@ -45,6 +45,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
       "Advisory AI review of pull requests, if you turn it on: 300 a month",
       "Debt paid down with AI, in a pull request Voxium checks first",
       "Slack notifications",
+      "Jira and Linear tickets for known issues and approved changes",
       "The hosted MCP server for cloud agents",
     ],
   },
@@ -80,6 +81,7 @@ const COMPARE: Array<[string, Has, Has, Has]> = [
   ["Advisory AI reviews of pull requests, a month", false, PLAN_LIMITS.team.reviews.toLocaleString("en-US"), PLAN_LIMITS.org.reviews.toLocaleString("en-US")],
   ["Debt paid down with AI, counted as AI reviews", false, true, true],
   ["Slack notifications", false, true, true],
+  ["Jira and Linear tickets, resolved when the debt is paid", false, true, true],
   ["The hosted MCP server for cloud agents", false, true, true],
   ["Organization rule sets", false, false, true],
   ["The system map: contracts, data ownership and calls between services", false, false, true],
@@ -125,7 +127,7 @@ const FAQ_BILLING: Array<[string, string]> = [
   ["Can I cancel?", "Yes, any time, in the billing portal. The plan stays until the end of the period you paid for, and is not renewed. The current period is not refunded, except where the law requires it."],
   ["Is there a free trial?", "The Free plan is the trial: set up a public repository and one private one, with checks, proposals and history, for as long as you like. No card needed."],
   ["Can I change plan, or pay yearly instead?", "Yes. An Owner chooses another plan or period on the organization's settings page, and Chargebee's checkout shows what you will pay before you confirm."],
-  ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, the system map, tokens and Slack stay. Only new private repositories, and turning on paid features, wait for a plan."],
+  ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, the system map, tokens, Slack, Jira and Linear stay. Only new private repositories, and turning on paid features, wait for a plan."],
 ];
 
 export default async function Pricing() {

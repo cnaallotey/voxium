@@ -112,7 +112,7 @@ export {
   MAX_PROPOSAL_BYTES,
 } from "./tools.js";
 export type { ToolContext, ChangedFile, ProposalInput, Proposal, ProposalChange, ParsedProposal } from "./tools.js";
-export { buildSnapshot, forbiddenEdge, MAX_SNAPSHOT_BYTES } from "./snapshot.js";
-export type { ServiceCall, Snapshot } from "./snapshot.js";
+export { buildSnapshot, forbiddenEdge, MAX_DEBT_GROUPS, MAX_SNAPSHOT_BYTES } from "./snapshot.js";
+export type { DebtGroup, ServiceCall, Snapshot } from "./snapshot.js";
 export { applyOrgRules, effectiveRules, matchesOrgRule, orgRuleErrors, overrideErrors, MAX_ORG_RULES, MAX_OVERRIDES, ORG_PREFIX, ORG_RULE_TYPES } from "./org.js";
 export type { OrgApplied, OrgRuleSet } from "./org.js";

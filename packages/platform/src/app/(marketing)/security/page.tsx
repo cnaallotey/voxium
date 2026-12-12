@@ -31,6 +31,7 @@ const STORED: Array<[string, string]> = [
   ["GitLab projects, if you connect one", "The project's path, its access token, encrypted, and a hash of its webhook's secret. Code is read in memory for each check and never kept."],
   ["Bitbucket repositories, if you connect one", "The repository's name, its access token and its webhook's secret, both encrypted: Bitbucket signs each delivery with the secret, so Voxium needs it to verify one. Code is read in memory for each check and never kept."],
   ["Notifications, if you set them up", "An organization's Slack webhook, encrypted, and the address of each person who asked for the weekly email. Slack receives repository, rule and file names, never code."],
+  ["Jira and Linear, if you connect them", "The site, the name of the account and its API token or key, encrypted, and for each ticket Voxium made its id, key and address. Tickets name repositories, rules and modules, with counts and a proposal's words, never code."],
   ["Repository tokens, if you make one", "Only a SHA-256 hash and the first characters, to tell tokens apart; the token itself is shown once. Each expires within a year and does one job: report agent sessions and, if you allow it, use the hosted MCP server."],
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
   ["Your system map, if you draw one", "Your services, the repositories they live in, the API contracts between them and who owns each table, topic and bucket. A repository's name is shown only to people who can open it."],
@@ -48,7 +49,7 @@ const INTEGRITY: Array<[IconName, string, string, boolean?]> = [
   ["bot", "Agents cannot approve", "Approving takes a signed in browser session, so a GitHub token, such as an agent's, can propose but never approve."],
   ["shield", "Access checked at the moment", "Opening a repository, approving or changing rules asks GitHub again right then. If GitHub cannot answer, access is refused."],
   ["package", "Nothing unpinned runs", "Generated files run the voxium CLI from npm only at an exact version, never latest, so a new release reaches a repository only through a pull request."],
-  ["lock", "Secrets are sealed", "Slack webhooks and GitLab tokens are encrypted with AES-GCM. Repository tokens and webhook secrets are kept only as hashes, so a copy of the database holds none of them."],
+  ["lock", "Secrets are sealed", "Slack webhooks, GitLab tokens and Jira and Linear keys are encrypted with AES-GCM, each kind with its own key. Repository tokens and webhook secrets are kept only as hashes, so a copy of the database holds none of them."],
   ["spark", "Tokens do one job", "A repository token can report agent sessions or use the hosted MCP server, and expires within a year. It can never approve, read code or change the rules."],
   ["chart", "Plans come from Chargebee", "A billing webhook only names a subscription. Voxium reads it back from Chargebee with its own key, so a forged or replayed event cannot give a plan."],
 ];
@@ -61,6 +62,7 @@ const PROCESSORS: Array<[string, string, string]> = [
   ["Anthropic", "If turned on", "Reviews pull request diffs for the advisory review, suggests fixes, pays down debt, checks setup drafts and rule changes, and drafts a rule from your words. It does not train on them and deletes them within 30 days."],
   ["Slack", "If connected", "Receives notifications that name repositories, rules and files, never code."],
   ["Bitbucket", "If connected", "Serves the repositories you connect; Voxium writes build statuses and comments to them."],
+  ["Atlassian (Jira) and Linear", "If connected", "Receive the tickets Voxium makes, comments and status changes, which name repositories, rules and modules, never code."],
   ["GitLab and Google", "If used", "Tell Voxium who you are when you sign in with them; GitLab also serves the projects you connect."],
 ];
 
@@ -159,7 +161,8 @@ export default async function Security() {
           </div>
           <p className="mk-note left">
             GitLab instead takes a project access token with the Maintainer role and the api scope, which creating the project&apos;s webhook needs. It is kept
-            encrypted, and removed with the project.
+            encrypted, and removed with the project. Jira takes an API token of an Atlassian account and Linear a personal API key, used only for
+            Voxium&apos;s own tickets, and only on atlassian.net and api.linear.app.
           </p>
         </div>
       </section>

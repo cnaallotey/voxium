@@ -105,3 +105,16 @@ describe("a snapshot", () => {
     expect(t).toMatchObject({ truncated: true, modules: [], totals: { modules: 150 } });
   });
 });
+
+describe("the debt of a snapshot", () => {
+  it("counts known issues by rule and module, without those under an exception", () => {
+    // up.ts is in the baseline; legacy.ts is under an exception, so it is not debt.
+    expect(snap.debt).toEqual([{ rule: "L1", module: "data", count: 1 }]);
+    expect(snap.modules.find((m) => m.name === "data")!.debt).toBe(1);
+  });
+
+  it("is an empty list when nothing is accepted, so all debt reads as paid", () => {
+    const s = buildSnapshot(arch, graph, checkArchitecture(arch, graph, { baseline: [], today: new Date("2026-11-27") }));
+    expect(s.debt).toEqual([]);
+  });
+});

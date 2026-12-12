@@ -7,6 +7,7 @@ import { vscodeGuide } from "./docs-editor";
 import { Code, Note } from "./docs-bits";
 import { owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
+import { tickets } from "./docs-tickets";
 
 /**
  * The guides of /docs: what Voxium does and how to use it, written from what the product does today. Each guide has
@@ -1565,7 +1566,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 
 export const GUIDES: Guide[] = [
   gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, vscodeGuide, organizations,
-  gitlab, bitbucket, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
+  gitlab, bitbucket, tickets, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
