@@ -5,6 +5,7 @@ import { safeEqual } from "@/lib/crypto";
 import { buildDigests, claimNotices, isDigestKey, metered, pruneNotices, sendReminders, type DigestEmail } from "@/lib/digest";
 import { getEnv } from "@/lib/env";
 import { pruneGitlabApprovals } from "@/lib/gitlab-store";
+import { pruneBitbucketApprovals } from "@/lib/bitbucket-store";
 import { sendMail } from "@/lib/mail";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
   try {
     await pruneNotices(meter.db);
     await pruneGitlabApprovals(meter.db);
+    await pruneBitbucketApprovals(meter.db);
   } catch (err) {
     console.error("pruning failed", (err as Error).message);
   }

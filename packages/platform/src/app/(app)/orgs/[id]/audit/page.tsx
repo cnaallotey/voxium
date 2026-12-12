@@ -23,6 +23,8 @@ const ACTION: Record<string, string> = {
   ai_setup_applied: "Applied an AI suggestion to a setup draft",
   ai_setup_review: "Asked the AI to review a setup draft",
   audit_exported: "Downloaded the activity log",
+  bitbucket_connected: "Connected a Bitbucket repository",
+  bitbucket_disconnected: "Disconnected a Bitbucket repository",
   decisions_pr: "Opened pull request for the history of rule changes",
   fix_imports_pr: "Opened pull request with suggested fixes",
   gitlab_connected: "Connected a GitLab project",

@@ -74,9 +74,11 @@ export interface SummaryInput {
   pageUrl: string | null;
   /** For a GitLab merge request: the project's web address, for links to files and GitLab's own wording. */
   gitlab?: { web: string };
+  /** For a Bitbucket pull request: the repository's web address, for links to files and Bitbucket's own wording. */
+  bitbucket?: { web: string };
 }
 
-export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl, gitlab }: SummaryInput): string {
+export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl, gitlab, bitbucket }: SummaryInput): string {
   const pr = gitlab ? "merge request" : "pull request";
   const n = outcome.newViolations.length;
   const warnings = outcome.warnings ?? [];
@@ -109,7 +111,9 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
       "",
       gitlab
         ? "A Maintainer of the project other than its author has to approve this merge request in GitLab. The approval counts for the commit it has at that moment: a new push needs a new approval."
-        : `An Owner or Team Leader with write access has to approve this commit in a GitHub review. Someone who works alone can approve their own change on ${page}.`,
+        : bitbucket
+          ? "Someone with the Admin permission on the repository, other than its author, has to approve this pull request in Bitbucket. The approval counts for the commit it has at that moment: a new push needs a new approval."
+          : `An Owner or Team Leader with write access has to approve this commit in a GitHub review. Someone who works alone can approve their own change on ${page}.`,
       "",
     );
   } else if (outcome.approvedBy) {
@@ -118,6 +122,7 @@ export function renderSummary({ fullName, headSha, outcome, ruleChanges, pageUrl
 
   const link = (v: NewViolation) => {
     const at = `${v.file}${v.line ? `:${v.line}` : ""}`;
+    if (bitbucket) return `[${code(at)}](${bitbucket.web}/src/${headSha}/${urlPath(v.file)}${v.line ? `#lines-${v.line}` : ""})`;
     const base = gitlab ? `${gitlab.web}/-/blob` : `https://github.com/${fullName}/blob`;
     return `[${code(at)}](${base}/${headSha}/${urlPath(v.file)}${v.line ? `#L${v.line}` : ""})`;
   };

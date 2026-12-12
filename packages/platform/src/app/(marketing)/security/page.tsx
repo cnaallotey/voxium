@@ -29,6 +29,7 @@ const STORED: Array<[string, string]> = [
   ["Advisory review, if you turn it on", "Off by default, per repository. A pull request's diff goes to Anthropic for the review, and the findings go to the pull request. Voxium keeps neither, only which commit was reviewed."],
   ["Your password, if you set one", "Only a hash: PBKDF2-SHA256 with 100,000 rounds and a salt of its own. That is the most our host, Cloudflare Workers, allows, and fewer than the 600,000 OWASP advises, so use a long password that you use nowhere else. Reset links work once, within an hour, and sign you out everywhere else."],
   ["GitLab projects, if you connect one", "The project's path, its access token, encrypted, and a hash of its webhook's secret. Code is read in memory for each check and never kept."],
+  ["Bitbucket repositories, if you connect one", "The repository's name, its access token and its webhook's secret, both encrypted: Bitbucket signs each delivery with the secret, so Voxium needs it to verify one. Code is read in memory for each check and never kept."],
   ["Notifications, if you set them up", "An organization's Slack webhook, encrypted, and the address of each person who asked for the weekly email. Slack receives repository, rule and file names, never code."],
   ["Repository tokens, if you make one", "Only a SHA-256 hash and the first characters, to tell tokens apart; the token itself is shown once. Each expires within a year and does one job: report agent sessions and, if you allow it, use the hosted MCP server."],
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
@@ -59,6 +60,7 @@ const PROCESSORS: Array<[string, string, string]> = [
   ["Chargebee", "Paid plans", "Runs subscriptions. It receives the organization's name, the Owner's email and the payment details entered in its own checkout."],
   ["Anthropic", "If turned on", "Reviews pull request diffs for the advisory review, suggests fixes, pays down debt, checks setup drafts and rule changes, and drafts a rule from your words. It does not train on them and deletes them within 30 days."],
   ["Slack", "If connected", "Receives notifications that name repositories, rules and files, never code."],
+  ["Bitbucket", "If connected", "Serves the repositories you connect; Voxium writes build statuses and comments to them."],
   ["GitLab and Google", "If used", "Tell Voxium who you are when you sign in with them; GitLab also serves the projects you connect."],
 ];
 
