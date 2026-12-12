@@ -434,6 +434,18 @@ export async function listPullCommitPeople(token: string, fullName: string, numb
   return [...people.values()];
 }
 
+/**
+ * The messages of a pull request's first 100 commits and the logins GitHub matched their authors to, to tell which
+ * coding agent wrote them. One request: a longer pull request is told from those.
+ */
+export async function listPullCommitMessages(token: string, fullName: string, number: number): Promise<Array<{ message: string; authorLogin: string | null }>> {
+  const commits = await ok<Array<{ commit?: { message?: string }; author: { login: string } | null }>>(
+    await gh(token, `/repos/${fullName}/pulls/${number}/commits?per_page=100`),
+    "list commits",
+  );
+  return commits.map((c) => ({ message: c.commit?.message ?? "", authorLogin: c.author?.login ?? null }));
+}
+
 /** Several inline comments at once, so people get one notification. It is a comment, never an approval or a block. */
 export async function createReview(
   token: string,

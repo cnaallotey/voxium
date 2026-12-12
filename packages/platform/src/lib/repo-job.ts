@@ -39,12 +39,14 @@ import {
   getFileAtRef,
   getInstallationToken,
   getMergeBase,
+  listPullCommitMessages,
   listPullFiles,
   listReviews,
   listTree,
   setCommitStatus,
 } from "./github";
 import { readTarGz } from "./tar";
+import { authorSettles, detectAgent, type DetectedAgent } from "./coding-agents";
 import { beginCheck, getOrg, getProposalByPr, getRepoByGithubId, getRoleByGithubUser, getSelfApproval, isLatestCheck, saveAnalysis, setRepoSetup, type OrgRow, type ProposalRow, type RepoRow } from "./store";
 import { noteContributor, privateRepoBlocked } from "./billing";
 
@@ -61,6 +63,8 @@ export interface PrEvent {
   baseRef: string;
   /** The branch of the pull request, when the event says. */
   headRef?: string;
+  /** The description of the pull request, when it has one: which coding agent opened it is read from it, never stored. */
+  body?: string;
   /** Who submitted or lost the review, when a review started this check. */
   reviewerId?: number;
   /** The reviewer's login, when the event is a review. */
@@ -438,7 +442,7 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
 
   // The verdict is already published, so a storage problem must not change it.
   try {
-    if (known) await storeCheck(env, ev, outcome, known.repo);
+    if (known) await storeCheck(env, ev, outcome, known.repo, await pullAgent(token, ev));
   } catch (err) {
     console.error("voxium could not store the check", ev.fullName, ev.number, err);
   }
@@ -469,7 +473,16 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
   }
 }
 
-async function storeCheck(env: Env, ev: PrEvent, outcome: PrCheckOutcome, repo: RepoRow): Promise<void> {
+/**
+ * Which coding agent opened the pull request, for the Coding agents report. Its commits are read only when the author
+ * does not settle it, and when they cannot be read the agent is told without them.
+ */
+async function pullAgent(token: string, ev: PrEvent): Promise<DetectedAgent> {
+  const commits = authorSettles(ev.authorLogin) ? null : await listPullCommitMessages(token, ev.fullName, ev.number).catch(() => null);
+  return detectAgent({ authorLogin: ev.authorLogin, headRef: ev.headRef, body: ev.body, commits });
+}
+
+async function storeCheck(env: Env, ev: PrEvent, outcome: PrCheckOutcome, repo: RepoRow, agent: DetectedAgent): Promise<void> {
   // Suggestions hold lines of code, which are never stored.
   const { cycles: _, needsBase: __, pendingWarnings: ___, suggestions: ____, ...rest } = outcome;
   const summary: StoredOutcome = rest;
@@ -481,6 +494,7 @@ async function storeCheck(env: Env, ev: PrEvent, outcome: PrCheckOutcome, repo: 
     new_violations: outcome.newViolations.length,
     baseline_violations: outcome.baselineCount,
     summary,
+    agent,
   });
   // The default branch has rules, so it is set up, even if the event for that merge never arrived.
   if (ev.baseRef === ev.defaultBranch && repo.status !== "active") {

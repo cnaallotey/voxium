@@ -31,6 +31,7 @@ const STORED: Array<[string, string]> = [
   ["GitLab projects, if you connect one", "The project's path, its access token, encrypted, and a hash of its webhook's secret. Code is read in memory for each check and never kept."],
   ["Notifications, if you set them up", "An organization's Slack webhook, encrypted, and the address of each person who asked for the weekly email. Slack receives repository, rule and file names, never code."],
   ["Repository tokens, if you make one", "Only a SHA-256 hash and the first characters, to tell tokens apart; the token itself is shown once. Each expires within a year and does one job: report agent sessions and, if you allow it, use the hosted MCP server."],
+  ["Which coding agent opened a pull request", "Told from the author, the commit messages, the branch name and the description when the pull request is checked. Voxium keeps only the agent's name and which of those told it, never the messages or the description."],
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
   ["Your system map, if you draw one", "Your services, the repositories they live in, the API contracts between them and who owns each table, topic and bucket. A repository's name is shown only to people who can open it."],
   ["Billing, on a paid plan", "The organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices stay with Chargebee, our billing provider."],

@@ -197,7 +197,11 @@ export default async function Agents() {
               </span>
             </div>
           </div>
-          <p className="mk-note left">Example session. The pull request page shows how many agent sessions on its branch checked the rules, from voxium report.</p>
+          <p className="mk-note left">
+            Example session. The pull request page shows how many agent sessions on its branch checked the rules, from voxium report. The{" "}
+            <a href="/docs/coding-agents-report">Coding agents report</a> shows which agents open pull requests that break your rules, and whether they are
+            getting better.
+          </p>
         </div>
         <FeltStory name="story-asks" story="asks" className="mk-section-scene" />
       </section>

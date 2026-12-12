@@ -3,7 +3,7 @@ import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
 import { aiHelp } from "./docs-ai";
 import { Code, Note } from "./docs-bits";
-import { owners, paydown, rulesMap } from "./docs-features";
+import { agentReport, owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
 
 /**
@@ -738,7 +738,7 @@ const agents: Guide = {
 voxium report --url https://your-voxium`}</Code>
       <p>
         The drift page then shows how many agent sessions of the last 30 days checked the rules, and a pull request's page how many sessions on its
-        branch did. A token can only report sessions: it can never approve, read code or change the rules.
+        branch did. Which agents open pull requests that break the rules is in <a href="/docs/coding-agents-report">the Coding agents report</a>. A token can only report sessions: it can never approve, read code or change the rules.
       </p>
 
       <h2 id="hosted">The hosted MCP server</h2>
@@ -1562,7 +1562,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, organizations,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, agentReport, organizations,
   gitlab, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];

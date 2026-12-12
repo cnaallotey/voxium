@@ -264,7 +264,8 @@ export default async function DriftPage({ params, searchParams }: Props) {
         </div>
       )}
       <p className="muted small">
-        A session counts when the agent asked Voxium about the rules. Voxium can&apos;t see what the agent writes.
+        A session counts when the agent asked Voxium about the rules. Voxium can&apos;t see what the agent writes.{" "}
+        <a href={`/repos/${repo.id}/agents`}>See which agents open pull requests that break the rules</a>
       </p>
       <details className="viz-table">
         <summary>Technical details</summary>

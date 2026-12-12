@@ -91,6 +91,8 @@ interface World {
   truncatedAt?: string;
   /** Members of the organization's teams, by team slug. */
   teams?: Record<string, string[]>;
+  /** The pull request's commits, as GitHub lists them. Without, listing them fails. */
+  pullCommits?: Array<{ commit: { message: string }; author: { login: string } | null }>;
 }
 
 let statuses: Array<{ sha: string; context: string; state: string; description: string }>;
@@ -118,6 +120,7 @@ function github(w: World) {
       const files = Object.entries(w.commits[m[1]]).filter(([f]) => !w.exportIgnore?.includes(f));
       return new Response(gzipSync(Buffer.concat([...files.map(([f, c]) => tarEntry(f, w.altered?.[f] ?? c)), Buffer.alloc(1024)])));
     }
+    if (p.includes("/pulls/4/commits")) return w.pullCommits ? json(w.pullCommits) : json({}, 500);
     if (p.includes("/pulls/4/files")) return typeof w.diff === "number" ? json({}, w.diff) : json(w.diff ?? []);
     if (p.includes("/reviews")) return json(w.reviews ?? []);
     if ((m = p.match(/\/collaborators\/(\w+)\/permission/))) {
@@ -181,6 +184,27 @@ describe("pull request check", () => {
     github({ branches: { main: "m" }, commits: { m: { ...code, ...rules }, head: { ...bad, ...rules } }, mergeBase: "m" });
     await runPullRequestCheck(ev);
     expect(last()).toMatchObject({ context: "voxium/rules", state: "failure" });
+  });
+
+  it("stores which coding agent opened the pull request", async () => {
+    const world = { branches: { main: "m" }, commits: { m: { ...code, ...rules }, head: { ...code, ...rules } }, mergeBase: "m" };
+    github({ ...world, pullCommits: [{ commit: { message: "Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }, author: { login: "octocat" } }] });
+    await runPullRequestCheck({ ...ev, authorLogin: "octocat", headRef: "cursor/x" });
+    expect(saved.at(-1)).toMatchObject({ agent: { agent: "claude", signal: "commit" } });
+
+    // The commits cannot be read: the branch tells it.
+    github(world);
+    await runPullRequestCheck({ ...ev, authorLogin: "octocat", headRef: "cursor/x" });
+    expect(saved.at(-1)).toMatchObject({ agent: { agent: "cursor", signal: "branch" } });
+
+    // The author settles it, and the commits are not read at all.
+    github({ ...world, pullCommits: [{ commit: { message: "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }, author: null }] });
+    await runPullRequestCheck({ ...ev, authorLogin: "copilot-swe-agent[bot]", body: "Generated with Claude Code" });
+    expect(saved.at(-1)).toMatchObject({ agent: { agent: "copilot", signal: "author" } });
+
+    github(world);
+    await runPullRequestCheck(ev);
+    expect(saved.at(-1)).toMatchObject({ agent: { agent: "human", signal: "none" } });
   });
 
   describe("a new cycle", () => {
@@ -784,6 +808,12 @@ describe("webhook events", () => {
     expect(review("edited", "approved")).toBeNull();
     expect(review("submitted", "approved", { pull_request: { ...body.pull_request, state: "closed" } })).toBeNull();
     expect(prEventFrom("issue_comment", { ...body, action: "created" })).toBeNull();
+  });
+
+  it("carries the branch and the description, for telling the coding agent", () => {
+    const pr = { ...body.pull_request, user: { id: 100, login: "octocat" }, head: { sha: "head", ref: "claude/x" }, body: "🤖 Generated with Claude Code" };
+    expect(prEventFrom("pull_request", { ...body, action: "opened", pull_request: pr })).toEqual({ ...ev, authorLogin: "octocat", headRef: "claude/x", body: "🤖 Generated with Claude Code" });
+    expect(prEventFrom("pull_request", { ...body, action: "opened", pull_request: { ...pr, body: null } })).not.toHaveProperty("body");
   });
 });
 
