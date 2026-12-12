@@ -47,6 +47,9 @@ export interface AnalysisRow {
   new_violations: number;
   baseline_violations: number;
   summary_json: string;
+  /** For a check of a pull request stored since migration 0026: the coding agent that opened it, and how that was told. */
+  agent?: string | null;
+  agent_signal?: string | null;
   created_at: string;
 }
 
@@ -310,14 +313,27 @@ export async function saveAnalysis(
     new_violations?: number;
     baseline_violations?: number;
     summary: unknown;
+    /** For a check of a pull request: the coding agent that opened it, and the signal that told it (coding-agents.ts). */
+    agent?: { agent: string; signal: string } | null;
   },
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO analyses (repo_id, kind, commit_sha, pr_number, confidence, new_violations, baseline_violations, summary_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO analyses (repo_id, kind, commit_sha, pr_number, confidence, new_violations, baseline_violations, summary_json, agent, agent_signal)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(a.repo_id, a.kind, a.commit_sha ?? null, a.pr_number ?? null, a.confidence ?? null, a.new_violations ?? 0, a.baseline_violations ?? 0, JSON.stringify(a.summary))
+    .bind(
+      a.repo_id,
+      a.kind,
+      a.commit_sha ?? null,
+      a.pr_number ?? null,
+      a.confidence ?? null,
+      a.new_violations ?? 0,
+      a.baseline_violations ?? 0,
+      JSON.stringify(a.summary),
+      a.agent?.agent ?? null,
+      a.agent?.signal ?? null,
+    )
     .run();
 }
 

@@ -1,7 +1,7 @@
 import type { Guide } from "./docs";
 import { Code, Note } from "./docs-bits";
 
-/** The guides to changing the rules on the map, to owners and scoped Team Leaders, and to paying down debt with AI. */
+/** The guides to changing the rules on the map, to owners and scoped Team Leaders, to paying down debt with AI, and to the Coding agents report. */
 
 export const rulesMap: Guide = {
   slug: "rules-map",
@@ -219,6 +219,79 @@ export const paydown: Guide = {
           Voxium keeps neither the files nor Claude&apos;s answer, only the count for the daily limit and the audit log entries{" "}
           <code>ai_debt_paydown</code> and <code>ai_debt_paydown_pr</code>.
         </li>
+      </ul>
+    </>
+  ),
+};
+
+export const agentReport: Guide = {
+  slug: "coding-agents-report",
+  group: "Working with Voxium",
+  icon: "chart",
+  title: "The Coding agents report",
+  summary: "See which coding agents open pull requests that break your rules, which rules they break, and whether they are getting better.",
+  sections: [
+    ["open", "Opening the report"],
+    ["read", "Reading it"],
+    ["detect", "How the agent is told"],
+    ["limits", "What it does not see"],
+  ],
+  body: (
+    <>
+      <h2 id="open">Opening the report</h2>
+      <p>
+        A repository&apos;s <strong>Coding agents</strong> tab shows its own pull requests. The organization&apos;s <strong>Coding agents</strong> tab
+        adds up every set-up repository you can open, and nothing from one you cannot. Both cover the last 12 weeks of checked pull requests.
+      </p>
+
+      <h2 id="read">Reading it</h2>
+      <ul>
+        <li>
+          <strong>Each agent</strong>: its pull requests, how many broke a rule, the rate, and the rules it broke most. A pull request counts once, under
+          the agent that opened it. It broke a rule when any of its checks found a new rule break, even if a later push fixed it: the report is about what
+          the agent wrote, not what was merged.
+        </li>
+        <li>
+          <strong>Last 4 weeks</strong>: the rate of the newest four weeks against the four before. <em>Getting better</em> or <em>Getting worse</em> needs
+          a change of five points or more, and at least three pull requests in each span; otherwise it says <em>Too few to tell</em>.
+        </li>
+        <li>
+          <strong>Each week</strong>: pick an agent, or all coding agents together, to see their pull requests each week, those that kept to the rules and
+          those that broke one.
+        </li>
+        <li>
+          <strong>Rules broken most</strong>: by how many pull requests broke each. A rule that one agent keeps breaking is often a rule its instructions
+          explain badly: see <a href="/docs/agents#agent-files">the agent rules</a>.
+        </li>
+      </ul>
+
+      <h2 id="detect">How the agent is told</h2>
+      <p>When a pull request is checked, Voxium looks at it in this order, strongest sign first, and the first that names an agent wins:</p>
+      <ol>
+        <li>
+          The account that opened it, such as <code>copilot-swe-agent[bot]</code>, <code>devin-ai-integration[bot]</code> or{" "}
+          <code>google-labs-jules[bot]</code>.
+        </li>
+        <li>
+          Its commits: written by such an account, or carrying a trailer such as <code>Co-Authored-By: Claude &lt;noreply@anthropic.com&gt;</code>.
+          When several agents appear, the one in the most commits.
+        </li>
+        <li>
+          The branch name&apos;s prefix: <code>claude/</code>, <code>cursor/</code>, <code>codex/</code>, <code>copilot/</code>, <code>devin/</code> and others.
+        </li>
+        <li>A marker in the description, such as &ldquo;Generated with Claude Code&rdquo; or a link to the agent&apos;s run.</li>
+      </ol>
+      <p>
+        Other bots, such as Dependabot and Renovate, count as <em>Other bots</em>, and everything else as <em>Human / unknown</em>. Voxium reads names and
+        text only, never your code, and stores only the agent and which sign told it.
+      </p>
+      <Note>Anyone can name a branch or paste a trailer, so the report is a good guess, not proof. Use it to find patterns, not to blame people.</Note>
+
+      <h2 id="limits">What it does not see</h2>
+      <ul>
+        <li>Pull requests checked before the report existed have no agent and are left out.</li>
+        <li>An agent that works on someone&apos;s machine without leaving a trailer, a branch prefix or a marker counts as Human / unknown.</li>
+        <li>GitLab merge requests are not in the report yet.</li>
       </ul>
     </>
   ),

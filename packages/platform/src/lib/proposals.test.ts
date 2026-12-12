@@ -60,6 +60,8 @@ const { default: SystemPage } = await import("../app/(app)/orgs/[id]/system/page
 const { default: OrgRulesPage } = await import("../app/(app)/orgs/[id]/rules/page");
 const { runSnapshot } = await import("./snapshot-job");
 const { default: DriftPage } = await import("../app/(app)/repos/[id]/drift/page");
+const { default: RepoAgentsPage } = await import("../app/(app)/repos/[id]/agents/page");
+const { default: OrgAgentsPage } = await import("../app/(app)/orgs/[id]/agents/page");
 const { default: DashboardPage } = await import("../app/(app)/dashboard/page");
 const { POST: tokensPost } = await import("../app/api/repos/[id]/tokens/route");
 const { default: RepoPage } = await import("../app/(app)/repos/[id]/page");
@@ -2084,8 +2086,8 @@ describe("the docs", () => {
     const index = renderToStaticMarkup(DocsPage());
     for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
     expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
-    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, and the VS Code extension each have a guide.
-    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
+    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, the VS Code extension and the coding agents report each have a guide.
+    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode", "coding-agents-report"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
     for (const g of GUIDES) {
       const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
       expect(page).toContain(g.title);
@@ -2576,5 +2578,45 @@ describe("smaller things", () => {
     w.branches["main;$(curl evil)"] = w.branches.main;
     pull.base.ref = "main;$(curl evil)";
     expect(await page()).not.toContain("Run this check on your machine");
+  });
+});
+
+describe("coding agents report", () => {
+  it("stores the agent each checked pull request was opened by, and reports them by repository and organization", async () => {
+    const orgId = (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+    as("dev");
+    const empty = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(empty).toContain("No checked pull requests");
+
+    // An agent's branch that breaks a rule, and a person's that does not.
+    const byAgent = openPull(5, "dev", { "src/data/up.ts": `import "../ui/Page";` }, "claude/move-data");
+    await check(byAgent);
+    expect(last(byAgent.head.sha)?.state).toBe("failure");
+    const byPerson = openPull(6, "dev", { "src/ui/more.ts": `export {};` });
+    await check(byPerson);
+    const rows = raw.prepare("SELECT pr_number, agent, agent_signal FROM analyses WHERE kind = 'pr_check' ORDER BY pr_number").all();
+    expect(rows).toEqual([{ pr_number: 5, agent: "claude", agent_signal: "branch" }, { pr_number: 6, agent: "human", agent_signal: "none" }]);
+
+    const repoPage = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(repoPage).toContain("Claude Code opened 1 checked pull request: too few to say yet.");
+    expect(repoPage).toContain("100% of 1 pull request broke a rule in the last 4 weeks");
+    expect(repoPage).toContain("Human / unknown");
+    expect(repoPage).toContain("<code>L1</code>");
+    const picked = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({ agent: "claude" }) }));
+    expect(picked).toContain("Claude Code, each week");
+
+    // Across the organization, only from repositories the person can open: dev cannot open o/other.
+    const otherId = (await store.getRepoByGithubId(db, 78))!.id;
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(otherId);
+    await store.saveAnalysis(db, { repo_id: otherId, kind: "pr_check", commit_sha: "x", pr_number: 9, new_violations: 1, summary: { state: "failure", newViolations: [] }, agent: { agent: "devin", signal: "author" } });
+    raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.dev.id, repoId);
+    const orgPage = await html(OrgAgentsPage({ params: Promise.resolve({ id: String(orgId) }), searchParams: Promise.resolve({}) }));
+    expect(orgPage).toContain("across the 1 repository you can open");
+    expect(orgPage).toContain("1 of 2");
+    expect(orgPage).not.toContain("Devin");
+
+    // Someone without a role in the organization sees nothing of it.
+    as("eve");
+    await expect(OrgAgentsPage({ params: Promise.resolve({ id: String(orgId) }), searchParams: Promise.resolve({}) })).rejects.toThrow("NOT_FOUND");
   });
 });

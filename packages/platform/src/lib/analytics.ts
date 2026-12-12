@@ -39,7 +39,7 @@ export interface Analytics {
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 /** The Monday that starts a day's week, as "YYYY-MM-DD". */
-function weekOf(iso: string): string {
+export function weekOf(iso: string): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
   const dow = (d.getUTCDay() + 6) % 7;
   return day(addDays(d, -dow));
