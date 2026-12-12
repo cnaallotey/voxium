@@ -267,12 +267,15 @@ describe("developers and AI reviews", () => {
     expect(billingRow(1)).toMatchObject({ plan: "team", extra_developers: 4 });
   });
 
-  it("pauses AI reviews for the rest of the month once a plan's allowance is used, over GitHub, GitLab and fix suggestions", async () => {
+  it("pauses AI reviews for the rest of the month once a plan's allowance is used, over GitHub, GitLab, fix suggestions and debt paydown", async () => {
     addRepo(1, 1, true, "active");
     subs.sub_1 = sub("sub_1", 1, "active");
     await syncSubscription(env(), "sub_1");
     const insert = raw.prepare("INSERT INTO advisory_runs (repo_id, head_sha, created_at) VALUES (1, ?, ?)");
-    for (let i = 0; i < 299; i++) insert.run(`sha${i}`, "2026-12-01 10:00:00");
+    for (let i = 0; i < 298; i++) insert.run(`sha${i}`, "2026-12-01 10:00:00");
+    // A run of debt paydown counts as a review; other AI help on pages does not.
+    raw.prepare("INSERT INTO users (id, github_id, login) VALUES (90, 9090, 'payer')").run();
+    raw.prepare("INSERT INTO ai_calls (org_id, user_id, kind, created_at) VALUES (1, 90, 'debt_paydown', '2026-12-02 00:00:00'), (1, 90, 'risk_review', '2026-12-02 00:00:00')").run();
     insert.run("old", "2026-11-30 23:59:59");
     const now = at("2026-12-15T00:00:00Z");
     expect(await reviewAllowance(env(), 1, now)).toEqual({ ok: true, plan: "team", used: 299, limit: 300 });

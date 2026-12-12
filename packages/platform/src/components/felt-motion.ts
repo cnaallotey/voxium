@@ -1,5 +1,5 @@
 import { animate, createAnimatable, createTimeline, createTimer, onScroll, spring, stagger, utils, waapi, type AnimationParams } from "animejs";
-import { EASE, SWAY, all, ms, playInView, type Playable } from "@/lib/motion";
+import { EASE, SWAY, all, light, ms, playInView, type Playable } from "@/lib/motion";
 
 /*
  * The life of a felt scene (felt.tsx), on anime.js. The cast pops up on a spring the first time the scene is seen; each
@@ -7,6 +7,9 @@ import { EASE, SWAY, all, ms, playInView, type Playable } from "@/lib/motion";
  * run, sparkles glint, clouds drift and the sun turns; in the jungle, leaves sway, flowers nod, butterflies and a
  * dragonfly flit, the frog puffs and blinks, the parrot pecks, the snail creeps along its log and leaves fall. Loops only
  * play while the scene is on screen. Times in data-d and data-dl (seconds) set a part's length and offset.
+ *
+ * On phones and touch tablets (LIGHT) the setting and the cast's breathing hold still: each frame of a loop inside the
+ * felt redraws its filters, which a phone cannot do sixty times a second. The entrance, blinks, hops and stories stay.
  */
 
 type Targets = Array<HTMLElement | SVGElement>;
@@ -118,8 +121,9 @@ export function feltMotion(svg: SVGSVGElement, extra: Playable[] = []): () => vo
       .add(chars, { opacity: 1, duration: 300, ease: "linear" }, stagger(110, { start: 150 }));
   }
 
-  const loops: Playable[] = [...setting(svg), ...extra];
-  const bobs = all<SVGGElement>(svg, ".felt-bob");
+  const still = light();
+  const loops: Playable[] = [...(still ? [] : setting(svg)), ...extra];
+  const bobs = still ? [] : all<SVGGElement>(svg, ".felt-bob");
   if (bobs.length) {
     loops.push(waapi.animate(bobs, { transform: ["none", "translateY(-3px) scale(1.012, 0.986)", "none"], duration: 3800, delay: stagger(-700), ease: SWAY, loop: true }));
   }

@@ -1,0 +1,225 @@
+import type { Guide } from "./docs";
+import { Code, Note } from "./docs-bits";
+
+/** The guides to changing the rules on the map, to owners and scoped Team Leaders, and to paying down debt with AI. */
+
+export const rulesMap: Guide = {
+  slug: "rules-map",
+  group: "Rules",
+  icon: "layers",
+  title: "Changing the rules on the map",
+  summary: "Drag modules between layers, forbid or allow imports, rename or split a module. It goes out as a proposal, never straight to your branch.",
+  sections: [
+    ["open", "Opening the map"],
+    ["layers", "Moving modules between layers"],
+    ["imports", "Forbidding and allowing imports"],
+    ["rename", "Renaming a module"],
+    ["split", "Splitting a module"],
+    ["send", "Sending the proposal"],
+  ],
+  body: (
+    <>
+      <h2 id="open">Opening the map</h2>
+      <p>
+        On a repository&apos;s <strong>Map</strong> page, <strong>Change the rules on the map</strong> opens the rules of the default branch as their
+        layers, top to bottom, with the imports of the newest check of the main branch drawn between the modules:
+      </p>
+      <ul>
+        <li>grey where your draft allows them,</li>
+        <li>red where it forbids them,</li>
+        <li>dashed for a rule that forbids imports there are none of yet.</li>
+      </ul>
+      <p>
+        Anyone who can open the repository can use it, since what it makes is a proposal. The editor on the <strong>Proposals</strong> page links to
+        it too. On phones the arcs are left out and the list of layers stays.
+      </p>
+
+      <h2 id="layers">Moving modules between layers</h2>
+      <p>
+        Drag a module along the layers, out of them or into them, or use its arrow buttons. A module above another may import from it; a module below
+        may not.
+      </p>
+      <p>The description of the layers rule follows the new order when it is the one Voxium wrote; one you wrote yourself is kept as it is.</p>
+
+      <h2 id="imports">Forbidding and allowing imports</h2>
+      <p>Pick two modules to see the imports between them, each way. Then you can:</p>
+      <ul>
+        <li>
+          <strong>forbid</strong> them, which adds a <code>deny_dependency</code> rule (<code>NODEP01</code> and on) with the reason you give, blocking
+          or warning;
+        </li>
+        <li>
+          <strong>allow</strong> them, which removes the <code>deny_dependency</code> rule that forbids them, never a rule of your organization;
+        </li>
+        <li>or, when it is the layer order that forbids them, move the one that imports above the other.</li>
+      </ul>
+
+      <h2 id="rename">Renaming a module</h2>
+      <p>
+        A new name is changed everywhere the rules name the module: in the layers, in <code>deny_dependency</code>, <code>deny_external</code> and its{" "}
+        <code>except</code>, <code>naming</code>, <code>placement</code> and <code>public_api</code>, and as the <code>owner</code> of contracts. A
+        name made only of digits is refused, since it would be placed ahead of every other module.
+      </p>
+
+      <h2 id="split">Splitting a module</h2>
+      <p>
+        Give the new module a name and the paths it takes, such as <code>src/billing/invoices/**</code>. It is placed just before the module it is split
+        from, with the same owners, and one layer above it. The first module whose paths match a file takes it, so the files that match the new paths
+        move to the new module.
+      </p>
+      <Note tone="warn">
+        Paths must stay inside the repository: no absolute paths, no <code>..</code> and no wildcard in the first part. The same limits apply to every
+        proposal, so a crafted one is refused too.
+      </Note>
+
+      <h2 id="send">Sending the proposal</h2>
+      <p>
+        Every step can be undone. The changes fill in the proposal&apos;s summary; add a title and a reason, and send it. It goes out as an edited{" "}
+        <code>voxium/architecture.json</code> with the hash of the rules it started from, so it is refused if the rules changed meanwhile. The server
+        checks it as it checks any proposal, and an Owner or Team Leader approves it before it becomes a pull request.
+      </p>
+      <p>
+        The browser keeps the draft for the session, so a refused proposal goes back to the map with the draft as it was. Without JavaScript, use the
+        editor on the Proposals page.
+      </p>
+    </>
+  ),
+};
+
+export const owners: Guide = {
+  slug: "owners",
+  group: "Working with Voxium",
+  icon: "shield",
+  title: "Owners and scoped approval",
+  summary: "Name the owners of each module so they approve changes to their own part, and limit Team Leaders to the repositories they lead.",
+  sections: [
+    ["modules", "Owners of a module"],
+    ["approve", "What owners can approve"],
+    ["safe", "Why a pull request cannot make its author an owner"],
+    ["leaders", "Team Leaders for some repositories"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <h2 id="modules">Owners of a module</h2>
+      <p>A module can name its owners in <code>voxium/architecture.json</code>, as GitHub logins or teams, at most 20:</p>
+      <Code>{`"modules": {
+  "billing": {
+    "paths": ["src/billing/**"],
+    "owners": ["alice", "@acme/payments"]
+  }
+}`}</Code>
+
+      <h2 id="approve">What owners can approve</h2>
+      <p>
+        For a pull request into the default branch that changes only their part of the rules, a GitHub review from an owner of each part it touches
+        approves it. Their part is:
+      </p>
+      <ul>
+        <li>
+          a rule about their module alone: <code>naming</code>, <code>public_api</code>, or <code>deny_external</code> for that module without{" "}
+          <code>except</code>, never an organization rule;
+        </li>
+        <li>their module&apos;s description;</li>
+        <li>
+          a breaking change to a contract whose <code>owner</code> is their module.
+        </li>
+      </ul>
+      <p>
+        Anything else, and any change to owners, paths, layers or other modules, still needs an Owner or Team Leader. So the people who know a module
+        can tighten its rules without waiting on someone who leads every repository.
+      </p>
+
+      <h2 id="safe">Why a pull request cannot make its author an owner</h2>
+      <p>
+        Owners are read from the rules on the base branch, never from the pull request. At the moment of the check, GitHub confirms that an owner still
+        has write access and, in an organization, is a member; for a team, that the reviewer is an active member of that team in the same
+        organization.
+      </p>
+
+      <h2 id="leaders">Team Leaders for some repositories</h2>
+      <p>
+        On the People page, an Owner can limit a Team Leader to chosen repositories under <strong>Repositories they lead</strong>. There they are a Team
+        Leader; in every other repository of the organization they are a Member, for opening pages, approving and every other action.
+      </p>
+      <ul>
+        <li>Removing all of their repositories leaves them leading none, never all, until an Owner chooses again.</li>
+        <li>Changing someone&apos;s role clears the choice.</li>
+        <li>
+          Every change is in the audit log as <code>leader_repos_changed</code>.
+        </li>
+      </ul>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>Owners approve pull requests on GitHub. Proposals in Voxium are still approved by Owners and Team Leaders.</li>
+        <li>GitLab merge requests do not use owners yet.</li>
+        <li>A service of the system map has no owners of its own: limit a Team Leader to its repository instead.</li>
+      </ul>
+    </>
+  ),
+};
+
+export const paydown: Guide = {
+  slug: "debt-paydown",
+  group: "Working with Voxium",
+  icon: "spark",
+  title: "Paying down debt with AI",
+  summary: "Claude fixes known issues accepted as debt. Voxium checks every fix by its own rules and opens one pull request for a person to merge.",
+  sections: [
+    ["start", "Starting a run"],
+    ["sent", "What is sent"],
+    ["checked", "How each fix is checked"],
+    ["pr", "The pull request"],
+    ["limits", "Limits"],
+  ],
+  body: (
+    <>
+      <h2 id="start">Starting a run</h2>
+      <p>
+        On a repository&apos;s <strong>Trend</strong> page, <strong>Pay down known issues with AI</strong> lists the rules with known issues: violations
+        accepted as debt in the baseline, not those covered by an exception. Tick the rules to work on and choose <strong>Plan fixes and open a pull request</strong>; it takes a minute or two. It is for an Owner or Team Leader with
+        write access, confirmed with GitHub at that moment, on the Team plan or above.
+      </p>
+
+      <h2 id="sent">What is sent</h2>
+      <p>
+        Voxium reads the default branch and sends Claude up to 10 known issues of those rules, in at most 8 files of under 30,000 characters each,
+        with the modules, the layers and those rules, all marked as data. Files Voxium protects, such as the rules and the agent files, and the
+        contracts your rules list are never sent or changed.
+      </p>
+      <p>
+        Claude answers only with edits that replace text found exactly once in those files. It cannot create, delete or rename a file. A file with any
+        edit that does not match is left out whole, and so is one where an edit would add characters that change how code reads.
+      </p>
+
+      <h2 id="checked">How each fix is checked</h2>
+      <p>
+        Voxium checks the whole branch again by its own rules, adding the files one at a time. It keeps a file only when, with the files kept before
+        it, more known issues are gone and nothing new breaks:
+      </p>
+      <ul>
+        <li>no new violation of any rule, blocking or warning;</li>
+        <li>no file it can no longer read;</li>
+        <li>no new import it cannot see.</li>
+      </ul>
+
+      <h2 id="pr">The pull request</h2>
+      <p>
+        What holds up goes into one pull request on <code>voxium/pay-down-debt</code>, on top of the commit Voxium read, with the paid issues taken
+        out of <code>voxium/baseline.json</code>, which needs no approval. Its description lists what was paid, what was not and why, and says that
+        the code was not built or run: your tests and your reviewers decide. Nothing is merged for you. A new run replaces the branch.
+      </p>
+
+      <h2 id="limits">Limits</h2>
+      <ul>
+        <li>Five runs a person and 20 an organization a day. Each run counts as one of the plan&apos;s AI reviews.</li>
+        <li>GitHub repositories only.</li>
+        <li>
+          Voxium keeps neither the files nor Claude&apos;s answer, only the count for the daily limit and the audit log entries{" "}
+          <code>ai_debt_paydown</code> and <code>ai_debt_paydown_pr</code>.
+        </li>
+      </ul>
+    </>
+  ),
+};

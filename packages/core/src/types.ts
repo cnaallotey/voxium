@@ -10,6 +10,11 @@ export interface ModuleDef {
   /** Glob patterns relative to the repo root. First matching module wins. */
   paths: string[];
   description?: string;
+  /**
+   * GitHub logins or teams of the organization ("@acme/payments") who may approve changes to the rules about this
+   * module alone and to the contracts it owns (owners.ts).
+   */
+  owners?: string[];
 }
 
 /** Where an organization rule came from: the version of the organization's rule set it was copied from. */

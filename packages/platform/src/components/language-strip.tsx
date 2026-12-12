@@ -13,7 +13,9 @@ export const LANGUAGES: Language[] = [
   { name: "TypeScript", exts: [".ts", ".mts", ".cts"] },
   { name: "JavaScript", exts: [".js", ".mjs", ".cjs"] },
   { name: "React", exts: [".jsx", ".tsx"] },
-  { name: "Vue", exts: [".vue"], note: "single file" },
+  { name: "Vue", exts: [".vue"], note: "single file, Nuxt" },
+  { name: "Svelte", exts: [".svelte"] },
+  { name: "Astro", exts: [".astro"] },
   { name: "Python", exts: [".py"] },
   { name: "Go", exts: [".go"] },
   { name: "Java", exts: [".java"] },
@@ -36,7 +38,7 @@ export function LanguageStrip() {
           label="Languages"
           title={
             <>
-              Eleven languages.
+              Thirteen languages.
               <br />
               One set of rules.
             </>

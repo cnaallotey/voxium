@@ -3,20 +3,38 @@
 import { animate, createTimeline, onScroll, stagger, utils, waapi, type Timeline } from "animejs";
 import { usePathname } from "next/navigation";
 import { useRef, type ReactNode } from "react";
-import { EASE, SWAY, all, scrub, useMotionBeforePaint } from "@/lib/motion";
+import { EASE, SWAY, all, light, scrub, useMotionBeforePaint } from "@/lib/motion";
 import { PRELUDE_ID } from "@/lib/motion-prelude";
 
 /*
  * The motion of the public site's pages, on anime.js: the opening of each page, what moves with the scroll, and the
  * small loops in the copy. It is built again for each page the person opens. Scenes with their own script (the felt
  * cast, the jungle, the product mock, the 3D diagrams) bring their own motion.
+ *
+ * On phones and touch tablets (LIGHT) nothing is tied to the scroll and nothing is blurred: moving a section with the
+ * scroll repaints all of it, felt filters included, on every frame. There each block comes in once, on the compositor,
+ * the first time it is seen, and the loops that only decorate hold still.
  */
 
 /** Lists whose items come in one after another as they scroll up. */
 const LISTS = ".mk-cards, .mk-stats, .mk-plans, .mk-steps, .mk-rules, .mk-case-row, .mk-timeline, .mk-start-steps, .mk-trust, .mk-svc-list";
 
 type Params = Parameters<typeof animate>[1];
-const rise = (dy = 26, blur = 6): Params => ({ opacity: [0, 1], y: [dy, 0], filter: [`blur(${blur}px)`, "blur(0px)"] });
+const rise = (dy = 26, blur = 6): Params => (light() ? { opacity: [0, 1], y: [dy, 0] } : { opacity: [0, 1], y: [dy, 0], filter: [`blur(${blur}px)`, "blur(0px)"] });
+
+/** On phones: comes in once, natively, the first time it is seen. */
+function arrive(targets: Element | Element[], dy = 18, delay = 0) {
+  const t = (Array.isArray(targets) ? targets : [targets]) as HTMLElement[];
+  if (!t.length) return;
+  waapi.animate(t, {
+    opacity: [0, 1],
+    translate: [`0 ${dy}px`, "0 0"],
+    duration: 650,
+    delay,
+    ease: "out(3)",
+    autoplay: onScroll({ target: t[0], enter: "end-=8% start", repeat: false }),
+  });
+}
 
 /** The opening: the headline, then what is beside and under it, as one timeline. */
 function opening(root: HTMLElement): Timeline {
@@ -31,12 +49,12 @@ function opening(root: HTMLElement): Timeline {
   const display = all(root, ".mk-hero .mk-display");
   if (display.length) utils.set(display, { opacity: 1 });
   add(".mk-hero .mk-display > span:not(.soft)", { ...rise(44, 10), duration: 1100 }, 0, 120);
-  add(".mk-hero .mk-display > .soft", { opacity: [0.2, 1], filter: ["blur(14px)", "blur(0px)"], y: [10, 0], duration: 1600 }, 450);
+  add(".mk-hero .mk-display > .soft", light() ? { opacity: [0.2, 1], y: [10, 0], duration: 1200 } : { opacity: [0.2, 1], filter: ["blur(14px)", "blur(0px)"], y: [10, 0], duration: 1600 }, 450);
   add(".mk-hero-top", { ...rise(), duration: 900 }, 0);
   add(".mk-hero-side .mk-sub", rise(), 200);
   add(".mk-hero-side .mk-actions", rise(), 300);
   add(".mk-hero-after .mk-logos", rise(), 450);
-  add(".mk-hero-after .mk-logo-chip", { opacity: [0, 1], y: [14, 0], scale: [0.94, 1], filter: ["blur(4px)", "blur(0px)"], duration: 800 }, 500, 70);
+  add(".mk-hero-after .mk-logo-chip", light() ? { opacity: [0, 1], y: [14, 0], duration: 700 } : { opacity: [0, 1], y: [14, 0], scale: [0.94, 1], filter: ["blur(4px)", "blur(0px)"], duration: 800 }, 500, 70);
   // Inner pages: the title, then the text and actions beside it.
   add(".mk-page-hero h1", { ...rise(34, 8), duration: 1100 }, 0);
   add(".mk-page-hero .mk-wrap > .mk-sub", rise(), 150);
@@ -46,6 +64,7 @@ function opening(root: HTMLElement): Timeline {
 
 /** What moves with the scroll: sheets settle, blocks and list items rise in, headings come into focus. */
 function scrolling(root: HTMLElement) {
+  if (light()) return arriving(root);
   for (const s of all(root, "main > section:not(.mk-hero, .mk-hero-after), .mk-footer")) {
     animate(s, { y: [70, 0], scale: [0.95, 1], ease: "outQuad", autoplay: scrub(s, "end start", "end 38%") });
   }
@@ -85,16 +104,41 @@ function scrolling(root: HTMLElement) {
   }
 }
 
+/** On phones: what scrolling() does with the scroll, each block once as it comes up, and nothing that moves a whole sheet. */
+function arriving(root: HTMLElement) {
+  const done = new Set<Element>();
+  for (const list of all(root, LISTS)) {
+    Array.from(list.children).forEach((item, i) => {
+      done.add(item);
+      arrive(item, 14, Math.min(i, 3) * 70);
+    });
+  }
+  const once = (selector: string, dy?: number) => {
+    for (const el of all(root, selector)) {
+      if (done.has(el)) continue;
+      done.add(el);
+      arrive(el, dy);
+    }
+  };
+  once("[data-reveal]");
+  once(".mk-head h2, .mk-close h2", 10);
+  once(".mk-case-art, .mk-tool-art, .mk-principle-art", 28);
+  once(".felt-scene .felt", 0);
+  once(".mk-apps li", 8);
+  for (const a of all(root, ".ask-a")) arrive(a, 26, 300);
+}
+
 /** The desk on the home page: it zooms in as it comes up and out as it leaves, glare crosses the glass, the screen wakes. */
 function desk(root: HTMLElement) {
-  for (const rig of all(root, ".dk-rig")) {
+  const phone = light();
+  for (const rig of phone ? [] : all(root, ".dk-rig")) {
     animate(rig, {
       keyframes: { "0%": { scale: 0.7 }, "8%": { scale: 0.7 }, "46%": { scale: 1, ease: "inOutQuad" }, "64%": { scale: 1 }, "100%": { scale: 0.82, ease: "inQuad" } },
       ease: "linear",
       autoplay: scrub(rig, "end start", "start end", 0.15),
     });
   }
-  for (const glare of all(root, ".dk-glare")) animate(glare, { x: ["0%", "220%"], ease: "inOutSine", autoplay: scrub(glare, "center start", "center end") });
+  for (const glare of phone ? [] : all(root, ".dk-glare")) animate(glare, { x: ["0%", "220%"], ease: "inOutSine", autoplay: scrub(glare, "center start", "center end") });
   // The screen switches on the first time it is seen: a white line opens to a flash, and the dark fades out.
   for (const off of all(root, ".dk-off")) {
     utils.set(off, { opacity: 1 });
@@ -106,9 +150,10 @@ function desk(root: HTMLElement) {
 
 /** Small loops in the copy, and the strips that run sideways. */
 function loops(root: HTMLElement): () => void {
+  const phone = light();
   const pulse = (selector: string, low: number, duration: number) => {
     const t = all(root, selector);
-    if (t.length) waapi.animate(t, { opacity: [1, low, 1], duration, ease: SWAY, loop: true });
+    if (t.length && !phone) waapi.animate(t, { opacity: [1, low, 1], duration, ease: SWAY, loop: true });
   };
   pulse(".mk-eyebrow .sq", 0.45, 4000);
   pulse(".mk-hero-top .live i", 0.3, 1800);
@@ -122,12 +167,12 @@ function loops(root: HTMLElement): () => void {
   blink(all(root, ".snip-req"), "--caret", 600);
 
   // The light that sweeps across each logo chip now and then.
-  all(root, ".mk-logo-chip").forEach((chip, i) => {
+  (phone ? [] : all(root, ".mk-logo-chip")).forEach((chip, i) => {
     animate(chip, { "--shine": [{ to: "-130%", duration: 4900 }, { to: "130%", duration: 1050, ease: "inOutSine" }, { to: "130%", duration: 1050 }], delay: i * 450, loop: true });
   });
 
   const glow = all(root, ".mk-glow");
-  if (glow.length) {
+  if (glow.length && !phone) {
     waapi.animate(glow, { opacity: [0.85, 1], transform: ["translate(-50%, -10%) scale(1)", "translate(-50%, -12%) scale(1.06)"], duration: 4500, ease: SWAY, loop: true, alternate: true });
   }
 

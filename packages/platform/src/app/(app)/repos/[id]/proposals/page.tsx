@@ -250,6 +250,9 @@ export default async function ProposalsPage({ params, searchParams }: Props) {
           </Section>
 
           <Section title="Change areas, layers and rules" hint="with the editor" open={!draft && askedEdit === "1"} id="edit">
+            <p className="muted small">
+              Or <a href={`/repos/${repo.id}/diagram/edit`}>change them on the map</a>: drag areas between layers, forbid imports between them, rename or split them.
+            </p>
             <form method="post" action={action}>
               <input type="hidden" name="kind" value="edits" />
               <input type="hidden" name="against" value={against} />

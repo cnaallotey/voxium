@@ -58,6 +58,7 @@ export default async function DiagramPage({ params, searchParams }: Props) {
         crumbs={[["Dashboard", "/dashboard"], [repo.full_name, `/repos/${repo.id}`], ["Map"]]}
         title="Map of your code"
         lead="Each box is an area of your code. Red arrows are rule breaks."
+        actions={<a className="btn secondary" href={`/repos/${repo.id}/diagram/edit`}>Change the rules on the map</a>}
       />
       <RepoTabs id={repo.id} current="diagram" active={repo.status === "active"} manager={manager} />
     </>

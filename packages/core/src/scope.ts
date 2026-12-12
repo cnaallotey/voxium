@@ -28,6 +28,11 @@ export class Scope {
     if ((this.names.get(name) ?? "local") === "local") this.names.set(name, kind);
   }
 
+  /** Whether this scope itself declares a name. */
+  has(name: string): boolean {
+    return this.names.has(name);
+  }
+
   /** What was looked up is forgotten once more is declared. */
   forget(): void {
     this.known.clear();

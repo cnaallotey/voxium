@@ -21,7 +21,7 @@ export function isConfigPath(p: string): boolean {
   return name === "package.json" || name === "pnpm-workspace.yaml" || name === "lerna.json" || /^[tj]sconfig[^/]*\.json$/.test(name);
 }
 
-export const RESOLVE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".json"];
+export const RESOLVE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".json"];
 /** The endings Node's require() tries, in its order, including those of type stripping. */
 const NODE_EXT = [".js", ".json", ".node", ".cts", ".ts", ".mts"];
 
@@ -89,6 +89,12 @@ export function within(dir: string, rel: string): string | null {
 }
 
 /** Every folder a path is in, the root first. */
+const SVELTE_CONFIGS = ["svelte.config.js", "svelte.config.mjs", "svelte.config.cjs", "svelte.config.ts"];
+const SVELTE_LIB: Array<[string, string[]]> = [
+  ["$lib", ["src/lib"]],
+  ["$lib/*", ["src/lib/*"]],
+];
+
 function ancestors(file: string): string[] {
   const parts = file.split("/").slice(0, -1);
   return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))];
@@ -734,6 +740,7 @@ export class Resolver {
       }
     }
     if (this.aliasEntries.length) this.mapped(this.aliasEntries, "", name, out, "voxium/architecture.json");
+    if (name === "$lib" || name.startsWith("$lib/")) this.svelteLib(from, name, out);
     const scopes = ancestors(from).map((d) => this.scopes.get(d)).filter((s): s is Scope => s !== undefined);
     if (name.startsWith("#")) {
       for (const s of scopes) if (s.imports) this.fromImports(s.imports, name, out, from, depth);
@@ -754,6 +761,23 @@ export class Resolver {
     const result = finish(out);
     if (depth === 0) this.memo.set(key, result);
     return result;
+  }
+
+  /**
+   * SvelteKit's $lib: the src/lib folder of the app a file is in, the nearest folder above it with a svelte.config, as
+   * SvelteKit's Vite plugin resolves it whether or not a tsconfig says so.
+   */
+  private svelteLib(from: string, name: string, out: Candidates): void {
+    const inTree = (p: string) => Object.hasOwn(this.input.files, p) || !!this.input.paths?.has(p);
+    for (const dir of ancestors(from).reverse()) {
+      const config = SVELTE_CONFIGS.map((c) => (dir ? `${dir}/${c}` : c)).find(inTree);
+      if (!config) continue;
+      if (/\b(?:alias|files)\s*:/.test(this.input.files[config] ?? "")) {
+        this.notes.add(`${config} may set where $lib and other aliases of SvelteKit lead, which is not read: add them to aliases in voxium/architecture.json`);
+      }
+      this.mapped(SVELTE_LIB, dir, name, out, config);
+      return;
+    }
   }
 
   /** Every target of an exports or imports entry, or none with a gap at its package.json when they nest too deeply. */

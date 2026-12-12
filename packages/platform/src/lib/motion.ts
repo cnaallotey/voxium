@@ -15,6 +15,14 @@ export const SNAP = cubicBezier(0.2, 0.8, 0.2, 1);
 export const SWAY = "inOutSine";
 
 export const REDUCED = "(prefers-reduced-motion: reduce)";
+/**
+ * Phones and touch tablets: small screens or no hover with a coarse pointer. Their processors are slow and Safari draws
+ * SVG filters on the CPU, so there the scenes keep their entrances and taps but not the loops that run on their own.
+ */
+export const LIGHT = "(max-width: 760px), (hover: none) and (pointer: coarse)";
+
+/** Whether this is a phone or touch tablet (LIGHT). Scopes are rebuilt when it changes. */
+export const light = () => typeof window !== "undefined" && window.matchMedia(LIGHT).matches;
 
 type Root = RefObject<HTMLElement | SVGElement | null>;
 /** Builds the animations of a root. It may return a cleanup for what anime.js does not undo itself, such as listeners. */
@@ -23,7 +31,7 @@ export type Build = (scope: Scope, root: HTMLElement | SVGElement) => void | (()
 function run(root: Root, build: Build): (() => void) | undefined {
   const el = root.current;
   if (!el) return;
-  const scope = createScope({ root: el, mediaQueries: { reduced: REDUCED } }).add((self) => {
+  const scope = createScope({ root: el, mediaQueries: { reduced: REDUCED, light: LIGHT } }).add((self) => {
     if (!self || self.matches.reduced) return;
     return build(self, el);
   });
@@ -57,6 +65,8 @@ export function playInView(target: Element, loops: Playable[], onChange?: (seen:
   return onScroll({
     target: target as HTMLElement,
     onEnter: () => {
+      // Something hidden with display: none has no box, and anime.js counts its empty rect at the top as on screen.
+      if (!target.getClientRects().length) return;
       loops.forEach((l) => l.resume());
       onChange?.(true);
     },

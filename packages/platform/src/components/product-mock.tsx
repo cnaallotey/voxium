@@ -2,7 +2,7 @@
 
 import { animate, createTimeline, createTimer, onScroll, stagger, svg, waapi } from "animejs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { EASE, REDUCED, SWAY, all, useMotion } from "@/lib/motion";
+import { EASE, REDUCED, SWAY, all, light, useMotion } from "@/lib/motion";
 import { Icon } from "./marketing";
 import { Mark } from "./mark";
 
@@ -194,9 +194,13 @@ export function ProductMock() {
       intro,
       waapi.animate(all(el, ".pm-card-head span i"), { opacity: [1, 0.3, 1], duration: 1600, ease: SWAY, loop: true }),
       waapi.animate(all(el, ".pm-edges path.bad"), { strokeDashoffset: [0, -16], duration: 1200, ease: "linear", loop: true }),
-      waapi.animate(all(el, ".pm-card.glass"), { filter: ["saturate(1) brightness(1)", "saturate(1.2) brightness(1.08)"], duration: 3000, ease: SWAY, loop: true, alternate: true }),
-      // A light runs along the top edge of the window.
-      animate(el, { "--edge-x": ["-30%", "100%"], "--edge-o": [0, 1, 1, 1, 1, 1, 0], duration: 6000, delay: 1500, ease: "inOutSine", loop: true }),
+      // The glass breathing and the light along the top edge repaint the window each frame, so phones skip them.
+      ...(light()
+        ? []
+        : [
+            waapi.animate(all(el, ".pm-card.glass"), { filter: ["saturate(1) brightness(1)", "saturate(1.2) brightness(1.08)"], duration: 3000, ease: SWAY, loop: true, alternate: true }),
+            animate(el, { "--edge-x": ["-30%", "100%"], "--edge-o": [0, 1, 1, 1, 1, 1, 0], duration: 6000, delay: 1500, ease: "inOutSine", loop: true }),
+          ]),
       // The tab highlight steps through the tabs, resting on each.
       animate(all(el, ".pm-tabs"), {
         "--tab-x": [0, 88, 176, 264, 352, 0].flatMap((x, i) => (i ? [{ to: `${x}px`, duration: 480, ease: EASE }, { to: `${x}px`, duration: i < 5 ? 1920 : 0 }] : [{ to: "0px", duration: 1920 }])),

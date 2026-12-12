@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata = pageMeta({ title: "For coding agents", description: "Give Claude Code, Cursor, Copilot and Codex your architecture before they write: CLAUDE.md, AGENTS.md, Cursor rules and an MCP server that checks imports, changes and calls between services.", path: "/agents", image: "agents" });
 
 const TOOLS: Array<{ name: string; text: string }> = [
-  { name: "get_architecture", text: "The whole architecture: modules, layers, rules with their rationale, and exceptions. Every tool works on TypeScript, JavaScript, Vue, Python, Go, Java, Kotlin, C#, PHP and Rust files." },
+  { name: "get_architecture", text: "The whole architecture: modules, layers, rules with their rationale, and exceptions. Every tool works on TypeScript, JavaScript, Vue, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust files." },
   { name: "get_rules_for_path", text: "What applies to the file an agent is about to edit: its module, what it may import, the naming style, where a file like it belongs, and the entry points of the modules it may use." },
   { name: "check_import", text: "Whether one import is allowed and, if not, which rule it breaks and what to import instead." },
   { name: "check_change", text: "The planned contents of the files an agent means to write, checked before it writes them, including cycles the change would add." },

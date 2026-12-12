@@ -6,7 +6,8 @@ import { code, plain } from "./markdown";
 import { openRepo, type OpenRepo } from "./open-repo";
 import { rulesHash } from "./proposals";
 import type { D1Database } from "./d1";
-import { listPeople, type SetupDraftRow } from "./store";
+import { leaderScopes } from "./leader-scope";
+import { listPeople, type Role, type SetupDraftRow } from "./store";
 import type { SetupAssistant } from "./setup-ai";
 import { readTarGz } from "./tar";
 
@@ -47,9 +48,14 @@ export async function openSetup(id: string): Promise<SetupAccess> {
   return { ok: true, open };
 }
 
-/** The logins of the org's current Owners and Team Leaders, who own the rules in the suggested CODEOWNERS. */
-export async function ruleOwners(db: D1Database, orgId: number): Promise<string[]> {
-  const logins = (await listPeople(db, orgId)).filter((p) => p.state === "active" && canManage(p.role)).map((p) => p.login);
+/**
+ * The logins of the org's current Owners and the Team Leaders who lead this repository, who own the rules in the
+ * suggested CODEOWNERS.
+ */
+export async function ruleOwners(db: D1Database, orgId: number, repoId: number): Promise<string[]> {
+  const scopes = await leaderScopes(db, orgId);
+  const leads = (p: { user_id: number; role: Role }) => p.role !== "team_leader" || !scopes.has(p.user_id) || scopes.get(p.user_id)!.includes(repoId);
+  const logins = (await listPeople(db, orgId)).filter((p) => p.state === "active" && canManage(p.role) && leads(p)).map((p) => p.login);
   // renderCodeowners refuses anything that is not a GitHub login, which one odd row must not turn into a failed setup.
   return logins.filter((login) => {
     try {

@@ -1,5 +1,5 @@
 import { animate, createTimeline, stagger, waapi, type AnimationParams } from "animejs";
-import { all, ms, playInView, scrub, SWAY, type Playable } from "@/lib/motion";
+import { all, light, ms, playInView, scrub, SWAY, type Playable } from "@/lib/motion";
 import { buzz, CRITTERS, tail } from "./felt-motion";
 
 /*
@@ -8,6 +8,8 @@ import { buzz, CRITTERS, tail } from "./felt-motion";
  * screen, leaves sway and bend towards and away from the reader, vines swing, dew gathers and drips, butterflies loop
  * round their box with wings beating in 3D, a dragonfly darts and hovers, and the parrot and frog do what the felt
  * ones do (felt-motion.ts). Times in data-d and data-dl (seconds) set a part's length and offset.
+ *
+ * On phones and touch tablets (LIGHT) the jungle is still: it is drawn flat there (jungle.css), fully grown.
  */
 
 type Targets = Array<HTMLElement | SVGElement>;
@@ -35,6 +37,7 @@ const flight = (key: string): AnimationParams => {
 
 /** Brings a jungle piece (.jg) to life. */
 export function jungleMotion(jg: HTMLElement) {
+  if (light()) return;
   const rig = jg.querySelector<HTMLElement>(".jg-rig");
   const leaves = all(jg, ".jg-leaf");
   const canopy = jg.classList.contains("jg-canopy");

@@ -23,6 +23,11 @@ export type Found =
 
 export interface ScannerResult {
   found: Found[];
+  /**
+   * The names the code uses but declares nowhere, each once, at its first use. Nuxt imports some of them on its own
+   * (nuxt.ts). At most MAX_FREE.
+   */
+  free?: Array<{ name: string; pos: number }>;
   /** Why the code could not be read to its end. */
   unparsed?: string;
   /** Where a syntax error was found, when that is why. */
@@ -30,6 +35,8 @@ export interface ScannerResult {
 }
 
 const MAX_GLOBS = 100;
+/** Names that a piece of code uses without declaring them, which are kept. Real code uses tens. */
+export const MAX_FREE = 2000;
 
 /**
  * Properties of require that hold data, and load nothing. Every other one whose value is used is opaque: valueOf, bind and
@@ -501,8 +508,27 @@ export function scanPieces(pieces: Array<{ code: string; grammar: Grammar; /** W
   const ways = Math.max(0, ...parsed.map((p) => p.programs.length));
   const seen = results.map(() => new Set<string>());
   for (let way = 0; way < ways; way++) {
-    const readable = parsed.flatMap((p, piece) => (p.programs.length ? [{ piece, program: p.programs[way] ?? p.programs[0], places: [] as Place[] }] : []));
-    const names = namesOf(readable.map((r) => r.program), (place, i) => void (matters(place, GLOBALS) && readable[i].places.push(place)), readable.map((r) => pieces[r.piece].grammar.goal === "script"));
+    const readable = parsed.flatMap((p, piece) => (p.programs.length ? [{ piece, program: p.programs[way] ?? p.programs[0], places: [] as Place[], refs: [] as Place[] }] : []));
+    const names = namesOf(
+      readable.map((r) => r.program),
+      (place, i) => {
+        if (matters(place, GLOBALS)) readable[i].places.push(place);
+        if (way === 0 && place.node.type === "Identifier" && isReference(place)) readable[i].refs.push(place);
+      },
+      readable.map((r) => pieces[r.piece].grammar.goal === "script"),
+    );
+    if (way === 0) {
+      for (const { piece, refs } of readable) {
+        const free = new Map<string, number>();
+        for (const { node, scope } of refs) {
+          const name: string = node.name;
+          const known = free.get(name);
+          if (known !== undefined) free.set(name, Math.min(known, node.start));
+          else if (free.size < MAX_FREE && !scope.lookup(name) && !names.roots.some((r) => r.has(name))) free.set(name, node.start);
+        }
+        if (free.size) results[piece].free = [...free].map(([name, pos]) => ({ name, pos })).sort((a, b) => a.pos - b.pos);
+      }
+    }
     for (const [i, { piece, program, places }] of readable.entries()) {
       // Names that the code gave to something that matters can be used before that.
       const given = new Set([...names.special].filter((n) => !GLOBALS.has(n)));

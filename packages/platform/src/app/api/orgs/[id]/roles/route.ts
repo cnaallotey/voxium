@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { githubStanding } from "@/lib/access";
 import { getEnv } from "@/lib/env";
+import { setLeaderRepos } from "@/lib/leader-scope";
 import { openOwnedOrg } from "@/lib/open-org";
 import { fromThisSite } from "@/lib/same-origin";
 import { audit, listPeople, setTeamLeader } from "@/lib/store";
@@ -35,6 +36,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!(await setTeamLeader(env.DB, person.user_id, org.id, role === "team_leader"))) {
       return back(page, `${person.login}'s role is already up to date.`);
     }
+    // A new Team Leader leads every repository until an Owner chooses some, and a former one keeps no list.
+    await setLeaderRepos(env.DB, org.id, person.user_id, null);
     await audit(env.DB, org.id, user.id, "role_changed", `${person.login} (${person.github_id}) to ${role}`);
     return back(page);
   } catch (err) {
