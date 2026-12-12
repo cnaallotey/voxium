@@ -9,6 +9,9 @@ import { ErrorNotice, Notice, OrgTabs, PageHeader } from "@/components/ui";
 import { BillingCard } from "@/components/billing-card";
 import { activeDevelopers, getBilling, planPrices, reviewAllowance } from "@/lib/billing";
 import { chargebeeOn } from "@/lib/chargebee";
+import { leaderRepos } from "@/lib/leader-scope";
+import { listTrackers } from "@/lib/ticket-store";
+import { OrgTrackersCard, trackerView } from "@/components/ticket-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -53,13 +56,16 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   const prices = billingOn ? await planPrices(env) : null;
   const usage = billing?.plan ? { developers: await activeDevelopers(env.DB, org.id), reviews: (await reviewAllowance(env, org.id)).used } : undefined;
   const manager = owner || role === "team_leader";
+  // Jira and Linear serve the whole organization: an Owner or a Team Leader of every repository connects them.
+  const trackers = manager ? (await listTrackers(env.DB, org.id)).map(trackerView) : [];
+  const connectsTrackers = owner || (role === "team_leader" && (await leaderRepos(env.DB, org.id, user.id)) === null);
 
   return (
     <>
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]}
         title="Settings"
-        lead="Your account details, plan, Slack messages and GitLab projects for this organization."
+        lead="Your account details, plan, Slack messages, Jira and Linear, and GitLab projects for this organization."
       />
       <OrgTabs id={org.id} current="settings" role={role} />
       <ErrorNotice error={error} />
@@ -169,6 +175,8 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
           <p className="muted small">Only an Owner can set this up.</p>
         )}
       </section>
+
+      <OrgTrackersCard orgId={org.id} trackers={trackers} canConnect={connectsTrackers} manager={manager} />
 
       <section className="card settings-card" id="gitlab">
         <h3>GitLab projects</h3>
