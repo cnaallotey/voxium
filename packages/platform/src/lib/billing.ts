@@ -137,7 +137,7 @@ export async function needPlan(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "CHARGEB
   return `${what} needs the ${PLAN_NAMES[need]} plan. An Owner can subscribe on the organization's settings page.`;
 }
 
-/** Private repositories and GitLab projects of the organization that Voxium checks, besides the repository `except`. */
+/** Private repositories, GitLab projects and Bitbucket repositories of the organization that Voxium checks, besides the repository `except`. */
 async function privateInUse(db: D1Database, orgId: number, except: number | null): Promise<number> {
   const repos = await db
     .prepare(
@@ -147,7 +147,8 @@ async function privateInUse(db: D1Database, orgId: number, except: number | null
     .bind(orgId, except ?? -1)
     .first<{ n: number }>();
   const gitlab = await db.prepare("SELECT COUNT(*) AS n FROM gitlab_projects WHERE org_id = ? AND is_private = 1").bind(orgId).first<{ n: number }>();
-  return (repos?.n ?? 0) + (gitlab?.n ?? 0);
+  const bitbucket = await db.prepare("SELECT COUNT(*) AS n FROM bitbucket_repos WHERE org_id = ? AND is_private = 1").bind(orgId).first<{ n: number }>();
+  return (repos?.n ?? 0) + (gitlab?.n ?? 0) + (bitbucket?.n ?? 0);
 }
 
 async function inUse(db: D1Database, repoId: number): Promise<boolean> {
@@ -172,13 +173,16 @@ export async function privateRepoBlocked(env: Pick<Env, "DB" | "CHARGEBEE_SITE" 
   return (await privateInUse(env.DB, orgId, repo.id)) >= FREE_PRIVATE;
 }
 
-/** Whether the free plan stops the organization from connecting another private or internal GitLab project. */
+/** Whether the free plan stops the organization from connecting another private or internal GitLab project, or private Bitbucket repository. */
 export async function privateGitlabBlocked(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "CHARGEBEE_API_KEY">, orgId: number, isPrivate: boolean): Promise<boolean> {
   if (!isPrivate) return false;
   const e = await entitlement(env, orgId);
   if (!e.enforced || e.plan !== "free") return false;
   return (await privateInUse(env.DB, orgId, null)) >= FREE_PRIVATE;
 }
+
+/** The same limit, for a Bitbucket repository: every private repository Voxium checks counts, wherever it is. */
+export const privateBitbucketBlocked = privateGitlabBlocked;
 
 const iso = (seconds: number | undefined) => (seconds ? new Date(seconds * 1000).toISOString() : null);
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const SITE_NAME = "Voxium";
 export const SITE_DESCRIPTION =
-  "Architecture guardrails for teams that ship with coding agents: define your architecture once, give it to Claude Code, Cursor and Codex, and check every pull request on GitHub and GitLab.";
+  "Architecture guardrails for teams that ship with coding agents: define your architecture once, give it to Claude Code, Cursor and Codex, and check every pull request on GitHub, GitLab and Bitbucket.";
 
 /** Bump when public/og is redrawn, so link previews that cached the old picture fetch the new one. */
 export const OG_VERSION = 2;

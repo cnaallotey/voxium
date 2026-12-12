@@ -123,6 +123,7 @@ const FAQS: Record<string, Array<[string, string]>> = {
     ["We have many repositories. Does that work?", "Yes. Describe your services once on the System page: which repository each lives in, the APIs it offers and who uses them. Each repository takes its part through a pull request, and a breaking change then names the services in other repositories it would break."],
     ["Can it stop services writing each other's tables?", "Yes. List your tables on the System page, each with the service that owns it. Voxium reads the SQL in your code and migrations and the calls of ORMs such as Prisma, Drizzle, SQLAlchemy and GORM, and a pull request that writes a table another service owns fails. Topics and buckets work the same way. Writes there today can be kept as known issues."],
     ["Does it work with GitLab?", "Yes, for merge requests on GitLab.com or your own GitLab: create a workspace, connect a project with an access token, and each merge request gets the voxium/rules status and a note. Proposals and setup from the browser are for GitHub."],
+    ["And Bitbucket?", "Yes, for pull requests on Bitbucket Cloud: connect a repository with an access token, and each pull request gets the voxium/rules build status and one comment that is kept up to date."],
     ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. Then you connect GitHub or GitLab, and invite your team."],
     ["What if Voxium is down?", "The rules live in voxium/architecture.json in your repository, so the CLI and CI keep enforcing them without the platform."],
   ],
@@ -185,7 +186,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               for coding agents
             </p>
             <p className="live">
-              <i aria-hidden="true" /> Checking pull requests on GitHub and GitLab
+              <i aria-hidden="true" /> Checking pull requests on GitHub, GitLab and Bitbucket
             </p>
           </div>
           <div className="mk-hero-bottom">

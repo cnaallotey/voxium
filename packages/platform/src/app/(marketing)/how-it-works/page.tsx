@@ -77,6 +77,7 @@ const MORE: Array<[IconName, string, string]> = [
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
   ["branch", "GitLab merge requests", "Connect a project on GitLab.com or your own GitLab with an access token. Each merge request gets the voxium/rules status and a note."],
+  ["branch", "Bitbucket pull requests", "Connect a repository on Bitbucket Cloud with an access token. Each pull request gets the voxium/rules build status and a comment."],
   ["chart", "Change the rules on the map", "Drag modules between layers, forbid or allow the imports drawn between them, rename or split a module. It goes out as a proposal, never straight to your branch."],
   ["shield", "Owners for each module", "Name the people or GitHub teams who own a module. Their review approves a change to that module's own rules, read from the base branch so nobody can make themselves an owner."],
   ["lock", "Team Leaders by repository", "Limit a Team Leader to the repositories they lead. Everywhere else they are a Member, for approving and every other action."],
@@ -163,7 +164,7 @@ export default async function HowItWorks() {
             n="03"
             label="On every pull request"
             title="What a pull request goes through."
-            sub="The same check runs on GitHub and GitLab, and the CLI runs it in CI or before a commit, from the rules in your repository."
+            sub="The same check runs on GitHub, GitLab and Bitbucket, and the CLI runs it in CI or before a commit, from the rules in your repository."
           />
           <div className="mk-pr-flow">
             <Timeline steps={PR_FLOW} />

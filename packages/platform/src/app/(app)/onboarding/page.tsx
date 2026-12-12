@@ -65,16 +65,18 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
           <span className="onboard-ic" aria-hidden="true">
             <Icon name="branch" size={22} />
           </span>
-          <h2>GitLab</h2>
+          <h2>GitLab and Bitbucket</h2>
           <p className="muted">
-            For GitLab.com or your own GitLab. Create a workspace for your team, then connect a project with an access token to check every merge
-            request.
+            For GitLab.com or your own GitLab, and for Bitbucket Cloud. Create a workspace for your team, then connect a project or repository with
+            an access token to check every merge request and pull request.
           </p>
           {workspaces.length > 0 && (
             <ul className="settings-links">
               {workspaces.map((w) => (
                 <li key={w.id}>
-                  <a href={`/orgs/${w.id}/settings#gitlab`}>Connect a project to {w.account_login}</a>
+                  <a href={`/orgs/${w.id}/settings#gitlab`}>Connect a GitLab project to {w.account_login}</a>
+                  {" · "}
+                  <a href={`/orgs/${w.id}/settings#bitbucket`}>Connect a Bitbucket repository</a>
                 </li>
               ))}
             </ul>

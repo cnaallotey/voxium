@@ -5,6 +5,7 @@ import { getOrg, getRole, latestOrgRuleSet, listReposForUser } from "@/lib/store
 import { getNotifications } from "@/lib/notify";
 import { openMemberOrg } from "@/lib/open-org";
 import { listGitlabProjects } from "@/lib/gitlab-store";
+import { listBitbucketRepos } from "@/lib/bitbucket-store";
 import { ErrorNotice, Notice, OrgTabs, PageHeader } from "@/components/ui";
 import { BillingCard } from "@/components/billing-card";
 import { activeDevelopers, getBilling, planPrices, reviewAllowance } from "@/lib/billing";
@@ -46,7 +47,9 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   const owner = role === "owner";
   const notify = await getNotifications(env.DB, org.id);
   // The organization's GitLab projects are listed only for someone GitHub confirms right now is one of its people.
-  const gitlab = (await openMemberOrg(org.id)) ? await listGitlabProjects(env.DB, org.id) : [];
+  const member = await openMemberOrg(org.id);
+  const gitlab = member ? await listGitlabProjects(env.DB, org.id) : [];
+  const bitbucket = member ? await listBitbucketRepos(env.DB, org.id) : [];
   const { error, sent, subscribed } = (await searchParams) ?? {};
   const billingOn = chargebeeOn(env);
   const billing = billingOn ? await getBilling(env.DB, org.id) : null;
@@ -59,7 +62,7 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]}
         title="Settings"
-        lead="Your account details, plan, Slack messages and GitLab projects for this organization."
+        lead="Your account details, plan, Slack messages, GitLab projects and Bitbucket repositories for this organization."
       />
       <OrgTabs id={org.id} current="settings" role={role} />
       <ErrorNotice error={error} />
@@ -216,6 +219,55 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
           </form>
         ) : (
           <p className="muted small">Only an Owner or Team Leader can connect projects.</p>
+        )}
+      </section>
+
+      <section className="card settings-card" id="bitbucket">
+        <h3>Bitbucket repositories</h3>
+        <p className="muted small">
+          Connect repositories on Bitbucket Cloud. Voxium checks each pull request and comments on it. <a href="/docs/bitbucket">How it works</a>
+        </p>
+        {bitbucket.length > 0 && (
+          <ul className="settings-links">
+            {bitbucket.map((r) => (
+              <li key={r.id}>
+                <a href={`/bitbucket/${r.id}`}>{r.full_name}</a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {manager ? (
+          <form method="post" action={`/api/orgs/${org.id}/bitbucket`}>
+            <input type="hidden" name="action" value="connect" />
+            <label>
+              Workspace
+              <input type="text" name="workspace" placeholder="workspace" required maxLength={62} />
+            </label>
+            <label>
+              Repository
+              <input type="text" name="repository" placeholder="repository" required maxLength={100} />
+            </label>
+            <label>
+              Repository access token <span className="muted small">(or a workspace access token)</span>
+              <input type="password" name="token" required autoComplete="off" maxLength={500} />
+            </label>
+            <p className="muted small">
+              The token is stored encrypted. Voxium only uses it to read pull requests, post results and manage its own webhook.
+            </p>
+            <details>
+              <summary className="muted small">Technical details</summary>
+              <p className="muted small">
+                The token needs the scopes Repositories: Read and Admin, Pull requests: Write and Webhooks: Read and write. The rules must be in{" "}
+                <code>voxium/architecture.json</code> on the main branch: run <code>voxium init</code> there first. Each pull request gets the{" "}
+                <code>voxium/rules</code> build status.
+              </p>
+            </details>
+            <div className="form-actions">
+              <button type="submit">Connect this Bitbucket repository</button>
+            </div>
+          </form>
+        ) : (
+          <p className="muted small">Only an Owner or Team Leader can connect repositories.</p>
         )}
       </section>
 

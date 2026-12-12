@@ -29,7 +29,7 @@ const DATA: Array<[string, string, string]> = [
   ["What you write", "Proposals, the reasons for approvals and rejections, organization rule sets and their notes, setup drafts", "From you, in the service or in proposal files in your pull requests"],
   ["Decisions and the audit log", "Who changed, approved or merged what, and when", "Recorded as you use the service"],
   ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
-  ["Developers counted for billing", "The GitHub or GitLab id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
+  ["Developers counted for billing", "The GitHub, GitLab or Bitbucket id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
   ["Billing", "An organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices are kept by Chargebee, not by Voxium", "From Chargebee, when an Owner subscribes or the subscription changes"],
   ["Your visit, through Ringline", "The pages you open (never the query string), clicks repeated quickly on one element, the names of form fields that were rejected (never what you typed), requests that failed, and time on a page without input. If you are signed in, your account id and name. If you are offered a call: whether you accepted, and the call's time and length", "From your browser, while you use the site and the service"],
 ];
@@ -114,6 +114,7 @@ export default function Privacy() {
           GitLab, or the GitLab instance an organization names, when it connects a project: Voxium reads from it and writes commit statuses and
           comments to it.
         </li>
+        <li>Bitbucket, when an organization connects a repository: Voxium reads from it and writes build statuses and comments to it.</li>
         <li>
           Slack, when an organization's Owner connects a channel: it receives notifications that name repositories, rules, files and the people who
           proposed changes, never code.

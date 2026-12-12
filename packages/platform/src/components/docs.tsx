@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
 import { aiHelp } from "./docs-ai";
+import { bitbucket } from "./docs-bitbucket";
 import { Code, Note } from "./docs-bits";
 import { owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
@@ -40,7 +41,7 @@ const gettingStarted: Guide = {
       <h2 id="install">Install the GitHub App</h2>
       <p>
         Create an account with your email, GitHub, GitLab or Google. On the onboarding page, connect GitHub and install the Voxium app on your
-        account or organization, for the repositories you choose. For GitLab, see <a href="/docs/gitlab">GitLab</a>. The repositories appear on
+        account or organization, for the repositories you choose. For GitLab, see <a href="/docs/gitlab">GitLab</a>; for Bitbucket, <a href="/docs/bitbucket">Bitbucket</a>. The repositories appear on
         the dashboard. What you can see and do follows what GitHub reports: an admin of the organization, or the holder of a personal account, is an
         Owner. Nobody becomes Owner by signing in first.
       </p>
@@ -1563,7 +1564,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 
 export const GUIDES: Guide[] = [
   gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, organizations,
-  gitlab, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
+  gitlab, bitbucket, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
