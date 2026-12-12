@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run the Voxium extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/vscode", "${workspaceFolder}"],
+      "outFiles": ["${workspaceFolder}/packages/vscode/dist/**/*.js", "${workspaceFolder}/packages/vscode/dist/**/*.cjs"],
+      "preLaunchTask": "Build the Voxium extension"
+    }
+  ]
+}

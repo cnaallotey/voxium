@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build the Voxium extension",
+      "type": "shell",
+      "command": "npm run build -w @voxium/core && npm run build -w voxium-vscode",
+      "problemMatcher": "$tsc",
+      "group": "build"
+    }
+  ]
+}
