@@ -1032,6 +1032,9 @@ const ci: Guide = {
         <code>core.hooksPath</code> at it, so a pull request that edits it runs nothing on your machine:
       </p>
       <Code>{`cp voxium/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit`}</Code>
+      <p>
+        To see violations even earlier, as you type, use the <a href="/docs/vscode">VS Code extension</a>.
+      </p>
 
       <h2 id="depcruise">dependency-cruiser</h2>
       <p>
@@ -1114,6 +1117,10 @@ const organizations: Guide = {
           <strong>Email:</strong> anyone can ask for a weekly digest in their account settings: for each repository they can open, its new violations
           and debt, the proposals waiting and what runs out soon. It needs the operator to set up Cloudflare Email Routing, which only sends to
           verified addresses.
+        </li>
+        <li>
+          <strong>Jira and Linear:</strong> on the Team plan, known issues and approved rule changes become tickets, resolved when the debt is paid. See{" "}
+          <a href="/docs/tickets">Jira and Linear tickets</a>.
         </li>
       </ul>
 

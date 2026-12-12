@@ -124,12 +124,15 @@ const FAQS: Record<string, Array<[string, string]>> = {
     ["Can it stop services writing each other's tables?", "Yes. List your tables on the System page, each with the service that owns it. Voxium reads the SQL in your code and migrations and the calls of ORMs such as Prisma, Drizzle, SQLAlchemy and GORM, and a pull request that writes a table another service owns fails. Topics and buckets work the same way. Writes there today can be kept as known issues."],
     ["Does it work with GitLab?", "Yes, for merge requests on GitLab.com or your own GitLab: create a workspace, connect a project with an access token, and each merge request gets the voxium/rules status and a note. Proposals and setup from the browser are for GitHub."],
     ["And Bitbucket?", "Yes, for pull requests on Bitbucket Cloud: connect a repository with an access token, and each pull request gets the voxium/rules build status and one comment that is kept up to date."],
-    ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. Then you connect GitHub or GitLab, and invite your team."],
+    ["Does it work with Jira or Linear?", "Yes, on the Team plan. Known issues, grouped by rule and module, and approved rule changes become tickets in the project or team each repository chooses, and a ticket is resolved when its debt is paid. Tickets name rules and modules, never code."],
+    ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. Then you connect GitHub, GitLab or Bitbucket, and invite your team."],
     ["What if Voxium is down?", "The rules live in voxium/architecture.json in your repository, so the CLI and CI keep enforcing them without the platform."],
   ],
   Agents: [
     ["Which agents does it work with?", "Claude Code, Cursor, Copilot, Codex and any agent that reads AGENTS.md or speaks MCP."],
     ["Can an agent loosen the rules to make its code pass?", "Not quietly. A pull request that changes the rules, the baseline, the check's workflow or the rules block in CLAUDE.md fails until an Owner or Team Leader approves that exact commit."],
+    ["Which agent breaks our rules most?", "The Coding agents report shows it, for a repository or the whole organization: pull requests by Claude Code, Copilot, Cursor, Devin, Codex and others, how often each breaks a rule, which rules, and the trend by week. Voxium tells the agent from the author, the commits, the branch name and the description, never from the code."],
+    ["Can developers see a violation before they push?", "Yes. The CLI checks staged files before a commit, and the VS Code extension marks a violation as you type, with the rule, its reason and a fix. The extension reads the rules and your files on your machine and sends nothing. It is not on the Marketplace yet: build it from the Voxium repository."],
     ["Can an agent approve a change?", "No. Approving takes a signed in browser session in Voxium, so a GitHub token, such as an agent's, can propose but never approve."],
   ],
   "Privacy and control": [

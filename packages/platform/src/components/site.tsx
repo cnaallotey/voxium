@@ -53,7 +53,7 @@ export function Cta({
       <h2>{title}</h2>
       <p className="muted">
         {children ??
-          "Create an account, connect GitHub or GitLab, and review what Voxium infers. Nothing is written until you open the setup pull request."}
+          "Create an account, connect GitHub, GitLab or Bitbucket, and review what Voxium infers. Nothing is written until you open the setup pull request."}
       </p>
       <div className="form-actions">
         <a className="btn" href="/signup">

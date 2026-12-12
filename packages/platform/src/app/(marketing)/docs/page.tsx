@@ -6,7 +6,7 @@ import { Icon } from "@/components/marketing";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Docs", description: "Guides to setting up Voxium, writing architecture rules and changing them on the map, API contracts, pull requests, owners, paying down debt with AI, coding agents and MCP, GitLab, Svelte, Astro and Nuxt, Python, Go, Java and Kotlin, C#, PHP, Rust, the CLI and CI.", path: "/docs", image: "docs" });
+export const metadata = pageMeta({ title: "Docs", description: "Guides to setting up Voxium, writing architecture rules and changing them on the map, API contracts, pull requests, owners, paying down debt with AI, coding agents and MCP, the Coding agents report, the VS Code extension, GitLab, Bitbucket, Jira and Linear, Svelte, Astro and Nuxt, Python, Go, Java and Kotlin, C#, PHP, Rust, the CLI and CI.", path: "/docs", image: "docs" });
 
 export default function Docs() {
   return (

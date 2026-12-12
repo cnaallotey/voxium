@@ -23,7 +23,7 @@ const LOOP: Array<[IconName, string, string]> = [
 ];
 
 const SETUP: Array<[string, string]> = [
-  ["Connect GitHub or GitLab", "Sign up with an email address, GitHub, GitLab or Google. Install the Voxium GitHub App on the repositories you choose, or connect a GitLab project with an access token."],
+  ["Connect GitHub, GitLab or Bitbucket", "Sign up with an email address, GitHub, GitLab or Google. Install the Voxium GitHub App on the repositories you choose, or connect a GitLab project or a Bitbucket repository with an access token."],
   ["Review the draft", "Voxium infers the architecture from the default branch and shows each module's files, how cleanly each layer points down, and each rule's violations today."],
   ["Open the setup pull request", "It adds voxium/architecture.json, the baseline, the agent rules and a suggested CODEOWNERS naming your Team Leaders. Nothing is written before you open it."],
   ["Merge, and require the check", "Require voxium/rules, with the Voxium app as its source, in branch protection. From then on every pull request is judged."],
@@ -83,6 +83,9 @@ const MORE: Array<[IconName, string, string]> = [
   ["lock", "Team Leaders by repository", "Limit a Team Leader to the repositories they lead. Everywhere else they are a Member, for approving and every other action."],
   ["spark", "Pay down debt with AI", "Pick rules with known issues. Claude proposes fixes, Voxium keeps only those that break nothing by its own rules, and opens one pull request for a person to merge."],
   ["terminal", "Twelve languages", "TypeScript, JavaScript and React, Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
+  ["bot", "Which agent broke what", "Pull requests by Claude Code, Copilot, Cursor, Devin, Codex and others, how often each breaks a rule, which rules, and whether it is getting better, for a repository or the whole organization."],
+  ["eye", "Violations in VS Code", "The extension marks a violation as you type, with the rule, its reason and a fix, and warns about an import before you add it. It runs on your machine and sends nothing."],
+  ["file", "Tickets in Jira and Linear", "Known issues and approved rule changes become tickets in the project or team each repository chooses, without duplicates, and are resolved when the debt is paid."],
   ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
   ["cycle", "Fix and preview in bulk", "See what a proposed rule would fail before it is proposed, and point every import that skips a module's entry at it in one pull request."],
 ];

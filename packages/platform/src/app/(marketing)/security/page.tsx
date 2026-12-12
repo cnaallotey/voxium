@@ -34,6 +34,7 @@ const STORED: Array<[string, string]> = [
   ["Jira and Linear, if you connect them", "The site, the name of the account and its API token or key, encrypted, and for each ticket Voxium made its id, key and address. Tickets name repositories, rules and modules, with counts and a proposal's words, never code."],
   ["Repository tokens, if you make one", "Only a SHA-256 hash and the first characters, to tell tokens apart; the token itself is shown once. Each expires within a year and does one job: report agent sessions and, if you allow it, use the hosted MCP server."],
   ["Which coding agent opened a pull request", "Told from the author, the commit messages, the branch name and the description when the pull request is checked. Voxium keeps only the agent's name and which of those told it, never the messages or the description."],
+  ["Nothing from the VS Code extension", "It reads the rules and your files on your machine and checks them there. It sends nothing to Voxium or anyone else."],
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
   ["Your system map, if you draw one", "Your services, the repositories they live in, the API contracts between them and who owns each table, topic and bucket. A repository's name is shown only to people who can open it."],
   ["Billing, on a paid plan", "The organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices stay with Chargebee, our billing provider."],

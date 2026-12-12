@@ -23,13 +23,14 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     unit: " / month",
     for: "For solo developers, open source, and trying Voxium.",
     items: [
-      "The CLI and the MCP server, on any repository, offline",
-      "The platform on public repositories, and one private repository or GitLab project",
+      "The CLI, the MCP server and the VS Code extension, on any repository, offline",
+      "The platform on public repositories, and one private repository, GitLab project or Bitbucket repository",
       "Setup from the browser, with a visual review of the draft",
       "Pull request checks, statuses and comments on the line",
       "Proposals approved in Voxium, drawn on the map or in a form, and a decision log",
       "Owners for each module, and Team Leaders by repository",
       "Drift history, the diagram and the audit log",
+      "The Coding agents report",
     ],
   },
   {
@@ -41,7 +42,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     plan: "team",
     items: [
       "Everything in Free",
-      "Private repositories and GitLab projects without a limit",
+      "Private repositories, GitLab projects and Bitbucket repositories without a limit",
       "Advisory AI review of pull requests, if you turn it on: 300 a month",
       "Debt paid down with AI, in a pull request Voxium checks first",
       "Slack notifications",
@@ -68,15 +69,16 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
 
 type Has = boolean | string;
 const COMPARE: Array<[string, Has, Has, Has]> = [
-  ["The CLI and MCP server, offline", true, true, true],
+  ["The CLI, the MCP server and the VS Code extension, offline", true, true, true],
   ["Public repositories", true, true, true],
-  ["Private repositories and GitLab projects", "1", "No limit", "No limit"],
+  ["Private repositories, GitLab projects and Bitbucket repositories", "1", "No limit", "No limit"],
   ["Developers included", "No limit", `${PLAN_LIMITS.team.developers}`, `${PLAN_LIMITS.org.developers}`],
   ["Setup, pull request checks and comments", true, true, true],
   ["Proposals, approvals and the decision log", true, true, true],
   ["Changing the rules on the map", true, true, true],
   ["Module owners and Team Leaders by repository", true, true, true],
   ["Drift history, the diagram, the overview and the audit log", true, true, true],
+  ["The Coding agents report", true, true, true],
   ["The weekly email", true, true, true],
   ["Advisory AI reviews of pull requests, a month", false, PLAN_LIMITS.team.reviews.toLocaleString("en-US"), PLAN_LIMITS.org.reviews.toLocaleString("en-US")],
   ["Debt paid down with AI, counted as AI reviews", false, true, true],

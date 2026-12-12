@@ -105,7 +105,7 @@ const COVERAGE: Array<[string, string, string[]]> = [
   ["01", "Languages", ["TypeScript", "JavaScript", "React", "Vue", "Nuxt", "Svelte", "Astro", "Python", "Go", "Java", "Kotlin", "C#", "PHP", "Rust"]],
   ["02", "Agents", ["Claude Code", "Cursor", "Copilot", "Codex", "AGENTS.md", "Any MCP client"]],
   ["03", "Contracts and data", ["OpenAPI", "protobuf", "JSON Schema", "SQL", "Prisma", "Drizzle", "SQLAlchemy", "GORM"]],
-  ["04", "Where it runs", ["GitHub", "GitLab.com", "Your own GitLab", "Bitbucket Cloud", "CI", "Pre-commit", "Offline CLI"]],
+  ["04", "Where it runs", ["GitHub", "GitLab.com", "Your own GitLab", "Bitbucket Cloud", "CI", "Pre-commit", "VS Code", "Offline CLI"]],
 ];
 
 /** What Voxium reads and where it runs, as four columns of tags between hairlines. */
