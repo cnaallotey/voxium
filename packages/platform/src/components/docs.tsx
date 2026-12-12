@@ -3,6 +3,7 @@ import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
 import { aiHelp } from "./docs-ai";
 import { bitbucket } from "./docs-bitbucket";
+import { vscodeGuide } from "./docs-editor";
 import { Code, Note } from "./docs-bits";
 import { owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
@@ -1563,7 +1564,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, organizations,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, vscodeGuide, organizations,
   gitlab, bitbucket, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];

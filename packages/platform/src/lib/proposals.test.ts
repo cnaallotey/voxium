@@ -2084,8 +2084,8 @@ describe("the docs", () => {
     const index = renderToStaticMarkup(DocsPage());
     for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
     expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
-    // The map editor, owners, debt paydown and Svelte, Astro and Nuxt each have a guide.
-    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
+    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, and the VS Code extension each have a guide.
+    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
     for (const g of GUIDES) {
       const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
       expect(page).toContain(g.title);

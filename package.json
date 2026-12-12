@@ -8,7 +8,7 @@
   "scripts": {
     "build": "npm run build -w @voxium/core && npm run build -w voxium",
     "package:cli": "npm run build -w @voxium/core && node packages/cli/scripts/package.mjs",
-    "test": "npm run test -w @voxium/core && npm run test -w voxium && npm run test -w @voxium/platform"
+    "test": "npm run test -w @voxium/core && npm run test -w voxium && npm run test -w @voxium/platform && npm run test -w voxium-vscode"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
