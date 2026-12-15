@@ -130,6 +130,7 @@ describe("reading Ruby", () => {
       "1 reflect", "2 reflect", "3 reflect", "4 reflect", "5 reflect",
     ]);
     expect(opaque("send(:require, x)\nfiles.each(&method(:require))\nobj.public_send(:const_get, x)")).toEqual(["1 require_value", "2 require_value", "3 reflect"]);
+    expect(opaque("alias r require_relative\nalias :q :require\nalias_method :p, :require\nalias_method(:o, :require)\nalias reload load\nalias old new")).toEqual(["1 require_value", "2 require_value", "3 require_value", "4 require_value"]);
     expect(refs("'Billing::Invoice'.constantize\nObject.const_get(:Order)\nBilling.const_get('Refund')\nconst_get(:Own)")).toEqual(["::Billing::Invoice", "Object", "::Order", "Billing", "Billing::Refund", "Own"]);
     expect(opaque("'Billing::Invoice'.constantize\nObject.const_get(:Order)")).toEqual([]);
   });

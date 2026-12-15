@@ -512,6 +512,10 @@ export function scanRuby(code: string, file = ""): RubyScan {
       if (!is(m, "s") || toks[m].subs) continue;
       if (LOADERS.has(toks[m].v)) addOpaque(tk.line, "require_value");
       else if (/^(?:safe_)?constantize$|^const_get$/.test(toks[m].v)) addOpaque(tk.line, "reflect");
+    } else if (v === "alias" || v === "alias_method") {
+      // Another name for require: what is called by it is not followed. A class may well have a load of its own.
+      const m = v === "alias" ? j + 2 : punct(j + 1, "(") ? j + 4 : j + 3;
+      if (toks[m]?.v === "require" || toks[m]?.v === "require_relative") addOpaque(tk.line, "require_value");
     } else if (ROOT_LISTS.has(v) && member(j)) {
       const m = punct(j + 1, "<<", "+=", "=") ? j + 2 : punct(j + 1, ".") && is(j + 2, "id") && /^(?:unshift|push|prepend|append|concat|<<)$/.test(toks[j + 2].v) ? j + 3 : -1;
       if (m !== -1 && !addRoots(m, "autoload")) addOpaque(tk.line, "glob");
