@@ -41,7 +41,7 @@ async function gl(c: GlClient, path: string, init: RequestInit = {}): Promise<Re
   return fetch(`${c.base}/api/v4${path}`, {
     ...init,
     headers: { "PRIVATE-TOKEN": c.token, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}), ...(init.headers ?? {}) },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }

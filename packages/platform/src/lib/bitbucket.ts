@@ -41,7 +41,7 @@ async function bb(c: Pick<BbClient, "token">, path: string, init: RequestInit = 
   return fetch(`${API}${path}`, {
     ...init,
     headers: { authorization: `Bearer ${c.token}`, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}), ...(init.headers ?? {}) },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
@@ -136,7 +136,7 @@ export async function fetchArchive(c: BbClient, sha: string): Promise<ReadableSt
   if (to) {
     const u = new URL(to, WEB);
     if (u.protocol !== "https:" || !/(^|\.)bitbucket\.org$|^bbuseruploads\.s3\.amazonaws\.com$/.test(u.hostname)) throw new BitbucketError("Bitbucket sent the archive somewhere unexpected.");
-    res = await fetch(u, { redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   }
   if (!res.ok || !res.body) throw new BitbucketError(`Bitbucket archive failed: ${res.status}`, res.status);
   return res.body;

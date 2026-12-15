@@ -63,7 +63,7 @@ function counter(f: Fetch) {
   let n = 0;
   const send: Fetch = (input, init) => {
     n++;
-    return f(input, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" });
+    return f(input, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "manual" });
   };
   return { send, count: () => n };
 }

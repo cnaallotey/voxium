@@ -160,7 +160,7 @@ export async function postChat(kind: ChatKind, url: string, text: string): Promi
       headers: { "content-type": "application/json" },
       body: JSON.stringify(CHANNEL[kind].body(text)),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-      redirect: "error",
+      redirect: "manual",
     });
     return res.ok;
   } catch (err) {
