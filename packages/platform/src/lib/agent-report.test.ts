@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agentReport, buildAgentReport, readAgentChecks, type CheckRow } from "./agent-report";
+import { saveBitbucketCheck } from "./bitbucket-store";
+import { saveGitlabCheck } from "./gitlab-store";
 import { saveAnalysis } from "./store";
 import { reportStory } from "../components/agent-report";
 import { database } from "./test-db";
@@ -126,6 +128,31 @@ describe("readAgentChecks", () => {
     const report = await agentReport(db, [1, 2], NOW);
     expect(report.agents.map((a) => [a.id, a.prs, a.broke])).toEqual([["claude", 1, 1]]);
     expect(report.rules.map((r) => r.id)).toEqual(["CYCLE01", "LAYER01"]);
+  });
+});
+
+describe("merge requests and Bitbucket pull requests", () => {
+  it("count beside GitHub's, each host's numbers kept apart, only when asked for", async () => {
+    const { db, raw } = database();
+    raw.exec("INSERT INTO orgs (id, installation_id, account_login, account_type) VALUES (1, 3, 'o', 'Organization')");
+    raw.exec("INSERT INTO repos (id, org_id, github_repo_id, full_name, status) VALUES (1, 1, 77, 'o/a', 'active')");
+    raw.exec("INSERT INTO gitlab_projects (id, org_id, host, project_id, path, default_branch, token_enc, hook_secret_hash) VALUES (1, 1, 'https://gitlab.com', 7, 'g/a', 'main', 'x', 'y')");
+    raw.exec("INSERT INTO bitbucket_repos (id, org_id, repo_uuid, workspace, full_name, default_branch, token_enc, hook_secret_enc) VALUES (1, 1, '{r}', 'ws', 'ws/a', 'main', 'x', 'y')");
+    const summary = (rule?: string) => ({ state: rule ? "failure" : "success", newViolations: rule ? [{ id: `${rule}:x`, ruleId: rule, severity: "block", file: "x.ts", line: 1, message: "m" }] : [] });
+    // The same repository id and the same number on every host.
+    await saveAnalysis(db, { repo_id: 1, kind: "pr_check", commit_sha: "a", pr_number: 3, summary: summary(), agent: { agent: "claude", signal: "branch" } });
+    const store = { head_sha: "h", target_branch: "main", state: "failure" as const, description: "d" };
+    await saveGitlabCheck(db, { ...store, gl_project_id: 1, mr_iid: 3, summary_json: JSON.stringify(summary("LAYER01")), agent: { agent: "claude", signal: "commit" } });
+    await saveBitbucketCheck(db, { ...store, bb_repo_id: 1, pr_id: 3, summary_json: JSON.stringify(summary("CYCLE01")), agent: { agent: "cursor", signal: "commit" } });
+    // Stored before agents were told: left out.
+    raw.exec("INSERT INTO gitlab_checks (gl_project_id, mr_iid, head_sha, target_branch, state, description, summary_json) VALUES (1, 4, 'h', 'main', 'success', 'd', '{}')");
+    for (const t of ["analyses", "gitlab_checks", "bitbucket_checks"]) raw.exec(`UPDATE ${t} SET created_at = '2026-12-10 09:00:00'`);
+
+    const all = await agentReport(db, [1], NOW, { gitlab: [1], bitbucket: [1] });
+    expect(all.agents.map((a) => [a.id, a.prs, a.broke])).toEqual([["claude", 2, 1], ["cursor", 1, 1]]);
+    expect(all.rules.map((x) => x.id)).toEqual(["CYCLE01", "LAYER01"]);
+    expect((await agentReport(db, [1], NOW)).totals.prs).toBe(1);
+    expect((await agentReport(db, [], NOW, { gitlab: [2], bitbucket: [2] })).totals.prs).toBe(0);
   });
 });
 

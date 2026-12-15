@@ -132,6 +132,16 @@ describe("a token reaches", () => {
 });
 
 describe("the API", () => {
+  it("says how the default branch was when last analysed completely, on every host", async () => {
+    const token = await orgToken();
+    for (const [ref, table, owner] of [["gh_1", "snapshots", "repo_id"], ["gl_1", "gitlab_snapshots", "gl_project_id"], ["bb_1", "bitbucket_snapshots", "bb_repo_id"]]) {
+      expect((await get(token, `repositories/${ref}`)).body.default_branch_state).toBeNull();
+      raw.exec(`INSERT INTO ${table} (${owner}, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at) VALUES
+        (1, 'good', 1, 2, 3, 0, 1, '{}', '2026-12-01 10:00:00'), (1, 'partial', 0, 0, 0, 0, 0, '{}', '2026-12-02 10:00:00')`);
+      expect((await get(token, `repositories/${ref}`)).body.default_branch_state).toEqual({ commit: "good", new_violations: 2, known_issues: 3, excepted: 0, warnings: 1, analysed_at: "2026-12-01T10:00:00Z" });
+    }
+  });
+
   it("gives the latest check of a repository or a pull request, and its violations in pages, without their words", async () => {
     const token = await orgToken();
     expect((await get(token, "repositories/gh_1/checks/latest")).body).toMatchObject({ pull_request: 6, result: "success", new_violations: 0, known_issues: 4, violations: { data: [], next_cursor: null } });

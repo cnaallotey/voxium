@@ -1,6 +1,7 @@
 import { weekOf } from "./analytics";
 import { AGENTS, agentName, isCodingAgent } from "./coding-agents";
 import type { D1Database } from "./d1";
+import { HOST_TABLES, type Host } from "./host-snapshots";
 
 /**
  * The Coding agents report: which coding agents open pull requests that break which rules, how often, and whether that
@@ -22,6 +23,8 @@ const STEADY = 0.05;
 const TOP_RULES = 5;
 
 export interface CheckRow {
+  /** Where the repository is, when not on GitHub: each host's repositories are numbered by themselves. */
+  host?: Host;
   repo_id: number;
   pr_number: number;
   agent: string;
@@ -95,7 +98,7 @@ export function buildAgentReport(rows: CheckRow[], now: Date, weeksBack = REPORT
   const pulls = new Map<string, { agent: string; newest: string; first: string; broke: boolean; rules: Set<string> }>();
   for (const r of rows) {
     if (!weekIndex.has(weekOf(r.created_at))) continue;
-    const key = `${r.repo_id}:${r.pr_number}`;
+    const key = `${r.host ?? "github"}:${r.repo_id}:${r.pr_number}`;
     const p = pulls.get(key) ?? { agent: r.agent, newest: r.created_at, first: r.created_at, broke: false, rules: new Set<string>() };
     if (r.created_at >= p.newest) {
       p.newest = r.created_at;
@@ -159,6 +162,8 @@ export function buildAgentReport(rows: CheckRow[], now: Date, weeksBack = REPORT
   return { weeks, agents, weekly, totals, rules: ranked(agentRules, 8) };
 }
 
+const windowStart = (now: Date, weeksBack: number) => `${weekOf(day(new Date(now.getTime() - (weeksBack - 1) * 7 * 86_400_000)))} 00:00:00`;
+
 /**
  * The checks of pull requests in some repositories since the window began, with only the rule ids of their new
  * violations read out of the stored outcome. Ids go in as one JSON array, as in analytics.ts, for D1's limit on
@@ -166,7 +171,6 @@ export function buildAgentReport(rows: CheckRow[], now: Date, weeksBack = REPORT
  */
 export async function readAgentChecks(db: D1Database, repoIds: number[], now: Date, weeksBack = REPORT_WEEKS): Promise<CheckRow[]> {
   if (!repoIds.length) return [];
-  const since = `${weekOf(day(new Date(now.getTime() - (weeksBack - 1) * 7 * 86_400_000)))} 00:00:00`;
   return (
     await db
       .prepare(
@@ -176,12 +180,36 @@ export async function readAgentChecks(db: D1Database, repoIds: number[], now: Da
          WHERE a.repo_id IN (SELECT value FROM json_each(?)) AND a.created_at >= ? AND a.kind = 'pr_check'
            AND a.agent IS NOT NULL AND a.pr_number IS NOT NULL`,
       )
-      .bind(JSON.stringify(repoIds), since)
+      .bind(JSON.stringify(repoIds), windowStart(now, weeksBack))
       .all<CheckRow>()
   ).results;
 }
 
-/** The report for some repositories. */
-export async function agentReport(db: D1Database, repoIds: number[], now = new Date()): Promise<AgentReport> {
-  return buildAgentReport(await readAgentChecks(db, repoIds, now), now);
+/** The same, of the merge requests of GitLab projects or the pull requests of Bitbucket repositories. */
+export async function readHostAgentChecks(db: D1Database, host: Host, ids: number[], now: Date, weeksBack = REPORT_WEEKS): Promise<CheckRow[]> {
+  if (!ids.length) return [];
+  const t = HOST_TABLES[host];
+  const rows = (
+    await db
+      .prepare(
+        `SELECT c.${t.owner} AS repo_id, c.${t.number} AS pr_number, c.agent, c.created_at,
+           COALESCE(json_array_length(c.summary_json, '$.newViolations'), 0) AS new_violations,
+           (SELECT json_group_array(DISTINCT json_extract(v.value, '$.ruleId')) FROM json_each(c.summary_json, '$.newViolations') v) AS rules
+         FROM ${t.checks} c
+         WHERE c.${t.owner} IN (SELECT value FROM json_each(?)) AND c.created_at >= ? AND c.agent IS NOT NULL`,
+      )
+      .bind(JSON.stringify(ids), windowStart(now, weeksBack))
+      .all<CheckRow>()
+  ).results;
+  return rows.map((r) => ({ ...r, host }));
+}
+
+/** The report for some repositories, with GitLab projects and Bitbucket repositories where the person may see them. */
+export async function agentReport(db: D1Database, repoIds: number[], now = new Date(), hosts: Partial<Record<Host, number[]>> = {}): Promise<AgentReport> {
+  const rows = [
+    ...(await readAgentChecks(db, repoIds, now)),
+    ...(await readHostAgentChecks(db, "gitlab", hosts.gitlab ?? [], now)),
+    ...(await readHostAgentChecks(db, "bitbucket", hosts.bitbucket ?? [], now)),
+  ];
+  return buildAgentReport(rows, now);
 }

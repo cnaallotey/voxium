@@ -2,11 +2,10 @@ import { notFound, redirect } from "next/navigation";
 import { ADVISORY_MODEL } from "@/lib/advisory";
 import type { StoredOutcome } from "@/lib/analysis-types";
 import { currentUser } from "@/lib/auth";
-import { getEnv } from "@/lib/env";
-import { getGitlabProject, latestGitlabSnapshot, listGitlabChecks } from "@/lib/gitlab-store";
-import { openMemberOrg } from "@/lib/open-org";
+import { latestGitlabSnapshot, listGitlabChecks } from "@/lib/gitlab-store";
+import { openHostRepo } from "@/lib/open-host";
+import { HostTabs, MainBranch } from "@/components/host-pages";
 import { Empty, ErrorNotice, PageHeader, StateBadge } from "@/components/ui";
-import { HintStat } from "@/components/hint-stat";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +22,12 @@ interface Props {
 export default async function GitlabProjectPage({ params, searchParams }: Props) {
   const user = await currentUser();
   if (!user) redirect("/signin");
-  const env = getEnv();
-  const id = (await params).id;
-  const project = /^\d{1,10}$/.test(id) ? await getGitlabProject(env.DB, Number(id)) : null;
-  const open = project && (await openMemberOrg(project.org_id));
-  if (!project || !open) notFound();
-  const { org, role } = open;
+  const open = await openHostRepo("gitlab", (await params).id);
+  if (!open) notFound();
+  const { env, org, manager, row: project, web } = open;
   const { error } = await searchParams;
-  const manager = role === "owner" || role === "team_leader";
   const checks = await listGitlabChecks(env.DB, project.id);
   const snap = await latestGitlabSnapshot(env.DB, project.id);
-  const web = `${project.host}/${project.path}`;
   const action = `/api/orgs/${org.id}/gitlab`;
 
   return (
@@ -51,26 +45,10 @@ export default async function GitlabProjectPage({ params, searchParams }: Props)
         lead="See how this GitLab project is doing, and which merge requests Voxium checked."
         actions={<a className="btn secondary" href={web}>Open on GitLab</a>}
       />
+      <HostTabs host="gitlab" id={project.id} current="overview" />
       <ErrorNotice error={error} />
 
-      <h2>Main branch</h2>
-      {!snap ? (
-        <Empty>Not checked yet. Voxium checks it after the next push to {project.default_branch}{manager ? ", or when you click Check the main branch now below" : ""}.</Empty>
-      ) : snap.complete ? (
-        <>
-          <div className="stats">
-            <HintStat label="New rule breaks" value={snap.new_count} tone={snap.new_count > 0 ? "bad" : "ok"} hint="Someone should fix these." />
-            <HintStat label="Known issues" value={snap.baseline_count} hint="Problems that were there before. They don't block anyone." />
-            <HintStat label="Covered by exceptions" value={snap.excepted_count} hint="A rule switched off for some files until a date." />
-            <HintStat label="Warnings" value={snap.warn_count} hint="Shown, but they never block." />
-          </div>
-          <p className="muted small">Last checked on {snap.created_at} (commit <code>{snap.commit_sha.slice(0, 7)}</code>).</p>
-        </>
-      ) : (
-        <p className="muted">
-          The last check could not read all of the code, so it has no numbers. <span className="small">(commit <code>{snap.commit_sha.slice(0, 7)}</code>)</span>
-        </p>
-      )}
+      <MainBranch snap={snap} branch={project.default_branch} manager={manager} />
 
       <h2>Merge request checks</h2>
       {checks.length === 0 && <Empty>No merge requests checked yet. Voxium checks each one into a branch with its rules when it is opened or updated.</Empty>}
@@ -136,7 +114,8 @@ export default async function GitlabProjectPage({ params, searchParams }: Props)
                 Protect {project.default_branch} so only merge requests can change it. Keep Voxium's token at the Maintainer role so it can post results.
               </li>
               <li>
-                A change to the rules needs approval from a Maintainer who did not write it. The approval counts only for the version it was given on.
+                A change to the rules needs approval from a Maintainer who did not write it, or from <a href="/docs/owners">the owners of the modules</a>{" "}
+                it touches. The approval counts only for the version it was given on.
               </li>
             </ol>
           </section>

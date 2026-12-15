@@ -534,15 +534,18 @@ function aliasErrors(aliases: unknown): string[] {
   return errors;
 }
 
-/** A login (`alice`, `@alice`) or a team of the organization (`@acme/payments`). */
-export const OWNER = /^@?[A-Za-z\d](?:[A-Za-z\d]|-(?=[A-Za-z\d])){0,38}(?:\/[A-Za-z\d][A-Za-z\d._-]{0,99})?$/;
+/**
+ * A login (`alice`, `@alice`) or a team of the organization (`@acme/payments`). On GitLab, a username, which may have
+ * dots and underscores (`jane.doe`), or a group, which may be nested (`@acme/web/payments`).
+ */
+export const OWNER = /^@?[A-Za-z\d_](?:[A-Za-z\d_]|[.-](?=[A-Za-z\d_])){0,254}(?:\/[A-Za-z\d_][A-Za-z\d._-]{0,99}){0,20}$/;
 /** Owners one module may name. */
 export const MAX_OWNERS = 20;
 
 /** Problems with a module's owners, for validateArchitecture. */
 export function ownersErrors(name: string, owners: unknown): string[] {
   if (owners === undefined) return [];
-  if (!Array.isArray(owners) || owners.length === 0 || owners.length > MAX_OWNERS) return [`module "${name}" owners must be a list of 1 to ${MAX_OWNERS} GitHub logins or teams.`];
+  if (!Array.isArray(owners) || owners.length === 0 || owners.length > MAX_OWNERS) return [`module "${name}" owners must be a list of 1 to ${MAX_OWNERS} GitHub logins or teams, or GitLab usernames or groups.`];
   const bad = owners.filter((o) => typeof o !== "string" || !OWNER.test(o));
-  return bad.length ? [`module "${name}" has owners that are not GitHub logins or teams (such as "@org/team"): ${bad.slice(0, 3).map((o) => JSON.stringify(String(o).slice(0, 60))).join(", ")}.`] : [];
+  return bad.length ? [`module "${name}" has owners that are not GitHub logins or teams (such as "@org/team"), or GitLab usernames or groups: ${bad.slice(0, 3).map((o) => JSON.stringify(String(o).slice(0, 60))).join(", ")}.`] : [];
 }

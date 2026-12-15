@@ -111,6 +111,7 @@ export interface GlMergeRequest {
   source_branch: string;
   target_branch: string;
   web_url: string;
+  description?: string | null;
   author: { id: number; username: string };
 }
 
@@ -139,29 +140,58 @@ export async function updateNote(c: GlClient, project: number, iid: number, id: 
   return true;
 }
 
-/** Someone's access level on the project, with what they inherit: 40 is Maintainer, 50 Owner. 0 when not a member. */
+interface GlMember {
+  id?: unknown;
+  access_level?: unknown;
+  membership_state?: unknown;
+}
+
+/** The level of a membership that is this person's and in force, otherwise 0. One that awaits approval gives nothing yet. */
+const levelOf = (m: GlMember, userId: number) =>
+  m.id === userId && typeof m.access_level === "number" && (m.membership_state === undefined || m.membership_state === "active") ? m.access_level : 0;
+
+/** Someone's access level on the project, with what they inherit: 30 is Developer, 40 Maintainer, 50 Owner. 0 when not a member. */
 export async function accessLevel(c: GlClient, project: number, userId: number): Promise<number> {
   const res = await gl(c, `/projects/${project}/members/all/${userId}`);
   if (res.status === 404) return 0;
-  return (await json<{ access_level: number }>(res, "read the member")).access_level;
+  return levelOf(await json<GlMember>(res, "read the member"), userId);
 }
 
 /**
- * Whether a user is a person, as GitLab says right now. Project and group access tokens, and service accounts, are bot
- * users that can hold a role and approve, so they are refused, as GitHub's bots are. Anything GitLab does not answer
- * plainly, such as a failed lookup or another user's record, is not a person.
+ * Whether someone is a direct member of a group, given by its path. Only direct members: the members a group inherits are
+ * those of every group above it. False for a group the token is not shown, such as a private one its bot user is not in.
  */
-export async function isHumanUser(c: GlClient, userId: number): Promise<boolean> {
+export async function inGroup(c: GlClient, path: string, userId: number): Promise<boolean> {
+  const res = await gl(c, `/groups/${enc(path)}/members/${userId}`);
+  if ([401, 403, 404].includes(res.status)) return false;
+  return levelOf(await json<GlMember>(res, "read the group's member"), userId) > 0;
+}
+
+/** Whether a username is one GitLab gives the bot user of a project or group access token. */
+export const isTokenUser = (username: string) => /^(project|group)_\d+_bot/i.test(username);
+
+/**
+ * The username of a user who is a person, as GitLab says right now, or null. Project and group access tokens, and
+ * service accounts, are bot users that can hold a role and approve, so they are refused, as GitHub's bots are. Anything
+ * GitLab does not answer plainly, such as a failed lookup or another user's record, is not a person.
+ */
+export async function humanUsername(c: GlClient, userId: number): Promise<string | null> {
   try {
     const res = await gl(c, `/users/${userId}`);
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const u = (await res.json()) as { id?: unknown; username?: unknown; bot?: unknown; state?: unknown };
-    if (u.id !== userId || typeof u.username !== "string") return false;
-    if (u.bot === true || /^(project|group)_\d+_bot/.test(u.username)) return false;
-    return u.state === undefined || u.state === "active";
+    if (u.id !== userId || typeof u.username !== "string" || !u.username) return null;
+    if (u.bot === true || isTokenUser(u.username)) return null;
+    return u.state === undefined || u.state === "active" ? u.username : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** The messages and authors of a merge request's newest 100 commits, to tell which coding agent wrote them. One request. */
+export async function listMrCommits(c: GlClient, project: number, iid: number): Promise<Array<{ message: string; author: string }>> {
+  const items = await json<Array<{ message?: string; author_name?: string; author_email?: string }>>(await gl(c, `/projects/${project}/merge_requests/${iid}/commits?per_page=100`), "list commits");
+  return items.map((x) => ({ message: x.message ?? "", author: `${x.author_name ?? ""} <${x.author_email ?? ""}>` }));
 }
 
 export async function createHook(c: GlClient, project: number, url: string, secret: string): Promise<number> {

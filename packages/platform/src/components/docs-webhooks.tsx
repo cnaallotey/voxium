@@ -222,7 +222,7 @@ export const webhooksApi: Guide = {
       </p>
       <Code label="check.finished, the whole body">{CHECK}</Code>
       <p>
-        <code>violations.new</code>: the default branch has more new violations than when it was last analysed. On GitHub and GitLab.
+        <code>violations.new</code>: the default branch has more new violations than when it was last analysed. On GitHub, GitLab and Bitbucket.
       </p>
       <Code label="violations.new">{VIOLATIONS}</Code>
       <p>

@@ -1,3 +1,4 @@
+import type { DiffFile } from "@voxium/core";
 import { verifyWebhookSignature } from "./crypto";
 
 /**
@@ -162,13 +163,100 @@ export function asCommitted(files: Record<string, string>, sizes: ReadonlyMap<st
 export interface BbPullRequest {
   id: number;
   title: string;
+  description?: string | null;
   state: string;
   author: { uuid: string; display_name?: string; nickname?: string; type?: string };
-  source: { branch: { name: string }; commit: { hash: string }; repository?: { uuid?: string; full_name?: string } };
+  /** repository is null when the pull request came from a fork that is gone. */
+  source: { branch: { name: string }; commit: { hash: string }; repository?: { uuid?: string; full_name?: string } | null };
   destination: { branch: { name: string } };
 }
 
 export const getPullRequest = async (c: BbClient, id: number) => json<BbPullRequest>(await bb(c, `${repoPath(c)}/pullrequests/${id}`), "read the pull request");
+
+export interface BbPrCommit {
+  hash: string;
+  message?: string;
+  author?: { raw?: string };
+  parents?: Array<{ hash: string }>;
+}
+
+/** The commits a pull request brings, newest first, at most `pages` of 100. Null when there are more. */
+export async function listPrCommits(c: BbClient, id: number, pages: number): Promise<BbPrCommit[] | null> {
+  const out: BbPrCommit[] = [];
+  let url: string | null = `${repoPath(c)}/pullrequests/${id}/commits?pagelen=100`;
+  for (let page = 0; url && page < pages; page++) {
+    const body: { values: BbPrCommit[]; next?: string } = await json(await bb(c, url), "list the pull request's commits");
+    out.push(...body.values);
+    url = body.next ? nextPath(body.next) : null;
+  }
+  return url ? null : out;
+}
+
+/** The most of a pull request's diff that is read: far more than a review sends. */
+const MAX_DIFF_BYTES = 4_000_000;
+
+/** The diff of a pull request, file by file. Null when it is larger than Voxium reads. */
+export async function getPrDiff(c: BbClient, id: number): Promise<DiffFile[] | null> {
+  // Bitbucket answers with a redirect to the repository's diff of the two commits, which must stay on its API.
+  const first = await bb(c, `${repoPath(c)}/pullrequests/${id}/diff`, { headers: { accept: "*/*" } });
+  let res = first;
+  if (first.status >= 300 && first.status < 400) {
+    const to = nextPath(new URL(first.headers.get("location") ?? "", API).href);
+    if (!to) throw new BitbucketError("Bitbucket sent the diff somewhere unexpected.");
+    res = await bb(c, to, { headers: { accept: "*/*" } });
+  }
+  if (!res.ok || !res.body) throw new BitbucketError(`Bitbucket read the diff failed: ${res.status}`, res.status);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_DIFF_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return parseGitDiff(text + decoder.decode());
+}
+
+/** A path as a git diff header names it: "b/src/a.ts", or quoted with C escapes when it has unusual characters. */
+function headerPath(raw: string): string | null {
+  let s = raw.replace(/\t.*$/, "");
+  if (s.startsWith('"')) {
+    const bytes: number[] = [];
+    const te = new TextEncoder();
+    const short: Record<string, number> = { n: 10, t: 9, r: 13, a: 7, b: 8, f: 12, v: 11 };
+    for (const m of s.slice(1, s.lastIndexOf('"')).matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gsu)) {
+      if (m[1]) bytes.push(parseInt(m[1], 8) & 255);
+      else if (m[2]) bytes.push(...(m[2] in short ? [short[m[2]]] : te.encode(m[2])));
+      else bytes.push(...te.encode(m[3]));
+    }
+    s = new TextDecoder().decode(new Uint8Array(bytes));
+  }
+  return s === "/dev/null" ? null : s.replace(/^[ab]\//, "");
+}
+
+/** The files of a git diff with their hunks. A file without hunks, such as a binary or a pure rename, has no patch. */
+export function parseGitDiff(text: string): DiffFile[] {
+  const out: DiffFile[] = [];
+  // Every line of a hunk starts with a space, "+", "-" or "\\", so a line that starts with "diff --git " begins a file.
+  for (const part of `\n${text}`.split("\ndiff --git ").slice(1)) {
+    const lines = part.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("@@ "));
+    const header = at < 0 ? lines : lines.slice(0, at);
+    const path = (mark: string) => {
+      const l = header.find((x) => x.startsWith(mark));
+      return l ? headerPath(l.slice(mark.length)) : null;
+    };
+    const filename = path("+++ ") ?? path("--- ");
+    if (!filename) continue;
+    out.push({ filename, ...(at < 0 ? {} : { patch: lines.slice(at).join("\n").replace(/\n$/, "") }) });
+  }
+  return out;
+}
 
 export type StatusState = "pending" | "running" | "success" | "failed";
 
@@ -226,11 +314,17 @@ export async function isRepoAdmin(c: BbClient, userUuid: string): Promise<boolea
   }
 }
 
-export const HOOK_EVENTS = ["pullrequest:created", "pullrequest:updated", "pullrequest:approved", "pullrequest:unapproved"];
+export const HOOK_EVENTS = ["repo:push", "pullrequest:created", "pullrequest:updated", "pullrequest:approved", "pullrequest:unapproved"];
 
 export async function createHook(c: BbClient, url: string, secret: string): Promise<string> {
   const res = await bb(c, `${repoPath(c)}/hooks`, { method: "POST", body: JSON.stringify({ description: "Voxium", url, active: true, secret, events: HOOK_EVENTS }) });
   return (await json<{ uuid: string }>(res, "create the webhook")).uuid;
+}
+
+/** Have an existing webhook send every event Voxium acts on. Its secret is left out, which Bitbucket documents as left unchanged. */
+export async function updateHookEvents(c: BbClient, uuid: string, url: string): Promise<void> {
+  const res = await bb(c, `${repoPath(c)}/hooks/${enc(uuid)}`, { method: "PUT", body: JSON.stringify({ description: "Voxium", url, active: true, events: HOOK_EVENTS }) });
+  if (!res.ok) throw new BitbucketError(`Bitbucket update webhook failed: ${res.status}`, res.status);
 }
 
 export async function deleteHook(c: BbClient, uuid: string): Promise<void> {
@@ -246,6 +340,7 @@ export async function hookSignatureMatches(secret: string, body: string, header:
 
 export type BbEvent =
   | { kind: "pr"; action: "created" | "updated"; repoUuid: string; prId: number; head: string; target: string; fromFork: boolean }
+  | { kind: "push"; repoUuid: string; branches: string[] }
   | { kind: "approval"; approved: boolean; repoUuid: string; prId: number; head: string; user: { uuid: string; name: string; type: string } }
   | { kind: "ignored" };
 
@@ -257,10 +352,17 @@ export function parseEvent(eventKey: string | null, payload: unknown): BbEvent {
   if (!payload || typeof payload !== "object") return ignored;
   const p = payload as {
     repository?: { uuid?: unknown };
+    push?: { changes?: unknown };
     pullrequest?: { id?: unknown; source?: { commit?: { hash?: unknown }; repository?: { uuid?: unknown } }; destination?: { branch?: { name?: unknown } } };
     approval?: { user?: { uuid?: unknown; display_name?: unknown; nickname?: unknown; type?: unknown } };
   };
   const repoUuid = p.repository?.uuid;
+  if (eventKey === "repo:push") {
+    if (typeof repoUuid !== "string" || !Array.isArray(p.push?.changes)) return ignored;
+    // new is null for a branch that was deleted, and has another type for a tag.
+    const branches = (p.push.changes as Array<{ new?: { type?: unknown; name?: unknown } | null } | null>).flatMap((x) => (x?.new?.type === "branch" && typeof x.new.name === "string" ? [x.new.name] : []));
+    return branches.length ? { kind: "push", repoUuid, branches } : ignored;
+  }
   const pr = p.pullrequest;
   const head = pr?.source?.commit?.hash;
   if (typeof repoUuid !== "string" || !pr || !Number.isInteger(pr.id) || (pr.id as number) <= 0 || !isHash(head)) return ignored;

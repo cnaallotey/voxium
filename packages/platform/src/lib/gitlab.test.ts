@@ -43,8 +43,14 @@ const main: Record<string, string> = {
 interface World {
   commits: Record<string, Record<string, string>>;
   branches: Record<string, string>;
-  mr: { iid: number; sha: string; target_branch: string; source_branch: string; state: string; title: string; author: { id: number; username: string }; web_url: string };
+  mr: { iid: number; sha: string; target_branch: string; source_branch: string; state: string; title: string; author: { id: number; username: string }; web_url: string; description?: string };
   access: Record<number, number>;
+  /** Memberships of the project that wait for approval, and the direct members of groups the token may see. */
+  pendingMembers: number[];
+  groups: Record<string, number[]>;
+  /** Usernames other than user<id>. */
+  names: Record<number, string>;
+  mrCommits: Array<{ message: string; author_name?: string; author_email?: string }> | null;
   /** Users GitLab says are bots: project and group access tokens. */
   bots: number[];
   /** Users whose lookup fails. */
@@ -97,8 +103,9 @@ function gitlab() {
     if ((m = p.match(/^\/users\/(\d+)$/))) {
       if (w.usersDown.includes(+m[1])) return json({ message: "down" }, 502);
       const bot = w.bots.includes(+m[1]);
-      return json({ id: +m[1], username: bot ? `project_7_bot_${m[1]}` : `user${m[1]}`, state: "active", bot });
+      return json({ id: +m[1], username: w.names[+m[1]] ?? (bot ? `project_7_bot_${m[1]}` : `user${m[1]}`), state: "active", bot });
     }
+    if ((m = p.match(/^\/groups\/(.+)\/members\/(\d+)$/))) return w.groups[m[1]]?.includes(+m[2]) ? json({ id: +m[2], access_level: 10, state: "active" }) : json({}, 404);
     if (!p.startsWith("/projects/7/")) return json({}, 404);
     const r = p.slice("/projects/7".length);
     if ((m = r.match(/^\/repository\/branches\/(.+)$/))) return w.branches[m[1]] ? json({ commit: { id: w.branches[m[1]] } }) : json({}, 404);
@@ -115,8 +122,9 @@ function gitlab() {
       const files = w.commits[u.searchParams.get("sha")!];
       return new Response(gzipSync(Buffer.concat([...Object.entries(files).map(([f, c]) => tarEntry(f, w.tampered.includes(f) ? `${c}// changed` : c)), Buffer.alloc(1024)])));
     }
-    if (r === "/repository/merge_base") return json({ id: w.branches.main });
+    if (r === "/repository/merge_base") return json({ id: w.branches[w.mr.target_branch] });
     if (r === "/merge_requests/3") return json(w.mr);
+    if (r === "/merge_requests/3/commits") return w.mrCommits ? json(w.mrCommits) : json({}, 502);
     if (r.startsWith("/merge_requests/3/diffs")) return json([]);
     if ((m = r.match(/^\/statuses\/(\w+)$/)) && method === "POST") {
       w.statuses.push({ sha: m[1], ...body });
@@ -131,7 +139,7 @@ function gitlab() {
       w.notes.set(+m[1], body.body);
       return json({});
     }
-    if ((m = r.match(/^\/members\/all\/(\d+)$/))) return w.access[+m[1]] ? json({ access_level: w.access[+m[1]] }) : json({}, 404);
+    if ((m = r.match(/^\/members\/all\/(\d+)$/))) return w.access[+m[1]] ? json({ id: +m[1], access_level: w.access[+m[1]], membership_state: w.pendingMembers.includes(+m[1]) ? "awaiting" : "active" }) : json({}, 404);
     if (r === "/hooks" && method === "POST") {
       w.hooks.push({ url: body.url, token: body.token });
       return json({ id: 55 }, 201);
@@ -187,6 +195,10 @@ beforeEach(() => {
     branches: { main: "m1" },
     mr: { iid: 3, sha: "m1", target_branch: "main", source_branch: "feature", state: "opened", title: "A change", author: { id: 10, username: "author" }, web_url: `${HOST}/group/app/-/merge_requests/3` },
     access: { 10: 30, 20: 40, 21: 30, 30: 40 },
+    pendingMembers: [],
+    groups: {},
+    names: {},
+    mrCommits: [],
     bots: [30],
     usersDown: [],
     defaultBranch: "main",
@@ -433,5 +445,121 @@ describe("GitLab projects", () => {
     expect(sent[0].data).toMatchObject({ repository: { id: `gl_${id}`, host: "gitlab", name: "group/app" }, check: { result: "failure", new_violations: 1, violations: [{ rule: "L1", file: "src/data/up.ts" }] } });
     expect(sent[1].data).toMatchObject({ repository: { id: `gl_${id}` } });
     expect(JSON.stringify(sent)).not.toContain("../ui/page");
+  });
+});
+
+describe("module owners on a GitLab merge request", () => {
+  const rules = (owners: Record<string, string[]>, descriptions: Record<string, string> = {}) =>
+    JSON.stringify({
+      ...arch,
+      modules: Object.fromEntries(Object.entries(arch.modules).map(([n, m]) => [n, { ...m, ...(owners[n] ? { owners: owners[n] } : {}), ...(descriptions[n] ? { description: descriptions[n] } : {}) }])),
+    });
+  const FILE = "voxium/architecture.json";
+  /** A merge request that changes what `after` says, against a target branch whose rules are `before`, approved by `who`. */
+  async function approvedBy(who: number[], before: string, after: string, opts: { target?: string; name?: string } = {}) {
+    const { id, secret } = await connected();
+    const target = opts.target ?? "main";
+    pushTo(target, { [FILE]: before });
+    w.mr.target_branch = target;
+    w.mr.sha = `h${++w.next}`;
+    w.commits[w.mr.sha] = { ...w.commits[w.branches[target]], [FILE]: after };
+    await hook(id, secret, mrEvent("open"));
+    const name = target === "main" ? "voxium/rules" : `voxium/rules (${target})`;
+    expect(last(name)).toMatchObject({ state: "failed" });
+    for (const u of who) await hook(id, secret, mrEvent("approved", {}, { id: u, username: opts.name ?? `user${u}` }));
+    return last(name)!;
+  }
+  /** Failed because the change needs an approval, and not for another reason. */
+  const REFUSED = { state: "failed", description: expect.stringMatching(/approv/i) };
+  const mine = { ui: ["user21"] };
+  const uiChange = [rules(mine), rules(mine, { ui: "Screens." })] as const;
+
+  it("approve a change to their own part of the rules", async () => {
+    const v = await approvedBy([21], ...uiChange);
+    expect(v.state).toBe("success");
+    expect(v.description).toContain("user21 (owner of ui)");
+  });
+
+  it("may be a group under the project's own top-level group, with its direct members", async () => {
+    const team = { ui: ["@group/web/screens"] };
+    w.groups = { "group/web/screens": [21], "elsewhere/web": [21] };
+    expect((await approvedBy([21], rules(team), rules(team, { ui: "Screens." }))).state).toBe("success");
+  });
+
+  it.each<[string, string[]]>([
+    ["of another top-level group, which anyone may make", ["@elsewhere/web"]],
+    ["the token is not shown", ["@group/hidden"]],
+    ["they are not a direct member of", ["@group/other"]],
+  ])("are not the members of a group %s", async (_n, owners) => {
+    w.groups = { "elsewhere/web": [21], "group/other": [99] };
+    expect(await approvedBy([21], rules({ ui: owners }), rules({ ui: owners }, { ui: "Screens." }))).toMatchObject(REFUSED);
+  });
+
+  it.each<[string, () => void]>([
+    ["is the author", () => void (w.mr.author = { id: 21, username: "user21" })],
+    ["is a bot", () => void w.bots.push(21)],
+    ["cannot be looked up", () => void w.usersDown.push(21)],
+    ["is no longer a member of the project", () => void delete w.access[21]],
+    ["may only read the project", () => void (w.access[21] = 20)],
+    ["has a membership that waits for approval", () => void w.pendingMembers.push(21)],
+    ["has given the username up, whatever the webhook says", () => void (w.names[21] = "someone-else")],
+  ])("do not count when the owner %s", async (_n, change) => {
+    change();
+    expect(await approvedBy([21], ...uiChange)).toMatchObject(REFUSED);
+  });
+
+  it("does not give a Maintainer's approval to a membership that waits for approval", async () => {
+    w.pendingMembers.push(20);
+    expect(await approvedBy([20], ...uiChange)).toMatchObject(REFUSED);
+  });
+
+  it("are read from the target branch, so a merge request cannot make its approver an owner", async () => {
+    expect(await approvedBy([21], rules({}), rules(mine, { ui: "Screens." }))).toMatchObject(REFUSED);
+  });
+
+  it.each<[string, string, string]>([
+    ["another module's part", rules(mine), rules(mine, { data: "Storage." })],
+    ["who owns the module", rules(mine), rules({ ui: ["user21", "user22"] })],
+    ["a rule about every module", rules(mine), JSON.stringify({ ...JSON.parse(rules(mine)), rules: [] })],
+  ])("do not approve a change to %s", async (_n, before, after) => {
+    expect(await approvedBy([21], before, after)).toMatchObject(REFUSED);
+  });
+
+  it("are needed for each module a change touches", async () => {
+    w.access[22] = 30;
+    const both = { ui: ["user21"], data: ["user22"] };
+    const change = [rules(both), rules(both, { ui: "Screens.", data: "Storage." })] as const;
+    expect(await approvedBy([21], ...change)).toMatchObject(REFUSED);
+    await form(connectPost, { id: "1" }, { action: "disconnect", project_id: String((raw.prepare("SELECT id FROM gitlab_projects").all()[0] as { id: number }).id) });
+    expect((await approvedBy([21, 22], ...change)).state).toBe("success");
+  });
+
+  it("approve nothing into a branch other than the default one, where a Maintainer still does", async () => {
+    expect(await approvedBy([21], ...uiChange, { target: "release" })).toMatchObject(REFUSED);
+    const id = (raw.prepare("SELECT id FROM gitlab_projects").all()[0] as { id: number }).id;
+    await hook(id, w.hooks.at(-1)!.token, mrEvent("approved", {}, { id: 20, username: "user20" }));
+    expect(last("voxium/rules (release)")).toMatchObject({ state: "success" });
+  });
+});
+
+describe("the coding agent of a GitLab merge request", () => {
+  it("is kept with its check, from its commits, branch, description or access token", async () => {
+    const { id, secret } = await connected();
+    const agent = async (mr: Partial<World["mr"]>, commits: World["mrCommits"] = []) => {
+      Object.assign(w.mr, { source_branch: "feature", description: undefined, author: { id: 10, username: "author" } }, mr);
+      w.mrCommits = commits;
+      w.mr.sha = pushTo("feature", {});
+      await hook(id, secret, mrEvent("update", { oldrev: "x" }));
+      return raw.prepare("SELECT agent, agent_signal FROM gitlab_checks ORDER BY id DESC LIMIT 1").all()[0];
+    };
+    expect(await agent({ source_branch: "codex/x" }, [{ message: "Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>" }])).toEqual({ agent: "claude", agent_signal: "commit" });
+    expect(await agent({}, [{ message: "Plan", author_name: "Cursor Agent", author_email: "cursoragent@cursor.com" }])).toEqual({ agent: "cursor", agent_signal: "commit" });
+    // Commits that cannot be read leave the other signals, and the check itself, as they are.
+    expect(await agent({ source_branch: "codex/x" }, null)).toEqual({ agent: "codex", agent_signal: "branch" });
+    expect(last()).toMatchObject({ state: "success" });
+    expect(await agent({ description: "Generated with Claude Code" })).toEqual({ agent: "claude", agent_signal: "body" });
+    expect(await agent({ author: { id: 30, username: "project_7_bot_30" } })).toEqual({ agent: "bot", agent_signal: "bot" });
+    // An account that only has an agent's GitHub name is a person here.
+    expect(await agent({ author: { id: 10, username: "copilot" } })).toEqual({ agent: "human", agent_signal: "none" });
   });
 });

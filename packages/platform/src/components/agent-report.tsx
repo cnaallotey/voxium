@@ -183,7 +183,7 @@ export function AgentReportView({ report: r, href, selected }: { report: AgentRe
           <code>codex/</code> or <code>claude/</code>); {SIGNAL_WORDS.body} (such as &ldquo;Generated with Claude Code&rdquo;). Other bots, such as Dependabot, count
           as {agentName("bot")}; everything else as {agentName("human")}. Anyone can name a branch or paste a trailer, so treat it as a good guess, not proof.
           Voxium reads names and text only, never the code, and stores only the agent. Pull requests checked before this report existed are not counted. GitLab
-          merge requests are not in it yet.
+          merge requests count as pull requests. On GitLab and Bitbucket the account tells only whether it is a bot, not which agent it is.
         </p>
       </details>
     </>

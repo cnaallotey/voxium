@@ -8,7 +8,8 @@ import type { Env } from "./env";
 import { getBranchSha, getFileAtRef, getInstallationToken } from "./github";
 import { getBranchSha as gitlabSha, getFile as gitlabFile } from "./gitlab";
 import { gitlabClient } from "./gitlab-job";
-import { getGitlabProject, latestGitlabSnapshot } from "./gitlab-store";
+import { getGitlabProject } from "./gitlab-store";
+import { newestHostSnapshots, type Host } from "./host-snapshots";
 import type { OrgTokenRow } from "./org-tokens";
 import { getOrg, newestSnapshots, type Decision, type ProposalRow } from "./store";
 import { checkCounts, parseRepoRef, person, repoPage, repoRef, violationData, type RepoHost } from "./webhook-payloads";
@@ -136,7 +137,7 @@ async function repositories(env: Env, token: OrgTokenRow, q: URLSearchParams) {
 
 /** A repository, with what its default branch was like when it was last analysed completely. */
 async function repository(env: Env, repo: RepoEntry) {
-  const s = hostOf(repo) === "github" ? (await newestSnapshots(env.DB, repo.id)).complete : hostOf(repo) === "gitlab" ? await latestGitlabSnapshot(env.DB, repo.id, true) : null;
+  const s = hostOf(repo) === "github" ? (await newestSnapshots(env.DB, repo.id)).complete : (await newestHostSnapshots(env.DB, hostOf(repo) as Host, repo.id)).complete;
   const branch = s ? { commit: s.commit_sha, new_violations: s.new_count, known_issues: s.baseline_count, excepted: s.excepted_count, warnings: s.warn_count, analysed_at: iso(s.created_at) } : null;
   return { ...repoJson(repo, env.APP_URL), default_branch_state: branch };
 }

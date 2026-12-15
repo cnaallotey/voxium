@@ -1,10 +1,11 @@
 import { notFound, redirect } from "next/navigation";
+import { ADVISORY_MODEL } from "@/lib/advisory";
 import type { StoredOutcome } from "@/lib/analysis-types";
 import { currentUser } from "@/lib/auth";
-import { WEB } from "@/lib/bitbucket";
-import { getBitbucketRepo, listBitbucketChecks } from "@/lib/bitbucket-store";
-import { getEnv } from "@/lib/env";
-import { openMemberOrg } from "@/lib/open-org";
+import { listBitbucketChecks } from "@/lib/bitbucket-store";
+import { listHostSnapshots } from "@/lib/host-snapshots";
+import { openHostRepo } from "@/lib/open-host";
+import { HostTabs, MainBranch } from "@/components/host-pages";
 import { Empty, ErrorNotice, PageHeader, StateBadge } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -15,22 +16,18 @@ interface Props {
 }
 
 /**
- * A connected Bitbucket repository: the checks of its pull requests, for the people of the organization it is connected
+ * A connected Bitbucket repository: the newest analysis of its main branch and the checks of its pull requests, for the people of the organization it is connected
  * to, as GitHub confirms them at that moment. What can be changed here is for its Owners and Team Leaders.
  */
 export default async function BitbucketRepoPage({ params, searchParams }: Props) {
   const user = await currentUser();
   if (!user) redirect("/signin");
-  const env = getEnv();
-  const id = (await params).id;
-  const repo = /^\d{1,10}$/.test(id) ? await getBitbucketRepo(env.DB, Number(id)) : null;
-  const open = repo && (await openMemberOrg(repo.org_id));
-  if (!repo || !open) notFound();
-  const { org, role } = open;
+  const open = await openHostRepo("bitbucket", (await params).id);
+  if (!open) notFound();
+  const { env, org, manager, row: repo, web } = open;
   const { error } = await searchParams;
-  const manager = role === "owner" || role === "team_leader";
   const checks = await listBitbucketChecks(env.DB, repo.id);
-  const web = `${WEB}/${repo.full_name}`;
+  const snap = (await listHostSnapshots(env.DB, "bitbucket", repo.id, 1))[0] ?? null;
   const action = `/api/orgs/${org.id}/bitbucket`;
 
   return (
@@ -44,10 +41,19 @@ export default async function BitbucketRepoPage({ params, searchParams }: Props)
             <span>main branch <code>{repo.default_branch}</code></span>
           </>
         }
-        lead="See which pull requests of this Bitbucket repository Voxium checked."
+        lead="See how this Bitbucket repository is doing, and which pull requests Voxium checked."
         actions={<a className="btn secondary" href={web}>Open on Bitbucket</a>}
       />
+      <HostTabs host="bitbucket" id={repo.id} current="overview" />
       <ErrorNotice error={error} />
+
+      <MainBranch snap={snap} branch={repo.default_branch} manager={manager} />
+      {repo.push_hook !== 1 && (
+        <p className="muted small">
+          This repository was connected before Voxium analysed main branches. Voxium adds pushes to its webhook at the next pull request check
+          {manager ? ", or when you click Check the main branch now below" : ""}.
+        </p>
+      )}
 
       <h2>Pull request checks</h2>
       {checks.length === 0 && <Empty>No pull requests checked yet. Voxium checks each one into a branch with its rules when it is opened or pushed to.</Empty>}
@@ -79,6 +85,29 @@ export default async function BitbucketRepoPage({ params, searchParams }: Props)
         <>
           <h2>Settings</h2>
           <section className="card settings-card">
+            <div className="row">
+              <h3>Advisory review</h3>
+              <span className={`badge ${repo.advisory_enabled ? "ok" : ""}`}>{repo.advisory_enabled ? "On" : "Off"}</span>
+            </div>
+            <p className="muted small">
+              An AI reviews each pull request into {repo.default_branch} against your advisory rules and comments. It never blocks.
+            </p>
+            <p className="muted small">The changes in each pull request are sent to Anthropic. Voxium stores none of them.</p>
+            <details>
+              <summary className="muted small">Technical details</summary>
+              <p className="muted small">
+                The review uses {ADVISORY_MODEL} and shows as a comment only. It has no build status, as Bitbucket would count one as a passed build.
+              </p>
+            </details>
+            <form method="post" action={action}>
+              <input type="hidden" name="repo_id" value={repo.id} />
+              <input type="hidden" name="action" value={repo.advisory_enabled ? "advisory_off" : "advisory_on"} />
+              <button type="submit" className={repo.advisory_enabled ? "secondary" : undefined}>
+                {repo.advisory_enabled ? "Turn the advisory review off" : "Turn the advisory review on"}
+              </button>
+            </form>
+          </section>
+          <section className="card settings-card">
             <h3>Make the Voxium check required</h3>
             <p className="muted small">Do this in Bitbucket so nothing can be merged while the check fails.</p>
             <ol className="steps-list">
@@ -94,6 +123,11 @@ export default async function BitbucketRepoPage({ params, searchParams }: Props)
             </ol>
           </section>
           <div className="form-actions">
+            <form method="post" action={action}>
+              <input type="hidden" name="repo_id" value={repo.id} />
+              <input type="hidden" name="action" value="analyse" />
+              <button type="submit" className="secondary">Check the main branch now</button>
+            </form>
             <form method="post" action={action}>
               <input type="hidden" name="repo_id" value={repo.id} />
               <input type="hidden" name="action" value="disconnect" />

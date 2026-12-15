@@ -6,9 +6,7 @@ import { healthOf } from "./health";
 import { factsOf, riseBefore } from "./health-store";
 import { knownRepo } from "./repo-job";
 import { audit, claimSnapshotRun, finishSnapshotRun, newestSnapshots, pruneHistory, saveSnapshot, type OrgRow, type RepoRow } from "./store";
-import { notifyOrg, slackLink, slackText } from "./notify";
-import { emitEvent } from "./webhook-events";
-import { newViolationsData } from "./webhook-payloads";
+import { noticeNewViolations } from "./snapshot-notice";
 
 /** How long a repo waits between snapshot runs, however many merges or clicks there are. */
 export const SNAPSHOT_INTERVAL_MS = 60_000;
@@ -79,16 +77,9 @@ async function analyse(env: Env, target: SnapshotTarget, repo: RepoRow, org: Org
     snapshot_json: JSON.stringify(taken.snapshot),
   });
   await pruneHistory(env.DB, repo.id);
-  // New violations got onto the default branch past a check: say so once, when there are more than the last time.
-  if (taken.complete && taken.counts.new > (before?.new_count ?? 0)) {
-    await notifyOrg(
-      env,
-      org.id,
-      "violation",
-      `${taken.counts.new} new violation${taken.counts.new === 1 ? "" : "s"} on ${slackText(`${target.fullName} ${repo.default_branch}`)} at ${branch.sha.slice(0, 7)}, which a check did not stop. ${slackLink(`${env.APP_URL}/repos/${repo.id}/drift`, "See the drift history")}`,
-    );
-    const violations = { branch: repo.default_branch, commit: branch.sha, count: taken.counts.new, before: before?.new_count ?? 0, rules: taken.snapshot?.rules ?? [] };
-    await emitEvent(env, org.id, "violations.new", `gh:${repo.id}:${branch.sha}`, newViolationsData({ host: "github", id: repo.id, name: target.fullName }, violations, `${env.APP_URL}/repos/${repo.id}/drift`));
+  if (taken.complete) {
+    const at = { host: "github" as const, id: repo.id, name: target.fullName, branch: repo.default_branch, sha: branch.sha, page: `/repos/${repo.id}/drift` };
+    await noticeNewViolations(env, org.id, at, { count: taken.counts.new, before: before?.new_count ?? 0, rules: taken.snapshot?.rules ?? [] });
   }
   return "saved";
 }

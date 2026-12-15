@@ -1,6 +1,8 @@
 import type { Snapshot } from "@voxium/core";
 import type { D1Database } from "./d1";
-import { latestGitlabSnapshot, listGitlabProjects } from "./gitlab-store";
+import { listBitbucketRepos } from "./bitbucket-store";
+import { listGitlabProjects } from "./gitlab-store";
+import { HOST_TABLES, newestCompleteByRepo, type Host } from "./host-snapshots";
 import { snapshotData } from "./snapshot-view";
 import type { Who } from "./session-access";
 import { listReposForUser, type SnapshotRow } from "./store";
@@ -8,7 +10,7 @@ import { listReposForUser, type SnapshotRow } from "./store";
 /**
  * An organization's analytics, from what Voxium keeps already: snapshots of default branches, checks of pull and merge
  * requests, proposals and agent sessions. Only the repositories the person can open count, as on the overview, and
- * the organization's GitLab projects, only when the caller confirmed with GitHub that the person is one of the
+ * the organization's GitLab projects and Bitbucket repositories, only when the caller confirmed with GitHub that the person is one of the
  * organization's people (openMemberOrg), never from the role on record: an outside collaborator does not see them.
  * Nothing is added up from what they cannot see.
  *
@@ -63,15 +65,17 @@ export function carryForward(points: Point[], days: string[]): Array<Point | nul
   });
 }
 
-export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now = new Date(), opts: { gitlab?: boolean } = {}): Promise<Analytics> {
+export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now = new Date(), opts: { hosts?: boolean } = {}): Promise<Analytics> {
   const repos = (await listReposForUser(db, who, orgId)).filter((r) => r.status === "active");
-  const gitlab = opts.gitlab ? await listGitlabProjects(db, orgId) : [];
+  const hosts: Array<{ host: Host; sources: Array<{ id: number; name: string }> }> = opts.hosts
+    ? [
+        { host: "gitlab" as const, sources: (await listGitlabProjects(db, orgId)).map((p) => ({ id: p.id, name: p.path })) },
+        { host: "bitbucket" as const, sources: (await listBitbucketRepos(db, orgId)).map((r) => ({ id: r.id, name: r.full_name })) },
+      ].filter((h) => h.sources.length)
+    : [];
   const ids = repos.map((r) => r.id);
   const marks = "SELECT value FROM json_each(?)";
   const idList = JSON.stringify(ids);
-  const glIds = gitlab.map((p) => p.id);
-  const glMarks = marks;
-  const glList = JSON.stringify(glIds);
   const since = (n: number) => day(addDays(now, -n));
   const days = Array.from({ length: TREND_DAYS }, (_, i) => day(addDays(now, i - TREND_DAYS + 1)));
 
@@ -87,14 +91,15 @@ export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now 
     ).results;
     for (const r of repos) series.push(carryForward(rows.filter((x) => x.repo_id === r.id).map((x) => ({ at: x.created_at, debt: x.baseline_count, fresh: x.new_count })), days));
   }
-  if (glIds.length) {
+  for (const { host, sources } of hosts) {
+    const t = HOST_TABLES[host];
     const rows = (
       await db
-        .prepare(`SELECT gl_project_id, created_at, new_count, baseline_count FROM gitlab_snapshots WHERE complete = 1 AND gl_project_id IN (${glMarks}) AND created_at >= ?`)
-        .bind(glList, `${since(TREND_DAYS + 30)} 00:00:00`)
-        .all<{ gl_project_id: number; created_at: string; new_count: number; baseline_count: number }>()
+        .prepare(`SELECT ${t.owner} AS repo_id, created_at, new_count, baseline_count FROM ${t.snapshots} WHERE complete = 1 AND ${t.owner} IN (${marks}) AND created_at >= ?`)
+        .bind(JSON.stringify(sources.map((x) => x.id)), `${since(TREND_DAYS + 30)} 00:00:00`)
+        .all<{ repo_id: number; created_at: string; new_count: number; baseline_count: number }>()
     ).results;
-    for (const p of gitlab) series.push(carryForward(rows.filter((x) => x.gl_project_id === p.id).map((x) => ({ at: x.created_at, debt: x.baseline_count, fresh: x.new_count })), days));
+    for (const p of sources) series.push(carryForward(rows.filter((x) => x.repo_id === p.id).map((x) => ({ at: x.created_at, debt: x.baseline_count, fresh: x.new_count })), days));
   }
   const trend = days.map((d, i) => ({ day: d, debt: series.reduce((n, s) => n + (s[i]?.debt ?? 0), 0), fresh: series.reduce((n, s) => n + (s[i]?.fresh ?? 0), 0) }));
 
@@ -116,16 +121,11 @@ export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now 
     const row = newest.get(r.id);
     if (row) latest.push({ name: r.full_name, href: `/repos/${r.id}/drift`, data: snapshotData(row), debt: row.baseline_count, fresh: row.new_count, excepted: row.excepted_count, warn: row.warn_count });
   }
-  for (const p of gitlab) {
-    const row = await latestGitlabSnapshot(db, p.id);
-    if (row?.complete) {
-      let data: Snapshot | null = null;
-      try {
-        data = JSON.parse(row.snapshot_json) as Snapshot | null;
-      } catch {
-        data = null;
-      }
-      latest.push({ name: p.path, href: `/gitlab/${p.id}`, data, debt: row.baseline_count, fresh: row.new_count, excepted: row.excepted_count, warn: row.warn_count });
+  for (const { host, sources } of hosts) {
+    const rows = await newestCompleteByRepo(db, host, sources.map((x) => x.id));
+    for (const p of sources) {
+      const row = rows.get(p.id);
+      if (row) latest.push({ name: p.name, href: `/${host}/${p.id}`, data: snapshotData(row), debt: row.baseline_count, fresh: row.new_count, excepted: row.excepted_count, warn: row.warn_count });
     }
   }
 
@@ -158,12 +158,13 @@ export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now 
       ).results,
     );
   }
-  if (glIds.length) {
+  for (const { host, sources } of hosts) {
+    const t = HOST_TABLES[host];
     checks.push(
       ...(
         await db
-          .prepare(`SELECT created_at, state FROM gitlab_checks WHERE gl_project_id IN (${glMarks}) AND created_at >= ?`)
-          .bind(glList, `${since(CHECK_WEEKS * 7 + 7)} 00:00:00`)
+          .prepare(`SELECT created_at, state FROM ${t.checks} WHERE ${t.owner} IN (${marks}) AND created_at >= ?`)
+          .bind(JSON.stringify(sources.map((x) => x.id)), `${since(CHECK_WEEKS * 7 + 7)} 00:00:00`)
           .all<{ created_at: string; state: string }>()
       ).results,
     );
@@ -199,7 +200,7 @@ export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now 
   }
 
   return {
-    sources: repos.length + gitlab.length,
+    sources: repos.length + hosts.reduce((n, h) => n + h.sources.length, 0),
     now: latest.reduce((n, l) => ({ debt: n.debt + l.debt, fresh: n.fresh + l.fresh, excepted: n.excepted + l.excepted, warn: n.warn + l.warn }), { debt: 0, fresh: 0, excepted: 0, warn: 0 }),
     trend,
     weeks: weekKeys.map((w) => ({ week: w, ...counts.get(w)! })),
