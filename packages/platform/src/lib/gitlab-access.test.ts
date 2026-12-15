@@ -93,7 +93,7 @@ describe("a GitLab project", () => {
   it("counts in analytics and is listed in settings only for the organization's people", async () => {
     const dev = user("dev") as { id: number };
     expect((await orgAnalytics(db, dev.id, 1)).sources).toBe(0);
-    expect((await orgAnalytics(db, dev.id, 1, new Date(), { gitlab: true })).now).toMatchObject({ debt: 40, fresh: 4 });
+    expect((await orgAnalytics(db, dev.id, 1, new Date(), { hosts: true })).now).toMatchObject({ debt: 40, fresh: 4 });
     const pages = async () => ({
       analytics: await html(AnalyticsPage({ params: Promise.resolve({ id: "1" }) })),
       settings: await html(OrgSettingsPage({ params: Promise.resolve({ id: "1" }), searchParams: Promise.resolve({}) } as never)),

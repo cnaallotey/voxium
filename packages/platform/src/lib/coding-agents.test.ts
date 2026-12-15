@@ -56,6 +56,18 @@ describe("agentFromCommits", () => {
   });
 });
 
+describe("signals of GitLab and Bitbucket", () => {
+  it("reads the author of a commit where the host matches no account", () => {
+    expect(agentFromCommits([{ message: "Plan", author: "Cursor Agent <cursoragent@cursor.com>" }])).toBe("cursor");
+    expect(agentFromCommits([{ message: "Plan", author: "Claude Martin <claude@example.com>" }])).toBeNull();
+  });
+  it("takes a bot account for a bot only when nothing names an agent", () => {
+    expect(detectAgent({ bot: true, headRef: "claude/x" })).toEqual({ agent: "claude", signal: "branch" });
+    expect(detectAgent({ bot: true, headRef: "renovate/x" })).toEqual({ agent: "bot", signal: "bot" });
+    expect(detectAgent({ bot: false })).toEqual({ agent: "human", signal: "none" });
+  });
+});
+
 describe("agentFromBranch", () => {
   it("knows the agents' prefixes", () => {
     expect(agentFromBranch("cursor/fix-login-1a2b")).toBe("cursor");

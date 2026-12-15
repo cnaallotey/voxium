@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { asCommitted, commentPayload, hookSignatureMatches, isAccessToken, isRepoSlug, isWorkspaceSlug, nextPath, parseEvent, statusKey, statusPayload } from "./bitbucket";
+import { asCommitted, commentPayload, hookSignatureMatches, isAccessToken, isRepoSlug, isWorkspaceSlug, nextPath, parseEvent, parseGitDiff, statusKey, statusPayload } from "./bitbucket";
 import { renderSummary } from "./comments";
 import type { PrCheckOutcome } from "./analysis";
 
@@ -47,6 +47,12 @@ describe("bitbucket event parsing", () => {
     expect(parseEvent("pullrequest:approved", approval)).toEqual({ kind: "approval", approved: true, repoUuid: "{repo-1}", prId: 7, head: HEAD, user: { uuid: "{u-2}", name: "lee", type: "user" } });
     expect(parseEvent("pullrequest:unapproved", approval)).toMatchObject({ kind: "approval", approved: false });
     expect(parseEvent("pullrequest:approved", { ...prPayload(), approval: { user: { uuid: "{app}", type: "app_user" } } })).toMatchObject({ user: { name: "{app}", type: "app_user" } });
+  });
+  it("reads which branches a push moved, and not tags or branches it deleted", () => {
+    const change = (type: string, name: unknown) => ({ new: { type, name } });
+    const push = (changes: unknown) => parseEvent("repo:push", { repository: { uuid: "{repo-1}" }, push: { changes } });
+    expect(push([change("branch", "main"), change("tag", "v1"), { new: null }, change("branch", "x")])).toEqual({ kind: "push", repoUuid: "{repo-1}", branches: ["main", "x"] });
+    for (const bad of [[], [{ new: null }], [change("tag", "main")], [change("branch", 7)], [null], "main", undefined]) expect(push(bad)).toEqual({ kind: "ignored" });
   });
   it("ignores other events and anything malformed", () => {
     for (const [key, payload] of [
@@ -130,5 +136,26 @@ describe("bitbucket names and archive contents", () => {
     ]);
     const files = { "a.ts": "x = 1\n", "b.ts": "x = 1\r\n", "c.ts": "$Format:%H$", "d.ts": "link", "e.ts": "not listed" };
     expect(asCommitted(files, sizes)).toEqual({ "a.ts": "x = 1\n", "b.ts": "x = 1\n" });
+  });
+});
+
+describe("a pull request's diff", () => {
+  it("is split into files, named after the change and read from quoted names too", () => {
+    const text = [
+      "diff --git a/src/a.ts b/src/a.ts", "index 1..2 100644", "--- a/src/a.ts", "+++ b/src/a.ts", "@@ -1 +1 @@", "-old", "+new",
+      "diff --git a/gone.ts b/gone.ts", "deleted file mode 100644", "--- a/gone.ts", "+++ /dev/null", "@@ -1 +0,0 @@", "-x",
+      'diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251.ts"', '--- "a/caf\\303\\251.ts"', '+++ "b/caf\\303\\251.ts"', "@@ -1 +1 @@", "-1", "+2",
+      "diff --git a/logo.png b/logo.png", "Binary files a/logo.png and b/logo.png differ", "",
+    ].join("\n");
+    expect(parseGitDiff(text)).toEqual([
+      { filename: "src/a.ts", patch: "@@ -1 +1 @@\n-old\n+new" },
+      { filename: "gone.ts", patch: "@@ -1 +0,0 @@\n-x" },
+      { filename: "caf\u00e9.ts", patch: "@@ -1 +1 @@\n-1\n+2" },
+    ]);
+  });
+  it("cannot be given another file by a line of code that looks like a header", () => {
+    const text = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -0,0 +1,3 @@\n+x\n+diff --git a/b.ts b/b.ts\n+y\rdiff --git a/c.ts b/c.ts\n";
+    expect(parseGitDiff(text).map((f) => f.filename)).toEqual(["a.ts"]);
+    expect(parseGitDiff("")).toEqual([]);
   });
 });

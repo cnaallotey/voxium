@@ -342,6 +342,7 @@ const advisory: Guide = {
         <li>
           It reports as the <code>voxium/advisory</code> status, <code>success</code> or <code>error</code>, never <code>failure</code>, and as one
           comment that is edited on each new commit.
+          On Bitbucket it is the comment alone, as a build status would count as a passed build.
         </li>
         <li>
           A big diff is split into up to three parts of 60,000 characters, reviewed side by side as one review. Files that do not fit are counted in
@@ -1245,10 +1246,13 @@ const gitlab: Guide = {
           fails the check, and says so.
         </li>
         <li>
-          After each push to the default branch, Voxium analyses it, and the project's page in Voxium shows its debt and new violations, with the
-          recent checks.
+          After each push to the default branch, Voxium analyses it. The project's page in Voxium shows its debt and new violations with the recent
+          checks, <strong>Trend</strong> how they change over time, and <strong>Map</strong> the diagram of its modules.
         </li>
         <li>The <a href="/docs/advisory-review">advisory review</a> can be turned on per project, as on GitHub.</li>
+        <li>
+          <strong>Coding agents</strong> is the <a href="/docs/coding-agents-report">Coding agents report</a> of the project's merge requests.
+        </li>
       </ul>
 
       <h2 id="approvals">Changes to the rules</h2>
@@ -1256,6 +1260,11 @@ const gitlab: Guide = {
         A merge request that changes the rules, the baseline or the Voxium block of the agent files fails until a <strong>Maintainer</strong> of the
         project who did not write it approves it in GitLab. Voxium counts an approval for the commit the merge request had at that moment, from the
         webhook, so a new push needs a new approval whatever the project's approval settings are. Revoking the approval stops it counting.
+      </p>
+      <p>
+        Into the default branch, the <a href="/docs/owners">owners of a module</a> can approve a change to their own part of the rules, named as GitLab
+        usernames or groups. They need at least the <strong>Developer</strong> role on the project. Approvals by the author, by access tokens and by
+        service accounts never count.
       </p>
 
       <h2 id="binding">Making the check binding</h2>
@@ -1270,7 +1279,7 @@ const gitlab: Guide = {
       <h2 id="data">What Voxium keeps</h2>
       <p>
         The project's path, the token (encrypted), a hash of the webhook's secret, and what each check found: rule ids, file paths and messages, never
-        code. Disconnecting deletes the webhook and all of it.
+        code, with the coding agent that opened the merge request and the sign that told it. Disconnecting deletes the webhook and all of it.
       </p>
 
       <h2 id="limits">Limits</h2>

@@ -66,6 +66,7 @@ export async function reviewAllowance(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "
   const used =
     (await n("SELECT COUNT(*) AS n FROM advisory_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ?")) +
     (await n("SELECT COUNT(*) AS n FROM gitlab_advisory_runs a JOIN gitlab_projects p ON p.id = a.gl_project_id WHERE p.org_id = ? AND a.created_at >= ?")) +
+    (await n("SELECT COUNT(*) AS n FROM bitbucket_advisory_runs a JOIN bitbucket_repos b ON b.id = a.bb_repo_id WHERE b.org_id = ? AND a.created_at >= ?")) +
     // AI fix suggestions on pull requests count as reviews too.
     (await n("SELECT COUNT(*) AS n FROM pr_ai_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ? AND a.kind = 'fixes'")) +
     // So does each run of debt paydown.

@@ -2,8 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { b64urlEncode } from "@/lib/crypto";
 import { BitbucketError, createHook, deleteHook, getRepository, isAccessToken, isRepoSlug, isWorkspaceSlug } from "@/lib/bitbucket";
 import { bitbucketClient } from "@/lib/bitbucket-job";
-import { deleteBitbucketRepo, getBitbucketRepo, insertBitbucketRepo, listBitbucketRepos, setBitbucketHook } from "@/lib/bitbucket-store";
-import { privateBitbucketBlocked, PRIVATE_LIMIT_TEXT } from "@/lib/billing";
+import { ensurePushHook, runBitbucketSnapshot } from "@/lib/bitbucket-snapshot";
+import { deleteBitbucketRepo, getBitbucketRepo, insertBitbucketRepo, listBitbucketRepos, setBitbucketAdvisory, setBitbucketHook } from "@/lib/bitbucket-store";
+import { needPlan, privateBitbucketBlocked, PRIVATE_LIMIT_TEXT } from "@/lib/billing";
 import { getEnv } from "@/lib/env";
 import { sealText } from "@/lib/notify";
 import { openManagedOrg } from "@/lib/open-org";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 const MAX_REPOS = 50;
 
 /**
- * Connect a Bitbucket Cloud repository to an organization, or remove one, for an Owner or Team Leader GitHub confirms
+ * Connect a Bitbucket Cloud repository to an organization, or change or remove one, for an Owner or Team Leader GitHub confirms
  * now. Connecting reads the repository with its access token, keeps the token encrypted, and creates the repository's
  * webhook with a secret only Voxium knows, kept encrypted too, since Bitbucket signs each delivery with it.
  */
@@ -92,6 +93,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await deleteBitbucketRepo(env.DB, repo.id);
     await audit(env.DB, org.id, user.id, "bitbucket_disconnected", repo.full_name);
     return back(page);
+  }
+  const repoPage = `/bitbucket/${repo.id}`;
+  if (action === "advisory_on" || action === "advisory_off") {
+    if (action === "advisory_on" && !repo.advisory_enabled) {
+      const why = await needPlan(env, org.id, "team", "The advisory review");
+      if (why) return back(repoPage, why);
+    }
+    await setBitbucketAdvisory(env.DB, repo.id, action === "advisory_on");
+    await audit(env.DB, org.id, user.id, action === "advisory_on" ? "advisory_enabled" : "advisory_disabled", repo.full_name);
+    return back(repoPage);
+  }
+  if (action === "analyse") {
+    const reports = await ensurePushHook(env, repo);
+    const outcome = await runBitbucketSnapshot(env, repo).catch((err) => {
+      console.error("voxium bitbucket snapshot failed", repo.full_name, (err as Error).message);
+      return "failed" as const;
+    });
+    if (outcome === "busy") return back(repoPage, "It was analysed less than a minute ago.");
+    if (outcome === "not_set_up") return back(repoPage, "Voxium is not set up on the main branch.");
+    if (outcome === "failed") return back(repoPage, "The main branch could not be analysed.");
+    return back(repoPage, reports ? undefined : "The main branch was analysed, but the token could not change Voxium's webhook, so pushes are not reported. Give the token the Webhooks read and write scope, or connect the repository again.");
   }
   return back(page, "Unknown action.");
 }

@@ -1,5 +1,5 @@
 /**
- * Which coding agent opened a pull request, told from what GitHub says of it. The signals are tried from the strongest
+ * Which coding agent opened a pull request or merge request, told from what its code host says of it. The signals are tried from the strongest
  * to the weakest, and the first that names an agent wins:
  *
  * 1. author: the account that opened the pull request is the agent's own (copilot-swe-agent[bot], devin-ai-integration[bot]);
@@ -129,14 +129,24 @@ const BODY_MARKERS: Array<[AgentId, RegExp]> = [
 ];
 
 export interface PullSignals {
-  /** The login of the account that opened the pull request. */
+  /** The login of the GitHub account that opened the pull request. The accounts agents have are known for GitHub only. */
   authorLogin?: string | null;
+  /** Whether GitLab or Bitbucket says the author is not a person, such as an access token. */
+  bot?: boolean;
   /** The pull request's branch. */
   headRef?: string | null;
   /** The pull request's description. */
   body?: string | null;
-  /** Its commits, as far as they could be read: their messages and the logins GitHub matched their authors to. */
-  commits?: Array<{ message: string; authorLogin?: string | null }> | null;
+  /** Its commits, as far as they could be read. */
+  commits?: PullCommit[] | null;
+}
+
+export interface PullCommit {
+  message: string;
+  /** The login GitHub matched the author to. */
+  authorLogin?: string | null;
+  /** The author as "Name <email>", where the host matches no login. */
+  author?: string | null;
 }
 
 export interface DetectedAgent {
@@ -151,11 +161,13 @@ export function agentFromLogin(login: string | null | undefined): AgentId | null
   return l ? first(LOGINS, (names) => names.includes(l)) : null;
 }
 
-/** The agents one commit names: by its author's account, its trailers and its markers. */
-export function agentsOfCommit(c: { message: string; authorLogin?: string | null }): Set<AgentId> {
+/** The agents one commit names: by its author, its trailers and its markers. */
+export function agentsOfCommit(c: PullCommit): Set<AgentId> {
   const out = new Set<AgentId>();
   const byLogin = agentFromLogin(c.authorLogin);
   if (byLogin) out.add(byLogin);
+  const byAuthor = c.author ? first(COAUTHORS, (re) => re.test(c.author!)) : null;
+  if (byAuthor) out.add(byAuthor);
   for (const m of c.message.matchAll(/^co-authored-by:[ \t]*(.+)$/gim)) {
     const who = first(COAUTHORS, (re) => re.test(m[1]));
     if (who) out.add(who);
@@ -192,7 +204,7 @@ export function detectAgent(s: PullSignals): DetectedAgent {
     ["commit", () => agentFromCommits(s.commits)],
     ["branch", () => agentFromBranch(s.headRef)],
     ["body", () => agentFromBody(s.body)],
-    ["bot", () => (s.authorLogin?.toLowerCase().endsWith("[bot]") ? "bot" : null)],
+    ["bot", () => (s.bot || s.authorLogin?.toLowerCase().endsWith("[bot]") ? "bot" : null)],
   ];
   for (const [signal, test] of tries) {
     const agent = test();

@@ -4,7 +4,7 @@ import { getEnv, type Env } from "./env";
 import { getBranchSha, getInstallationToken } from "./github";
 import { knownRepo } from "./repo-job";
 import { audit, claimSnapshotRun, newestSnapshots, pruneHistory, saveSnapshot, type OrgRow, type RepoRow } from "./store";
-import { notifyOrg, slackLink, slackText } from "./notify";
+import { noticeNewViolations } from "./snapshot-notice";
 
 /** How long a repo waits between snapshot runs, however many merges or clicks there are. */
 export const SNAPSHOT_INTERVAL_MS = 60_000;
@@ -66,14 +66,9 @@ async function analyse(env: Env, target: SnapshotTarget, repo: RepoRow, org: Org
     snapshot_json: JSON.stringify(taken.snapshot),
   });
   await pruneHistory(env.DB, repo.id);
-  // New violations got onto the default branch past a check: say so once, when there are more than the last time.
-  if (taken.complete && taken.counts.new > (before?.new_count ?? 0)) {
-    await notifyOrg(
-      env,
-      org.id,
-      "violation",
-      `${taken.counts.new} new violation${taken.counts.new === 1 ? "" : "s"} on ${slackText(`${target.fullName} ${repo.default_branch}`)} at ${branch.sha.slice(0, 7)}, which a check did not stop. ${slackLink(`${env.APP_URL}/repos/${repo.id}/drift`, "See the drift history")}`,
-    );
+  if (taken.complete) {
+    const at = { name: target.fullName, branch: repo.default_branch, sha: branch.sha, page: `/repos/${repo.id}/drift` };
+    await noticeNewViolations(env, org.id, at, taken.counts.new, before?.new_count ?? 0);
   }
   return "saved";
 }

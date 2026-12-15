@@ -3,10 +3,11 @@ import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { openRepo } from "@/lib/open-repo";
 import { MAX_FILE_CHARS, MAX_FILES, MAX_PAYDOWN } from "@/lib/paydown";
-import { polyline, snapshotData } from "@/lib/snapshot-view";
+import { snapshotData } from "@/lib/snapshot-view";
 import { blockedPerWeek, listSnapshots, newestSnapshots } from "@/lib/store";
 import { agentSummary } from "@/lib/api-tokens";
-import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, TableWrap } from "@/components/ui";
+import { AnalysesTable, SnapshotTables, TrendFigure, trendStory } from "@/components/trend-view";
+import { Empty, ErrorNotice, PageHeader, RepoTabs, Stat, TableWrap } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +15,6 @@ interface Props {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string }>;
 }
-
-const W = 640;
-const H = 180;
 
 /** Drift of a repo over time: accepted debt and new violations on the default branch, debt by rule and module, exceptions. */
 export default async function DriftPage({ params, searchParams }: Props) {
@@ -31,26 +29,12 @@ export default async function DriftPage({ params, searchParams }: Props) {
 
   // An incomplete snapshot could say zero for what it did not read, so it is never part of the trend.
   const trend = rows.filter((r) => r.complete === 1);
-  const max = Math.max(1, ...trend.map((r) => Math.max(r.baseline_count, r.new_count)));
   const newest = await newestSnapshots(env.DB, repo.id);
   const latest = snapshotData(newest.complete ?? newest.any);
-  const today = new Date().toISOString().slice(0, 10);
 
   const counts = newest.complete;
   const agents = await agentSummary(env.DB, repo.id, { days: 30 });
-  const first = trend[0];
-  const lastOne = trend.at(-1);
-  // The story of the page: where the known issues went, from the first complete analysis to the newest.
-  const story =
-    first && lastOne && trend.length >= 2
-      ? lastOne.baseline_count < first.baseline_count
-        ? `Known issues went down from ${first.baseline_count} to ${lastOne.baseline_count} since ${first.created_at.slice(0, 10)}.`
-        : lastOne.baseline_count > first.baseline_count
-          ? `Known issues went up from ${first.baseline_count} to ${lastOne.baseline_count} since ${first.created_at.slice(0, 10)}.`
-          : lastOne.baseline_count === 0
-            ? `No known issues since ${first.created_at.slice(0, 10)}.`
-            : `Known issues stayed at ${lastOne.baseline_count} since ${first.created_at.slice(0, 10)}.`
-      : null;
+  const story = trendStory(trend);
 
   return (
     <>
@@ -76,27 +60,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
       ) : (
         <>
           {story && <h2>{story}</h2>}
-          {trend.length < 2 ? (
-            <Empty>No trend yet. It needs two complete analyses of the main branch, one after each merged pull request.</Empty>
-          ) : (
-            <div className="figure">
-              <svg role="img" aria-labelledby="trend-title" viewBox={`-40 -10 ${W + 60} ${H + 40}`} width="100%" style={{ maxWidth: W + 60 }}>
-                {/* One string: React leaves a title with several children empty. */}
-                <title id="trend-title">
-                  {`Known issues went from ${trend[0].baseline_count} to ${trend.at(-1)!.baseline_count}, and new rule breaks from ${trend[0].new_count} to ${trend.at(-1)!.new_count}, over ${trend.length} analyses.`}
-                </title>
-                <line x1={0} y1={H} x2={W} y2={H} stroke="var(--line)" />
-                <line x1={0} y1={0} x2={0} y2={H} stroke="var(--line)" />
-                <line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke="var(--line)" strokeDasharray="2 4" />
-                <text x={-8} y={4} textAnchor="end" fill="var(--muted)" fontSize={11}>{max}</text>
-                <text x={-8} y={H} textAnchor="end" fill="var(--muted)" fontSize={11}>0</text>
-                <polyline points={polyline(trend.map((r) => r.baseline_count), W, H, max)} fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeLinejoin="round" />
-                <polyline points={polyline(trend.map((r) => r.new_count), W, H, max)} fill="none" stroke="var(--bad)" strokeWidth={2.5} strokeDasharray="6 4" strokeLinejoin="round" />
-                <text x={0} y={H + 24} fill="var(--accent)" fontSize={12}>── known issues</text>
-                <text x={160} y={H + 24} fill="var(--bad)" fontSize={12}>- - new rule breaks</text>
-              </svg>
-            </div>
-          )}
+          <TrendFigure trend={trend} after="merged pull request" />
 
           {counts && (
             <>
@@ -170,82 +134,11 @@ export default async function DriftPage({ params, searchParams }: Props) {
             </section>
           )}
 
-          <h2>Every analysis</h2>
-          <TableWrap>
-            <table>
-              <thead>
-                <tr><th>Date</th><th className="num">Known issues</th><th className="num">New rule breaks</th><th className="num">Covered by exceptions</th><th className="num">Warnings</th><th>Commit</th></tr>
-              </thead>
-              <tbody>
-                {[...rows].reverse().slice(0, 50).map((r) => (
-                  <tr key={r.id}>
-                    <td className="muted">{r.created_at}</td>
-                    {r.complete === 1 ? (
-                      <>
-                        <td className="num">{r.baseline_count}</td><td className="num">{r.new_count}</td><td className="num">{r.excepted_count}</td><td className="num">{r.warn_count}</td>
-                      </>
-                    ) : (
-                      <td colSpan={4}><span className="badge warn">incomplete</span> some code could not be read, so the numbers are not known</td>
-                    )}
-                    <td><code className="muted">{r.commit_sha.slice(0, 7)}</code></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
+          <AnalysesTable rows={rows} />
         </>
       )}
 
-      {latest && (
-        <>
-          <h2>Known issues by rule</h2>
-          {!newest.complete && <Notice tone="warn"><span className="badge warn">incomplete</span> From an analysis that could not read all of the code.</Notice>}
-          <TableWrap>
-            <table>
-              <thead><tr><th>Rule</th><th className="num">Known issues</th><th className="num">New rule breaks</th><th className="num">Covered by exceptions</th><th className="num">Warnings</th></tr></thead>
-              <tbody>
-                {latest.rules.map((r) => (
-                  <tr key={r.id}><td><code>{r.id}</code> <span className="muted small">{r.type}</span></td><td className="num">{r.baseline}</td><td className="num">{r.new}</td><td className="num">{r.excepted}</td><td className="num">{r.warn}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-
-          <h2>Known issues by area of your code</h2>
-          <TableWrap>
-            <table>
-              <thead><tr><th>Area (module)</th><th className="num">Files</th><th className="num">Known issues</th></tr></thead>
-              <tbody>
-                {latest.modules.map((m) => (
-                  <tr key={m.name}><td><code>{m.name}</code></td><td className="num">{m.files}</td><td className="num">{m.debt}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-
-          <h2>Exceptions</h2>
-          <p className="muted small">An exception switches a rule off for some files until a date.</p>
-          {latest.exceptions.length === 0 ? (
-            <Empty>No exceptions. Every rule applies to every file.</Empty>
-          ) : (
-            <TableWrap>
-              <table>
-                <thead><tr><th>Ends</th><th>Rule</th><th>Files</th><th>Owner</th></tr></thead>
-                <tbody>
-                  {latest.exceptions.map((e, i) => (
-                    <tr key={i}>
-                      <td>{e.expires < today ? <span className="badge bad">Ended</span> : <span className="badge">Until</span>} {e.expires}</td>
-                      <td><code>{e.rule}</code></td>
-                      <td>{e.file}</td>
-                      <td className="muted">{e.owner}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          )}
-        </>
-      )}
+      {latest && <SnapshotTables snapshot={latest} complete={newest.complete !== null} />}
 
       <h2>Coding agents</h2>
       {agents.sessions === 0 ? (

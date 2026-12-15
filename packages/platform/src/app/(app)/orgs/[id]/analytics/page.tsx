@@ -25,9 +25,9 @@ export default async function AnalyticsPage({ params }: { params: Promise<{ id: 
   const org = await getOrg(env.DB, Number((await params).id));
   const role = org && (await getRole(env.DB, user.id, org.id));
   if (!org || !role) notFound();
-  // GitLab projects belong to the whole organization: they count only for someone GitHub confirms is one of its people.
+  // GitLab projects and Bitbucket repositories belong to the whole organization: they count only for someone GitHub confirms is one of its people.
   const member = await openMemberOrg(org.id);
-  const a = await orgAnalytics(env.DB, user.id, org.id, new Date(), { gitlab: member !== null });
+  const a = await orgAnalytics(env.DB, user.id, org.id, new Date(), { hosts: member !== null });
   const decided = a.proposals.merged + a.proposals.rejected;
 
   return (

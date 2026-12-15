@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { hookSignatureMatches, parseEvent } from "@/lib/bitbucket";
 import { runBitbucketPrCheck } from "@/lib/bitbucket-job";
+import { ensurePushHook, runBitbucketPush } from "@/lib/bitbucket-snapshot";
 import { checkedAlready, getBitbucketRepo, recordBitbucketApproval, removeBitbucketApproval } from "@/lib/bitbucket-store";
 import { getEnv, waitUntil } from "@/lib/env";
 import { openText } from "@/lib/notify";
@@ -35,6 +36,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ rid
   // An event about another repository, signed with this one's secret, changes nothing.
   if (ev.kind === "ignored" || ev.repoUuid !== repo.repo_uuid) return NextResponse.json({ ok: true });
 
+  if (ev.kind === "push") {
+    // Any branch: the main branch may have been changed on Bitbucket since it was saved, so the job asks first.
+    waitUntil(runBitbucketPush(env, repo, ev.branches).catch((err) => console.error("voxium bitbucket snapshot failed", repo.full_name, (err as Error).message)));
+    return NextResponse.json({ ok: true });
+  }
+
   if (ev.kind === "approval") {
     // Counted for the commit the pull request had when it was approved, and only once a check confirms the approver.
     if (ev.approved) {
@@ -47,6 +54,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ rid
     // An edit of the title or description: the same commit into the same branch has its verdict already.
     return NextResponse.json({ ok: true });
   }
-  waitUntil(runBitbucketPrCheck(env, repo, { prId: ev.prId }).catch((err) => console.error("voxium bitbucket check failed", repo.full_name, (err as Error).message)));
+  waitUntil(
+    runBitbucketPrCheck(env, repo, { prId: ev.prId })
+      .catch((err) => console.error("voxium bitbucket check failed", repo.full_name, (err as Error).message))
+      // A webhook made before Voxium analysed main branches does not report pushes yet.
+      .then(() => ensurePushHook(env, repo)),
+  );
   return NextResponse.json({ ok: true });
 }

@@ -102,7 +102,7 @@ export const owners: Guide = {
   body: (
     <>
       <h2 id="modules">Owners of a module</h2>
-      <p>A module can name its owners in <code>voxium/architecture.json</code>, as GitHub logins or teams, at most 20:</p>
+      <p>A module can name its owners in <code>voxium/architecture.json</code>, at most 20:</p>
       <Code>{`"modules": {
   "billing": {
     "paths": ["src/billing/**"],
@@ -110,10 +110,18 @@ export const owners: Guide = {
   }
 }`}</Code>
 
+      <ul>
+        <li>On GitHub, a login (<code>alice</code>) or a team of the organization (<code>@acme/payments</code>).</li>
+        <li>
+          On GitLab, a username or a group with its full path (<code>@acme/web/payments</code>). Only a group under the project&apos;s own top-level group
+          counts, and only its direct members.
+        </li>
+      </ul>
+
       <h2 id="approve">What owners can approve</h2>
       <p>
-        For a pull request into the default branch that changes only their part of the rules, a GitHub review from an owner of each part it touches
-        approves it. Their part is:
+        For a pull request on GitHub or a merge request on GitLab, into the default branch, that changes only their part of the rules, an approval from
+        an owner of each part it touches is enough. Their part is:
       </p>
       <ul>
         <li>
@@ -126,16 +134,27 @@ export const owners: Guide = {
         </li>
       </ul>
       <p>
-        Anything else, and any change to owners, paths, layers or other modules, still needs an Owner or Team Leader. So the people who know a module
+        Anything else, and any change to owners, paths, layers or other modules, still needs an Owner or Team Leader, or on GitLab a Maintainer of the project. So the people who know a module
         can tighten its rules without waiting on someone who leads every repository.
       </p>
 
       <h2 id="safe">Why a pull request cannot make its author an owner</h2>
       <p>
-        Owners are read from the rules on the base branch, never from the pull request. At the moment of the check, GitHub confirms that an owner still
-        has write access and, in an organization, is a member; for a team, that the reviewer is an active member of that team in the same
-        organization.
+        Owners are read from the rules on the base branch, never from the pull request. Who approved is asked from the code host at the moment of the
+        check, and an answer that is missing or unclear counts as no:
       </p>
+      <ul>
+        <li>
+          GitHub confirms that an owner still has write access and, in an organization, is a member; for a team, that the reviewer is an active member of
+          that team in the same organization.
+        </li>
+        <li>
+          GitLab confirms the person&apos;s current username, that they are a person and not an access token or service account, and that they have at
+          least the Developer role on the project; for a group, that they are a direct member. The access token must be able to see the group: a project
+          access token does not see a private group, so name its people instead.
+        </li>
+      </ul>
+      <p>The author&apos;s own approval never counts as an owner&apos;s.</p>
 
       <h2 id="leaders">Team Leaders for some repositories</h2>
       <p>
@@ -152,8 +171,11 @@ export const owners: Guide = {
 
       <h2 id="limits">Limits</h2>
       <ul>
-        <li>Owners approve pull requests on GitHub. Proposals in Voxium are still approved by Owners and Team Leaders.</li>
-        <li>GitLab merge requests do not use owners yet.</li>
+        <li>Proposals in Voxium are still approved by Owners and Team Leaders.</li>
+        <li>
+          Bitbucket pull requests do not use owners: Bitbucket has no usernames, only nicknames that anyone can change, so an entry cannot be matched
+          to a person safely. A repository admin approves there.
+        </li>
         <li>A service of the system map has no owners of its own: limit a Team Leader to its repository instead.</li>
       </ul>
     </>
@@ -241,7 +263,8 @@ export const agentReport: Guide = {
       <h2 id="open">Opening the report</h2>
       <p>
         A repository&apos;s <strong>Coding agents</strong> tab shows its own pull requests. The organization&apos;s <strong>Coding agents</strong> tab
-        adds up every set-up repository you can open, and nothing from one you cannot. Both cover the last 12 weeks of checked pull requests.
+        adds up every set-up repository you can open, and nothing from one you cannot. GitLab projects and Bitbucket repositories have the same tab, and
+        count in the organization&apos;s report for the members of the organization. All cover the last 12 weeks of checked pull requests and merge requests.
       </p>
 
       <h2 id="read">Reading it</h2>
@@ -270,7 +293,7 @@ export const agentReport: Guide = {
       <ol>
         <li>
           The account that opened it, such as <code>copilot-swe-agent[bot]</code>, <code>devin-ai-integration[bot]</code> or{" "}
-          <code>google-labs-jules[bot]</code>.
+          <code>google-labs-jules[bot]</code>. This is for GitHub only, where agents have known accounts.
         </li>
         <li>
           Its commits: written by such an account, or carrying a trailer such as <code>Co-Authored-By: Claude &lt;noreply@anthropic.com&gt;</code>.
@@ -282,7 +305,7 @@ export const agentReport: Guide = {
         <li>A marker in the description, such as &ldquo;Generated with Claude Code&rdquo; or a link to the agent&apos;s run.</li>
       </ol>
       <p>
-        Other bots, such as Dependabot and Renovate, count as <em>Other bots</em>, and everything else as <em>Human / unknown</em>. Voxium reads names and
+        Other bots, such as Dependabot and Renovate, and access tokens on GitLab and Bitbucket, count as <em>Other bots</em>, and everything else as <em>Human / unknown</em>. Voxium reads names and
         text only, never your code, and stores only the agent and which sign told it.
       </p>
       <Note>Anyone can name a branch or paste a trailer, so the report is a good guess, not proof. Use it to find patterns, not to blame people.</Note>
@@ -291,7 +314,7 @@ export const agentReport: Guide = {
       <ul>
         <li>Pull requests checked before the report existed have no agent and are left out.</li>
         <li>An agent that works on someone&apos;s machine without leaving a trailer, a branch prefix or a marker counts as Human / unknown.</li>
-        <li>GitLab merge requests are not in the report yet.</li>
+        <li>Pull requests from forks that Voxium cannot read on Bitbucket are not checked, so they are not counted.</li>
       </ul>
     </>
   ),

@@ -1,6 +1,7 @@
 import type { D1Database } from "./d1";
 import { hashToken } from "./api-tokens";
 import { safeEqual } from "./crypto";
+import type { DetectedAgent } from "./coding-agents";
 
 export interface GitlabProjectRow {
   id: number;
@@ -65,10 +66,10 @@ export async function hookSecretMatches(project: GitlabProjectRow, given: string
   return safeEqual(await hashToken(given), project.hook_secret_hash);
 }
 
-export async function saveGitlabCheck(db: D1Database, c: { gl_project_id: number; mr_iid: number; head_sha: string; target_branch: string; state: string; description: string; summary_json: string }): Promise<void> {
+export async function saveGitlabCheck(db: D1Database, c: { gl_project_id: number; mr_iid: number; head_sha: string; target_branch: string; state: string; description: string; summary_json: string; agent: DetectedAgent }): Promise<void> {
   await db
-    .prepare("INSERT INTO gitlab_checks (gl_project_id, mr_iid, head_sha, target_branch, state, description, summary_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(c.gl_project_id, c.mr_iid, c.head_sha, c.target_branch, c.state, c.description, c.summary_json)
+    .prepare("INSERT INTO gitlab_checks (gl_project_id, mr_iid, head_sha, target_branch, state, description, summary_json, agent, agent_signal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(c.gl_project_id, c.mr_iid, c.head_sha, c.target_branch, c.state, c.description, c.summary_json, c.agent.agent, c.agent.signal)
     .run();
   // The newest 500 checks of a project.
   await db.prepare("DELETE FROM gitlab_checks WHERE gl_project_id = ? AND id NOT IN (SELECT id FROM gitlab_checks WHERE gl_project_id = ? ORDER BY id DESC LIMIT 500)").bind(c.gl_project_id, c.gl_project_id).run();
