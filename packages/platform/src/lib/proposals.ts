@@ -10,6 +10,8 @@ import type { PrEvent } from "./repo-job";
 import { selfApprovalProblem } from "./self-approval";
 import { audit, insertProposal, type OrgRow, type ProposalRow, type RepoRow, type Role } from "./store";
 import { notifyOrg, slackLink, slackText } from "./notify";
+import { emitEvent } from "./webhook-events";
+import { proposalData } from "./webhook-payloads";
 
 /** The branches of proposals' pull requests start with this, followed by the proposal's id. */
 export const PROPOSAL_BRANCH = "voxium/proposal-";
@@ -105,6 +107,8 @@ export async function importProposals(
     added++;
     await audit(env.DB, known.org.id, null, "proposal_imported", `${known.repo.full_name} #${id} ${p.path}`);
     await notifyOrg(env, known.org.id, "proposal", `New proposal in ${slackText(known.repo.full_name)} from a pull request: ${slackLink(`${env.APP_URL}/repos/${known.repo.id}/proposals/${id}`, `#${id} ${p.title}`)}, asked for by ${slackText(publicName({ login: ev.authorLogin }))}.`);
+    const data = proposalData({ host: "github", id: known.repo.id, name: known.repo.full_name }, { id, title: p.title, requested_by: ev.authorLogin }, env.APP_URL);
+    await emitEvent(env, known.org.id, "proposal.opened", String(id), data);
   }
   return added;
 }

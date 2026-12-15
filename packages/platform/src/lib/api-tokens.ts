@@ -34,11 +34,11 @@ export async function hashToken(token: string): Promise<string> {
 }
 
 /** A new token: 32 random bytes. Only its hash is stored. */
-export function newToken(): string {
-  return `${TOKEN_PREFIX}${base64url(crypto.getRandomValues(new Uint8Array(32)))}`;
+export function newToken(prefix: string = TOKEN_PREFIX): string {
+  return `${prefix}${base64url(crypto.getRandomValues(new Uint8Array(32)))}`;
 }
 
-const sqlTime = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
+export const sqlTime = (d: Date) => d.toISOString().replace("T", " ").slice(0, 19);
 
 /** Create a token for a repository, or null when it has MAX_TOKENS already. Returns the token, which is shown once. */
 export async function createToken(db: D1Database, t: { repo_id: number; name: string; days: number; created_by: number; mcp?: boolean }, now = new Date()): Promise<{ token: string; row: Pick<ApiTokenRow, "id" | "prefix" | "expires_at"> } | null> {
@@ -76,7 +76,7 @@ export async function revokeToken(db: D1Database, repoId: number, id: number): P
 /**
  * The token a request carries as "Authorization: Bearer vxr_...", when it is one Voxium made, not revoked and not run out,
  * with the repository it belongs to. Cookies are never looked at, so a browser session cannot stand in for a token, nor a
- * token for a session.
+ * token for a session. A token of the public API (org-tokens.ts) has another prefix and another table: it is nothing here.
  */
 export async function tokenFromRequest(db: D1Database, req: Request, now = new Date()): Promise<{ token: ApiTokenRow; repo: RepoRow } | null> {
   const header = req.headers.get("authorization") ?? "";

@@ -420,4 +420,18 @@ describe("GitLab projects", () => {
     expect(raw.prepare("SELECT COUNT(*) AS n FROM gitlab_projects").all()).toEqual([{ n: 0 }]);
     expect(await hook(id, secret, mrEvent("open"))).toBe(404);
   });
+
+  it("raise an event for each check, and for new violations on the default branch, without a line of code", async () => {
+    const { id, secret } = await connected();
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(1, '["check.finished","violations.new"]');
+    w.mr.sha = pushTo("feature", { "src/data/up.ts": `import "../ui/page";\n` });
+    await hook(id, secret, mrEvent("open"));
+    w.branches.main = pushTo("main", { "src/data/up.ts": `import "../ui/page";\n` });
+    await hook(id, secret, { object_kind: "push", project_id: 7, ref: "refs/heads/main" });
+    const sent = (raw.prepare("SELECT body FROM webhook_deliveries ORDER BY id").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    expect(sent.map((e) => e.type)).toEqual(["check.finished", "violations.new"]);
+    expect(sent[0].data).toMatchObject({ repository: { id: `gl_${id}`, host: "gitlab", name: "group/app" }, check: { result: "failure", new_violations: 1, violations: [{ rule: "L1", file: "src/data/up.ts" }] } });
+    expect(sent[1].data).toMatchObject({ repository: { id: `gl_${id}` } });
+    expect(JSON.stringify(sent)).not.toContain("../ui/page");
+  });
 });

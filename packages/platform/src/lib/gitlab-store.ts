@@ -97,8 +97,9 @@ export async function saveGitlabSnapshot(db: D1Database, projectId: number, s: O
   await db.prepare("DELETE FROM gitlab_snapshots WHERE gl_project_id = ? AND id NOT IN (SELECT id FROM gitlab_snapshots WHERE gl_project_id = ? ORDER BY id DESC LIMIT 100)").bind(projectId, projectId).run();
 }
 
-export const latestGitlabSnapshot = (db: D1Database, projectId: number) =>
-  db.prepare("SELECT * FROM gitlab_snapshots WHERE gl_project_id = ? ORDER BY id DESC LIMIT 1").bind(projectId).first<GitlabSnapshotRow>();
+/** The newest snapshot, or the newest complete one: what an incomplete one counts is not all there is. */
+export const latestGitlabSnapshot = (db: D1Database, projectId: number, complete = false) =>
+  db.prepare(`SELECT * FROM gitlab_snapshots WHERE gl_project_id = ?${complete ? " AND complete = 1" : ""} ORDER BY id DESC LIMIT 1`).bind(projectId).first<GitlabSnapshotRow>();
 
 /** Take the right to analyse the default branch, at most once a minute a project. */
 export async function claimGitlabSnapshot(db: D1Database, projectId: number): Promise<boolean> {

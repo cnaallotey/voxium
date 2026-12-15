@@ -1,4 +1,5 @@
 import type { GhPullFile } from "./github";
+import { publicHttpsUrl } from "./public-url";
 
 /**
  * GitLab's REST API, for the projects connected with a project access token. Self-managed instances are allowed, so
@@ -22,21 +23,11 @@ export class GitlabError extends Error {
 
 /** The base address of a GitLab instance as Voxium keeps it, such as https://gitlab.com, or null when it is not one. */
 export function gitlabBase(input: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
-  if (url.port && url.port !== "443") return null;
-  const host = url.hostname.toLowerCase();
-  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return null;
-  // A name made of digits only is an IP address in disguise.
-  if (/^[0-9.]+$/.test(host) || /\.(local|localhost|internal|lan|home|corp|intranet)$/.test(host) || host === "localhost") return null;
+  const url = publicHttpsUrl(input);
+  if (!url || url.search || url.hash) return null;
   const path = url.pathname.replace(/\/+$/, "");
   if (path && !/^(\/[A-Za-z0-9._~-]+)+$/.test(path)) return null;
-  return `https://${host}${path}`;
+  return `https://${url.hostname.toLowerCase()}${path}`;
 }
 
 export const isProjectToken = (t: string) => /^[A-Za-z0-9_.-]{20,200}$/.test(t);

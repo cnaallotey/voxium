@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnv } from "@/lib/env";
-import { isSlackWebhook, notifyOrg, saveNotifications, getNotifications, type NotifyEvent } from "@/lib/notify";
+import { CHAT_NAMES, type ChatKind } from "@/lib/chat-channels";
+import { isChatWebhook, saveChannel, saveNotifications, getNotifications, slackText, testChannel, type NotifyEvent } from "@/lib/notify";
 import { openOwnedOrg } from "@/lib/open-org";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
@@ -9,9 +10,16 @@ import { needPlan } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
+const KINDS: ChatKind[] = ["slack", "teams", "discord"];
+const WRONG: Record<ChatKind, string> = {
+  slack: "That is not a Slack incoming webhook. It starts with https://hooks.slack.com/services/.",
+  teams: "That is not a Microsoft Teams webhook. Make one with the Workflows app in Teams: its address is on logic.azure.com or api.powerplatform.com. The older ones on webhook.office.com no longer work.",
+  discord: "That is not a Discord webhook. It starts with https://discord.com/api/webhooks/.",
+};
+
 /**
- * An Owner, confirmed with GitHub now, sets the organization's Slack webhook and the events it gets, removes it, or
- * sends a test message. The address is kept encrypted and never shown again in full.
+ * An Owner, confirmed with GitHub now, sets the organization's Slack, Teams and Discord webhooks and the events they
+ * get, removes one, or sends a test message to one. An address is kept encrypted and never shown again in full.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const env = getEnv();
@@ -32,25 +40,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const events: Record<NotifyEvent, boolean> = { proposal: text("proposal") === "on", violation: text("violation") === "on", expiring: text("expiring") === "on", contract: text("contract") === "on" };
 
   if (action === "save") {
-    const url = text("slack").trim();
-    if (url && !isSlackWebhook(url)) return back(page, "That is not a Slack incoming webhook. It starts with https://hooks.slack.com/services/.");
-    if (url && !(await getNotifications(env.DB, org.id)).slack) {
-      const why = await needPlan(env, org.id, "team", "Slack notifications");
+    const given = KINDS.map((kind) => ({ kind, url: text(kind).trim() })).filter((g) => g.url);
+    for (const { kind, url } of given) if (!isChatWebhook(kind, url)) return back(page, WRONG[kind]);
+    const now = await getNotifications(env.DB, org.id);
+    for (const { kind } of given) {
+      if (now.channels[kind] !== null) continue;
+      const why = await needPlan(env, org.id, "team", `${CHAT_NAMES[kind]} notifications`);
       if (why) return back(page, why);
     }
-    await saveNotifications(env, org.id, user.id, url || undefined, events);
-    await audit(env.DB, org.id, user.id, "notifications_changed", url ? "slack webhook set" : "events changed");
+    await saveNotifications(env, org.id, user.id, given.find((g) => g.kind === "slack")?.url, events);
+    for (const { kind, url } of given) if (kind !== "slack") await saveChannel(env, org.id, user.id, kind, url);
+    await audit(env.DB, org.id, user.id, "notifications_changed", given.length ? given.map((g) => `${g.kind} webhook set`).join(", ") : "events changed");
     return back(page);
   }
+  // A form from before there were other channels names none, and means Slack.
+  const kind = KINDS.find((k) => k === (text("channel") || "slack"));
+  if (!kind) return back(page, "Unknown channel.");
   if (action === "remove") {
-    const now = await getNotifications(env.DB, org.id);
-    await saveNotifications(env, org.id, user.id, null, now.events);
-    await audit(env.DB, org.id, user.id, "notifications_changed", "slack webhook removed");
+    if (kind === "slack") await saveNotifications(env, org.id, user.id, null, (await getNotifications(env.DB, org.id)).events);
+    else await saveChannel(env, org.id, user.id, kind, null);
+    await audit(env.DB, org.id, user.id, "notifications_changed", `${kind} webhook removed`);
     return back(page);
   }
   if (action === "test") {
-    const ok = await notifyOrg(env, org.id, "proposal", `Voxium can post here: notifications for ${org.account_login} are set up.`);
-    return ok ? back(`${page.replace("#notifications", "")}?sent=1#notifications`) : back(page, "Slack did not take the test message. Check the webhook, and that the proposals event is on.");
+    const ok = await testChannel(env, org.id, kind, `Voxium can post here: notifications for ${slackText(org.account_login)} are set up.`);
+    return ok ? back(`/orgs/${org.id}/settings?sent=${kind === "slack" ? 1 : kind}#notifications`) : back(page, `${CHAT_NAMES[kind]} did not take the test message. Check the webhook.`);
   }
   return back(page, "Unknown action.");
 }

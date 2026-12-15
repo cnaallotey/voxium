@@ -13,6 +13,11 @@ import { chargebeeOn } from "@/lib/chargebee";
 import { leaderRepos } from "@/lib/leader-scope";
 import { listTrackers } from "@/lib/ticket-store";
 import { OrgTrackersCard, trackerView } from "@/components/ticket-settings";
+import { ChannelsCard } from "@/components/channel-settings";
+import { ApiTokensCard, developerSettings, WebhooksCard } from "@/components/webhook-settings";
+import { CHAT_NAMES } from "@/lib/chat-channels";
+import { repoRef } from "@/lib/webhook-payloads";
+import { sqlTime } from "@/lib/webhook-store";
 
 export const dynamic = "force-dynamic";
 
@@ -62,17 +67,23 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   // Jira and Linear serve the whole organization: an Owner or a Team Leader of every repository connects them.
   const trackers = manager ? (await listTrackers(env.DB, org.id)).map(trackerView) : [];
   const connectsTrackers = owner || (role === "team_leader" && (await leaderRepos(env.DB, org.id, user.id)) === null);
+  const developer = owner ? await developerSettings(env.DB, org.id) : null;
+  const apiRepos = [
+    ...repos.map((r) => ({ ref: repoRef("github", r.id), name: r.full_name })),
+    ...gitlab.map((p) => ({ ref: repoRef("gitlab", p.id), name: `${p.path} (GitLab)` })),
+    ...bitbucket.map((r) => ({ ref: repoRef("bitbucket", r.id), name: `${r.full_name} (Bitbucket)` })),
+  ];
 
   return (
     <>
       <PageHeader
         crumbs={[["Dashboard", "/dashboard"], [org.account_login, `/orgs/${org.id}/overview`], ["Settings"]]}
         title="Settings"
-        lead="Your account details, plan, Slack messages, Jira and Linear, GitLab projects and Bitbucket repositories for this organization."
+        lead="Your account details, plan, notifications, Jira and Linear, webhooks, API tokens, GitLab projects and Bitbucket repositories for this organization."
       />
       <OrgTabs id={org.id} current="settings" role={role} />
       <ErrorNotice error={error} />
-      {sent && <Notice tone="info">The test message was sent to Slack.</Notice>}
+      {sent && <Notice tone="info">{sent === "webhook" ? "The webhook took the test." : `The test message was sent to ${sent === "teams" || sent === "discord" ? CHAT_NAMES[sent] : "Slack"}.`}</Notice>}
       {subscribed && <Notice tone="info">Thank you. The plan below is what Chargebee has now; it can take a minute to show a new subscription.</Notice>}
 
       <section className="card settings-card" id="account">
@@ -125,61 +136,12 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
       </section>
       )}
 
-      <section className="card settings-card" id="notifications">
-        <div className="row">
-          <h3>Slack notifications</h3>
-          <span className={`badge ${notify.slack ? "ok" : ""}`}>{notify.slack ? `on ${notify.hint ?? ""}` : "off"}</span>
-        </div>
-        <p className="muted small">
-          Voxium posts to a Slack channel when something needs attention. Messages name repositories, rules and files, never your code.
-        </p>
-        {owner ? (
-          <>
-            <form method="post" action={`/api/orgs/${org.id}/notifications`}>
-              <input type="hidden" name="action" value="save" />
-              <label>
-                Slack webhook address {notify.slack && <span className="muted small">(leave empty to keep the current one)</span>}
-                <input type="url" name="slack" placeholder="https://hooks.slack.com/services/…" autoComplete="off" spellCheck={false} />
-              </label>
-              <fieldset className="checks">
-                <legend>What to post about</legend>
-                <label className="check">
-                  <input type="checkbox" name="proposal" defaultChecked={notify.events.proposal} /> New change requests waiting for approval
-                </label>
-                <label className="check">
-                  <input type="checkbox" name="violation" defaultChecked={notify.events.violation} /> New rule breaks on the main branch
-                </label>
-                <label className="check">
-                  <input type="checkbox" name="expiring" defaultChecked={notify.events.expiring} /> Exceptions ending within 7 days
-                </label>
-                <label className="check">
-                  <input type="checkbox" name="contract" defaultChecked={notify.events.contract} /> Changes that break an API other services use, when approved and when merged
-                </label>
-              </fieldset>
-              <p className="muted small">Each alert is sent once, in the morning.</p>
-              <div className="form-actions">
-                <button type="submit">Save Slack settings</button>
-              </div>
-            </form>
-            {notify.slack && (
-              <div className="form-actions">
-                <form method="post" action={`/api/orgs/${org.id}/notifications`}>
-                  <input type="hidden" name="action" value="test" />
-                  <button type="submit" className="secondary">Send a test message</button>
-                </form>
-                <form method="post" action={`/api/orgs/${org.id}/notifications`}>
-                  <input type="hidden" name="action" value="remove" />
-                  <button type="submit" className="danger">Stop posting to Slack</button>
-                </form>
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="muted small">Only an Owner can set this up.</p>
-        )}
-      </section>
+      <ChannelsCard orgId={org.id} notify={notify} owner={owner} />
 
       <OrgTrackersCard orgId={org.id} trackers={trackers} canConnect={connectsTrackers} manager={manager} />
+
+      <WebhooksCard orgId={org.id} endpoints={developer?.endpoints ?? null} />
+      <ApiTokensCard orgId={org.id} tokens={developer?.tokens ?? null} repos={apiRepos} now={sqlTime(new Date())} />
 
       <section className="card settings-card" id="gitlab">
         <h3>GitLab projects</h3>

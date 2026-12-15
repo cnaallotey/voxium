@@ -22,6 +22,8 @@ const ACTION: Record<string, string> = {
   ai_risk_review: "Asked the AI for a risk review of a rule change",
   ai_setup_applied: "Applied an AI suggestion to a setup draft",
   ai_setup_review: "Asked the AI to review a setup draft",
+  api_token_created: "Created an API token",
+  api_token_revoked: "Revoked an API token",
   audit_exported: "Downloaded the activity log",
   bitbucket_connected: "Connected a Bitbucket repository",
   bitbucket_disconnected: "Disconnected a Bitbucket repository",
@@ -33,7 +35,7 @@ const ACTION: Record<string, string> = {
   member_invited: "Invited someone",
   member_joined: "Joined",
   member_removed: "Removed someone",
-  notifications_changed: "Changed Slack notifications",
+  notifications_changed: "Changed notifications",
   org_rules_saved: "Saved organization rules",
   org_update_proposed: "Requested an organization rules update",
   proposal_approved: "Approved a change request",
@@ -57,6 +59,10 @@ const ACTION: Record<string, string> = {
   tickets_target_changed: "Chose where a repository's tickets go",
   tracker_connected: "Connected Jira or Linear",
   tracker_disconnected: "Disconnected Jira or Linear",
+  webhook_changed: "Changed a webhook",
+  webhook_created: "Added a webhook",
+  webhook_removed: "Removed a webhook",
+  webhook_turned_off: "Turned off a webhook that kept failing",
   workspace_created: "Created the workspace",
 };
 

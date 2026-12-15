@@ -44,12 +44,15 @@ import {
   setGitlabDefaultBranch,
   setGitlabNote,
   setGitlabToken,
+  latestGitlabSnapshot,
   type GitlabProjectRow,
 } from "./gitlab-store";
 import { openSealed, sealText } from "./notify";
 import { beginCheck, isLatestCheck } from "./store";
 import { readTarGz } from "./tar";
 import { noteContributor, reviewAllowance, reviewsHeadsUp } from "./billing";
+import { emitEvent } from "./webhook-events";
+import { checkData, newViolationsData } from "./webhook-payloads";
 
 /** GitLab's Maintainer access level: who may approve a change to the rules, as an Owner or Team Leader does on GitHub. */
 export const MAINTAINER = 40;
@@ -287,6 +290,8 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
   } catch (err) {
     console.error("voxium could not comment on the merge request", project.path, ev.iid, (err as Error).message);
   }
+  const inEvent = { host: "gitlab" as const, id: project.id, name: project.path };
+  await emitEvent(env, project.org_id, "check.finished", `gl:${project.id}:${mr.iid}:${headSha}:${name}:${run}`, checkData(inEvent, { number: mr.iid, commit: headSha, outcome }, mr.target_branch, pageUrl));
   // The advisory review, after the verdict, never changing it.
   if (mr.target_branch === project.default_branch) {
     await runGitlabAdvisory(env, c, project, mr.iid, headSha, baseArch, call).catch((err) => console.error("voxium gitlab advisory failed", project.path, (err as Error).message));
@@ -354,6 +359,7 @@ export async function runGitlabSnapshot(env: Env, connected: GitlabProjectRow, o
   const files = await readCommit(c, pid, sha, tree, wantFor(protectedFiles[ARCH_FILE_PATH]));
   const taken = snapshotOf(files, [...tree.keys()], protectedFiles);
   if (!taken) return "not_set_up";
+  const previous = (await latestGitlabSnapshot(env.DB, project.id, true))?.new_count ?? 0;
   await saveGitlabSnapshot(env.DB, project.id, {
     commit_sha: sha,
     complete: taken.complete ? 1 : 0,
@@ -363,6 +369,11 @@ export async function runGitlabSnapshot(env: Env, connected: GitlabProjectRow, o
     warn_count: taken.counts.warn,
     snapshot_json: JSON.stringify(taken.snapshot),
   });
+  // As on GitHub: said when there are more than the last time all the code was read.
+  if (taken.complete && taken.counts.new > previous) {
+    const violations = { branch: project.default_branch, commit: sha, count: taken.counts.new, before: previous, rules: taken.snapshot?.rules ?? [] };
+    await emitEvent(env, project.org_id, "violations.new", `gl:${project.id}:${sha}`, newViolationsData({ host: "gitlab", id: project.id, name: project.path }, violations, `${env.APP_URL}/gitlab/${project.id}`));
+  }
   return "saved";
 }
 

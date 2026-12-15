@@ -48,6 +48,8 @@ import type { Env } from "./env";
 import { openText } from "./notify";
 import { beginCheck, isLatestCheck } from "./store";
 import { readTarGz } from "./tar";
+import { emitEvent } from "./webhook-events";
+import { checkData } from "./webhook-payloads";
 
 export async function bitbucketClient(env: Env, repo: BitbucketRepoRow): Promise<BbClient> {
   const token = await openText(env.SESSION_SECRET, repo.token_enc, "bitbucket");
@@ -232,5 +234,7 @@ export async function runBitbucketPrCheck(env: Env, connected: BitbucketRepoRow,
   } catch (err) {
     console.error("voxium could not comment on the bitbucket pull request", repo.full_name, ev.prId, (err as Error).message);
   }
+  const inEvent = { host: "bitbucket" as const, id: repo.id, name: repo.full_name };
+  await emitEvent(env, repo.org_id, "check.finished", `bb:${repo.id}:${pr.id}:${headSha}:${name}:${run}`, checkData(inEvent, { number: pr.id, commit: headSha, outcome }, target, pageUrl));
   return stored;
 }
