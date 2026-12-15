@@ -43,9 +43,9 @@ export function Tabs({ label, items }: { label: string; items: Array<{ label: st
   );
 }
 
-export type RepoTab = "overview" | "proposals" | "drift" | "agents" | "diagram" | "setup" | "settings";
+export type RepoTab = "overview" | "proposals" | "drift" | "agents" | "diagram" | "ask" | "setup" | "settings";
 
-/** The sections of a repository. Trend and Map need rules on the main branch; Setup is for managers before them. */
+/** The sections of a repository. Trend, Map and Ask need rules on the main branch; Setup is for managers before them. */
 export function RepoTabs({ id, current, active, manager }: { id: number; current: RepoTab; active: boolean; manager: boolean }) {
   return (
     <Tabs
@@ -56,6 +56,7 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
         { label: "Trend", href: `/repos/${id}/drift`, current: current === "drift", show: active || current === "drift" },
         { label: "Coding agents", href: `/repos/${id}/agents`, current: current === "agents", show: active || current === "agents" },
         { label: "Map", href: `/repos/${id}/diagram`, current: current === "diagram", show: active || current === "diagram" },
+        { label: "Ask", href: `/repos/${id}/ask`, current: current === "ask", show: active || current === "ask" },
         { label: "Setup", href: `/repos/${id}/setup`, current: current === "setup", show: (!active && manager) || current === "setup" },
         { label: "Settings", href: `/repos/${id}/settings`, current: current === "settings" },
       ]}
