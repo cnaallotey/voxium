@@ -108,6 +108,22 @@ describe("the weekly digest", () => {
     expect(emails[0].text).not.toContain("o/r2");
   });
 
+  it("gives each repository's health score and change, and the organization's from those repositories alone", async () => {
+    for (const id of [1, 2, 3]) repo(id);
+    const snapshot = (n: number) => JSON.stringify({ modules: [], edges: [], rules: [{ id: "L", type: "layers", severity: "block", new: n, baseline: 0, excepted: 0, warn: 0 }], exceptions: [], overrides: [], totals: { files: 200, modules: 4 } });
+    raw.prepare("UPDATE snapshots SET new_count = 0, baseline_count = 0, snapshot_json = ? WHERE repo_id = 1").run(snapshot(0));
+    raw.prepare("UPDATE snapshots SET new_count = 500, baseline_count = 0, snapshot_json = ? WHERE repo_id = 3").run(snapshot(500));
+    raw.prepare("INSERT INTO snapshots (repo_id, commit_sha, complete, snapshot_json, created_at, score, score_version) VALUES (1, 'b', 1, ?, datetime('now', '-8 days'), 96, 1)").run(snapshot(0));
+    person("dana", [1, 2, 3]);
+    world.perms = new Set(["o/r1 dana", "o/r2 dana"]);
+    const { text } = (await buildDigests(await env(), new Date()))[0];
+    expect(text).toContain("o/r1: 0 new violations, 0 accepted as debt; health score 100 (up 4 over a week)");
+    // Without enough for a number, it says so.
+    expect(text).toContain("o/r2: 2 new violations, 5 accepted as debt; no health score: the main branch has no code files that Voxium can check");
+    // o/r3, which GitHub no longer lets dana open, has no part in it.
+    expect(text).toContain("o, health score 100 out of 100 (up 4 over a week)\n");
+  });
+
   it("goes only to the account's own address, whatever address was saved for it", async () => {
     repo(1);
     person("dana", [1], { email: "someone-else@evil.test" });

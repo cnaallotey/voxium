@@ -1,11 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
+import { repoHealth, scoreHistory } from "@/lib/health-store";
 import { openRepo } from "@/lib/open-repo";
 import { MAX_FILE_CHARS, MAX_FILES, MAX_PAYDOWN } from "@/lib/paydown";
 import { polyline, snapshotData } from "@/lib/snapshot-view";
 import { blockedPerWeek, listSnapshots, newestSnapshots } from "@/lib/store";
 import { agentSummary } from "@/lib/api-tokens";
+import { HealthCard } from "@/components/health";
 import { Empty, ErrorNotice, Notice, PageHeader, RepoTabs, Stat, TableWrap } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
   const { env, repo, role, level } = open;
   const { error } = await searchParams;
   const rows = await listSnapshots(env.DB, repo.id);
+  const health = (await repoHealth(env.DB, [repo.id])).get(repo.id);
   const weeks = await blockedPerWeek(env.DB, repo.id);
   const manager = canManage(role) && level !== "read";
 
@@ -68,6 +71,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
       />
       <RepoTabs id={repo.id} current="drift" active={repo.status === "active"} manager={manager} />
       <ErrorNotice error={error} />
+      {health && <HealthCard repoId={repo.id} of={health} manager={manager} history={scoreHistory(rows)} />}
 
       {rows.length === 0 ? (
         <Empty>
@@ -170,16 +174,17 @@ export default async function DriftPage({ params, searchParams }: Props) {
             </section>
           )}
 
-          <h2>Every analysis</h2>
+          <h2 id="analyses">Every analysis</h2>
           <TableWrap>
             <table>
               <thead>
-                <tr><th>Date</th><th className="num">Known issues</th><th className="num">New rule breaks</th><th className="num">Covered by exceptions</th><th className="num">Warnings</th><th>Commit</th></tr>
+                <tr><th>Date</th><th className="num">Health score</th><th className="num">Known issues</th><th className="num">New rule breaks</th><th className="num">Covered by exceptions</th><th className="num">Warnings</th><th>Commit</th></tr>
               </thead>
               <tbody>
                 {[...rows].reverse().slice(0, 50).map((r) => (
                   <tr key={r.id}>
                     <td className="muted">{r.created_at}</td>
+                    <td className="num">{r.score ?? <span className="muted">-</span>}</td>
                     {r.complete === 1 ? (
                       <>
                         <td className="num">{r.baseline_count}</td><td className="num">{r.new_count}</td><td className="num">{r.excepted_count}</td><td className="num">{r.warn_count}</td>
@@ -198,7 +203,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
 
       {latest && (
         <>
-          <h2>Known issues by rule</h2>
+          <h2 id="by-rule">Known issues by rule</h2>
           {!newest.complete && <Notice tone="warn"><span className="badge warn">incomplete</span> From an analysis that could not read all of the code.</Notice>}
           <TableWrap>
             <table>
@@ -223,7 +228,7 @@ export default async function DriftPage({ params, searchParams }: Props) {
             </table>
           </TableWrap>
 
-          <h2>Exceptions</h2>
+          <h2 id="exceptions">Exceptions</h2>
           <p className="muted small">An exception switches a rule off for some files until a date.</p>
           {latest.exceptions.length === 0 ? (
             <Empty>No exceptions. Every rule applies to every file.</Empty>

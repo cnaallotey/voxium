@@ -2,6 +2,8 @@ import { githubRepoLevel } from "./access";
 import type { D1Database, D1PreparedStatement } from "./d1";
 import type { Env } from "./env";
 import { getInstallationToken } from "./github";
+import { changeText, NO_SCORE_TEXT, orgScore } from "./health";
+import { orgPart, repoHealth, type RepoHealth } from "./health-store";
 import { notifyOrg, slackLink, slackText } from "./notify";
 import { listOrgsForUser, listReposForUser, type AccessLevel, type OrgRow, type RepoRow } from "./store";
 
@@ -267,6 +269,13 @@ interface Person {
   github_id: number;
 }
 
+/** A repository's health score and its change, or why there is none. Nothing for one that says "not analysed yet" anyway. */
+function scoreWords(h: RepoHealth | undefined): string[] {
+  if (!h) return [];
+  if (h.health.ok) return [`health score ${h.health.score}${h.change === null ? "" : ` (${changeText(h.change)})`}`];
+  return h.health.why === "no_check" ? [] : [`no health score: ${NO_SCORE_TEXT[h.health.why].replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}`];
+}
+
 async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person, now: Date): Promise<string[]> {
   const sections: string[] = [];
   for (const org of await listOrgsForUser(db, p.user_id)) {
@@ -281,6 +290,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
     if (!repos.length) continue;
     const ids = repos.map((r) => r.id);
     const facts = await newestFacts(db, ids);
+    const health = await repoHealth(db, ids, now);
     const waiting = new Map(
       (
         await db
@@ -297,6 +307,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
       const expiring = expiringIn(repo, f, day(now), day(addDays(now, DIGEST_DAYS)));
       const items = [
         c ? `${c.fresh} new violation${c.fresh === 1 ? "" : "s"}, ${c.debt} accepted as debt` : "not analysed yet",
+        ...scoreWords(health.get(repo.id)),
         ...(n ? [`${n} proposal${n === 1 ? "" : "s"} waiting`] : []),
         ...(expiring.length ? [`${expiring.length} exception${expiring.length === 1 ? "" : "s"} or override${expiring.length === 1 ? "" : "s"} running out by ${expiring.map((e) => e.expires).sort()[0]}`] : []),
       ];
@@ -304,7 +315,10 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
       lines.push(`    ${env.APP_URL}/repos/${repo.id}`);
     }
     if (recorded.length > DIGEST_REPOS) lines.push(`  More of your repositories are on Voxium: ${env.APP_URL}/orgs/${org.id}/overview`);
-    sections.push(`${org.account_login}\n${lines.join("\n")}`);
+    // Made of the repositories above alone, so it says nothing of one this person cannot open.
+    const overall = orgScore(repos.map((r) => orgPart(health.get(r.id))));
+    const score = overall ? `, health score ${overall.score} out of 100${overall.change === null ? "" : ` (${changeText(overall.change)})`}` : "";
+    sections.push(`${org.account_login}${score}\n${lines.join("\n")}`);
   }
   return sections;
 }
@@ -312,7 +326,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
 /**
  * The weekly digests still due this week, a batch at a time: one a person who asked for it, to the account's own
  * verified address, never to a suspended account. For each repository they can still open, as GitHub confirms at that
- * moment, its new violations and debt on the default branch, the proposals that wait, and what runs out within two
+ * moment, its health score, new violations and debt on the default branch, the proposals that wait, and what runs out within two
  * weeks. A digest is due from Monday (UTC) until it was sent: each comes back with a key that the caller claims with
  * claimNotices once the email was sent. Someone tried within the last 50 minutes, whose send may still be confirmed, is
  * not taken again yet, and those tried longest ago come last, so one address that always fails cannot hold up the rest.
@@ -336,7 +350,7 @@ export async function buildDigests(env: Env, now = new Date(), meter: Meter = me
   ).results;
   const out: DigestEmail[] = [];
   for (const p of people) {
-    // About six queries and a GitHub request a repository: start no one the run cannot finish.
+    // About seven queries and a GitHub request a repository: start no one the run cannot finish.
     if (meter.left() < 40 || gh.left() < DIGEST_REPOS + 5) break;
     let sections: string[];
     try {

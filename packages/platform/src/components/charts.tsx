@@ -63,10 +63,10 @@ function TableView({ head, rows }: { head: string[]; rows: Array<Array<string | 
 }
 
 /** Lines over days, with a crosshair and a tooltip for the day under the pointer. */
-export function LineChart({ days, series, label }: { days: string[]; series: Array<{ name: string; color: string; values: number[] }>; label: string }) {
+export function LineChart({ days, series, label, max: top }: { days: string[]; series: Array<{ name: string; color: string; values: number[] }>; label: string; /** The end of the scale, when it is not the data's to set. */ max?: number }) {
   const [at, setAt] = useState<number | null>(null);
   const id = useId();
-  const max = niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
+  const max = top ?? niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
   const x = (i: number) => PAD.l + (days.length > 1 ? (i / (days.length - 1)) * iw : iw / 2);
