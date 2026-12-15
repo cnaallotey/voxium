@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "sourceMap": false,
+    "types": ["node"],
+    "paths": {
+      "@voxium/core": ["../../core/src/index.ts"],
+      "@voxium/core/node": ["../../core/src/node.ts"]
+    }
+  },
+  "include": ["src", "vitest.config.ts"]
+}

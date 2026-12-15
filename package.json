@@ -8,7 +8,8 @@
   "scripts": {
     "build": "npm run build -w @voxium/core && npm run build -w voxium",
     "package:cli": "npm run build -w @voxium/core && node packages/cli/scripts/package.mjs",
-    "test": "npm run test -w @voxium/core && npm run test -w voxium && npm run test -w @voxium/platform && npm run test -w voxium-vscode"
+    "test": "npm run test -w @voxium/core && npm run test -w voxium && npm run test -w @voxium/platform && npm run test -w voxium-vscode && npm run test:jetbrains",
+    "test:jetbrains": "tsc -p packages/jetbrains/engine && vitest run --root packages/jetbrains/engine"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
