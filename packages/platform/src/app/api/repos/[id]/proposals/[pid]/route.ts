@@ -3,13 +3,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { canManage, githubStanding, resolveRole } from "@/lib/access";
 import { describeUnchecked, parseArch } from "@/lib/analysis";
 import { prepareChange, readBranch } from "@/lib/change-pr";
-import { getEnv } from "@/lib/env";
+import { getEnv, waitUntil } from "@/lib/env";
 import { BranchExistsError, createSetupPr } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
 import { PROPOSAL_BRANCH, proposalPrBody, proposalPrTitle, proposedArchitecture, protectedHash, rulesHash, storedChange } from "@/lib/proposals";
 import { fromThisSite } from "@/lib/same-origin";
 import { cleanReason, MAX_REASON } from "@/lib/self-approval";
 import { audit, claimProposal, getProposal, rejectProposal, releaseProposal, setProposalPr } from "@/lib/store";
+import { emitEvent } from "@/lib/webhook-events";
+import { proposalData } from "@/lib/webhook-payloads";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +45,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return back(page, "Only a pending proposal can be rejected. Close its pull request on GitHub instead.");
       }
       await audit(env.DB, org.id, user.id, "proposal_rejected", `${repo.full_name} #${proposal.id}`);
+      const data = proposalData({ host: "github", id: repo.id, name: repo.full_name }, { id: proposal.id, title: proposal.title, requested_by: proposal.requester_login, decided_by: user.login }, env.APP_URL);
+      waitUntil(emitEvent(env, org.id, "proposal.rejected", `${proposal.id}`, data));
       return back(page);
     }
     if (action !== "open_pr") return back(page, "Unknown action.");

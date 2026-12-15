@@ -49,6 +49,8 @@ import { readTarGz } from "./tar";
 import { authorSettles, detectAgent, type DetectedAgent } from "./coding-agents";
 import { beginCheck, getOrg, getProposalByPr, getRepoByGithubId, getRoleByGithubUser, getSelfApproval, isLatestCheck, saveAnalysis, setRepoSetup, type OrgRow, type ProposalRow, type RepoRow } from "./store";
 import { noteContributor, privateRepoBlocked } from "./billing";
+import { emitEvent } from "./webhook-events";
+import { checkData } from "./webhook-payloads";
 
 export interface PrEvent {
   installationId: number;
@@ -455,11 +457,13 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
   });
 
   // After the verdict and its comments, so that they never change them: the advisory review and the fix suggestions,
-  // where a repo turned them on, side by side so that both fit in the time a Worker has after the webhook.
+  // where a repo turned them on, and the organization's webhooks, side by side so that both fit in the time a Worker has after the webhook.
   if (known) {
+    const inEvent = { host: "github" as const, id: known.repo.id, name: ev.fullName };
     const [advisory, fixes] = await Promise.allSettled([
       runAdvisory(env, token, ev, known.repo, baseArch, pullFiles),
       runFixes(env, token, ev, known.repo, outcome, pullFiles),
+      emitEvent(env, known.org.id, "check.finished", `gh:${known.repo.id}:${ev.number}:${ev.headSha}:${context}:${run}`, checkData(inEvent, { number: ev.number, commit: ev.headSha, outcome }, ev.baseRef, targetUrl)),
     ]);
     if (advisory.status === "rejected") console.error("voxium advisory review failed", ev.fullName, ev.number, advisory.reason);
     if (fixes.status === "rejected") console.error("voxium fix suggestions failed", ev.fullName, ev.number, fixes.reason);

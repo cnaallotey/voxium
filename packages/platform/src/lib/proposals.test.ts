@@ -2491,6 +2491,53 @@ describe("notifications", () => {
   });
 });
 
+describe("events for an organization's own programs", () => {
+  it("are raised by checks, proposals from asked for to merged or turned down, rule changes and new violations, once each", async () => {
+    const orgId = (await store.getOrgByInstallation(db, 3))!.id;
+    const all = ["check.finished", "violations.new", "proposal.opened", "proposal.approved", "proposal.rejected", "rules.changed"];
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(orgId, JSON.stringify(all));
+    const sent = () => (raw.prepare("SELECT body FROM webhook_deliveries ORDER BY id").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    const of = (type: string) => sent().filter((e) => e.type === type).map((e) => e.data);
+
+    const pull = await openedByBoss();
+    const [{ id }] = proposals();
+    expect(of("proposal.opened")).toMatchObject([{ repository: { id: `gh_${repoId}`, name: "o/r" }, proposal: { id, requested_by: "dev" } }]);
+    await check(pull);
+    expect(of("check.finished").at(-1)).toMatchObject({ check: { pull_request: pull.number, commit: pull.head.sha } });
+    as("lead");
+    expect((await approve(pull)).searchParams.get("error")).toBeNull();
+    expect(of("proposal.approved")).toMatchObject([{ proposal: { id, decided_by: "lead", pull_request: pull.number } }]);
+    await closed(pull, true);
+    await closed(pull, true);
+    expect(of("rules.changed")).toHaveLength(1);
+    expect(of("rules.changed")[0]).toMatchObject({ repository: { name: "o/r" } });
+    expect(of("proposal.rejected")).toEqual([]);
+
+    // Turned down in Voxium, and turned down by closing the pull request.
+    as("dev");
+    await propose({ kind: "exception", rule: "L1", file: "src/data/two.ts", expires: "2099-01-01" });
+    as("boss");
+    expect((await decide(proposals().at(-1).id, { action: "reject", reason: "Not this one, sorry" })).searchParams.get("error")).toBeNull();
+    expect(of("proposal.rejected")).toMatchObject([{ proposal: { id: proposals().at(-1).id, decided_by: "boss" } }]);
+
+    w.commits.m1 = { ...main, "src/data/up.ts": `import "../ui/Page";` };
+    w.branches.main = "m1";
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    expect(of("violations.new")).toHaveLength(1);
+    expect(JSON.stringify(sent())).not.toContain("../ui/Page");
+  });
+
+  it("say a proposal was turned down when its pull request is closed without merging", async () => {
+    const orgId = (await store.getOrgByInstallation(db, 3))!.id;
+    const pull = await openedByBoss();
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(orgId, '["proposal.rejected"]');
+    await closed(pull, false);
+    await closed(pull, false);
+    const sent = (raw.prepare("SELECT body FROM webhook_deliveries").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    expect(sent).toMatchObject([{ type: "proposal.rejected", data: { proposal: { id: proposals()[0].id, pull_request: pull.number } } }]);
+  });
+});
+
 describe("the hosted MCP server", () => {
   async function token(mcp: boolean): Promise<string> {
     as("lead");

@@ -7,6 +7,8 @@ import { factsOf, riseBefore } from "./health-store";
 import { knownRepo } from "./repo-job";
 import { audit, claimSnapshotRun, finishSnapshotRun, newestSnapshots, pruneHistory, saveSnapshot, type OrgRow, type RepoRow } from "./store";
 import { notifyOrg, slackLink, slackText } from "./notify";
+import { emitEvent } from "./webhook-events";
+import { newViolationsData } from "./webhook-payloads";
 
 /** How long a repo waits between snapshot runs, however many merges or clicks there are. */
 export const SNAPSHOT_INTERVAL_MS = 60_000;
@@ -85,6 +87,8 @@ async function analyse(env: Env, target: SnapshotTarget, repo: RepoRow, org: Org
       "violation",
       `${taken.counts.new} new violation${taken.counts.new === 1 ? "" : "s"} on ${slackText(`${target.fullName} ${repo.default_branch}`)} at ${branch.sha.slice(0, 7)}, which a check did not stop. ${slackLink(`${env.APP_URL}/repos/${repo.id}/drift`, "See the drift history")}`,
     );
+    const violations = { branch: repo.default_branch, commit: branch.sha, count: taken.counts.new, before: before?.new_count ?? 0, rules: taken.snapshot?.rules ?? [] };
+    await emitEvent(env, org.id, "violations.new", `gh:${repo.id}:${branch.sha}`, newViolationsData({ host: "github", id: repo.id, name: target.fullName }, violations, `${env.APP_URL}/repos/${repo.id}/drift`));
   }
   return "saved";
 }

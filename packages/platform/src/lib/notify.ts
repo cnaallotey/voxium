@@ -1,12 +1,14 @@
+import { discordBody, isDiscordWebhook, isTeamsWebhook, teamsBody, type ChatKind } from "./chat-channels";
 import { b64urlDecode, b64urlEncode } from "./crypto";
 import type { D1Database } from "./d1";
 import type { Env } from "./env";
 
 /**
- * Notifications to an organization's Slack, through an incoming webhook an Owner set. The webhook's address lets
- * anyone post to that channel, so it is kept encrypted, only ever shown by its last characters, and only an address of
- * Slack's own webhook host is accepted, so the server never posts anywhere else. Sending never throws and never holds
- * up what it is about: a failure is logged.
+ * Notifications to an organization's Slack, Microsoft Teams and Discord, through incoming webhooks an Owner set. A
+ * webhook's address lets anyone post to that channel, so it is kept encrypted, only ever shown by its last characters,
+ * and only an address of the channel's own webhook host is accepted, so the server never posts anywhere else. Sending
+ * never throws and never holds up what it is about: a failure is logged. (What an organization's own programs are told
+ * goes through webhook-events.ts.)
  */
 
 export type NotifyEvent = "proposal" | "violation" | "expiring" | "contract";
@@ -14,6 +16,8 @@ export type NotifyEvent = "proposal" | "violation" | "expiring" | "contract";
 export interface OrgNotifications {
   slack: boolean;
   hint: string | null;
+  /** The last characters of each channel's webhook, or null when it has none. */
+  channels: Record<ChatKind, string | null>;
   events: Record<NotifyEvent, boolean>;
 }
 
@@ -27,7 +31,7 @@ export const isSlackWebhook = (url: string) => SLACK_URL.test(url);
  * kind can never be opened as another. Values sealed before had one key for both, under "voxium-notify|": they are still
  * opened with it, and sealed again with their own key when next written.
  */
-export type SealKind = "slack" | "gitlab" | "bitbucket" | "bitbucket-hook" | "jira" | "linear";
+export type SealKind = "slack" | "gitlab" | "bitbucket" | "bitbucket-hook" | "jira" | "linear" | "teams" | "discord" | "hook-url" | "hook-secret";
 const LABEL: Record<SealKind, string> = {
   slack: "voxium-slack-webhook|",
   gitlab: "voxium-gitlab-token|",
@@ -35,6 +39,10 @@ const LABEL: Record<SealKind, string> = {
   "bitbucket-hook": "voxium-bitbucket-hook-secret|",
   jira: "voxium-jira-token|",
   linear: "voxium-linear-key|",
+  teams: "voxium-teams-webhook|",
+  discord: "voxium-discord-webhook|",
+  "hook-url": "voxium-endpoint-url|",
+  "hook-secret": "voxium-endpoint-secret|",
 };
 const LEGACY_LABEL = "voxium-notify|";
 
@@ -77,6 +85,10 @@ export async function openText(secret: string, sealed: string, kind: SealKind): 
 interface Row {
   slack_url_enc: string | null;
   slack_hint: string | null;
+  teams_url_enc?: string | null;
+  teams_hint?: string | null;
+  discord_url_enc?: string | null;
+  discord_hint?: string | null;
   on_proposal: number;
   on_contract?: number;
   on_violation: number;
@@ -84,15 +96,20 @@ interface Row {
 }
 
 export async function getNotifications(db: D1Database, orgId: number): Promise<OrgNotifications> {
-  const row = await db.prepare("SELECT slack_url_enc, slack_hint, on_proposal, on_violation, on_expiring, on_contract FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
+  const row = await db.prepare("SELECT * FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
   return {
     slack: !!row?.slack_url_enc,
     hint: row?.slack_hint ?? null,
+    channels: {
+      slack: row?.slack_url_enc ? (row.slack_hint ?? "") : null,
+      teams: row?.teams_url_enc ? (row.teams_hint ?? "") : null,
+      discord: row?.discord_url_enc ? (row.discord_hint ?? "") : null,
+    },
     events: { proposal: (row?.on_proposal ?? 1) === 1, violation: (row?.on_violation ?? 1) === 1, expiring: (row?.on_expiring ?? 1) === 1, contract: (row?.on_contract ?? 1) === 1 },
   };
 }
 
-/** Set or clear the webhook (url null clears it, undefined keeps it) and the events it gets. */
+/** Set or clear Slack's webhook (url null clears it, undefined keeps it) and the events it gets. */
 export async function saveNotifications(env: Env, orgId: number, userId: number, url: string | null | undefined, events: Record<NotifyEvent, boolean>): Promise<void> {
   const sealed = url ? await sealText(env.SESSION_SECRET, url, "slack") : null;
   const hint = url ? `…${url.slice(-4)}` : null;
@@ -109,49 +126,90 @@ export async function saveNotifications(env: Env, orgId: number, userId: number,
     .run();
 }
 
+/** Set or clear the webhook of Teams or Discord. The events are those saveNotifications keeps for every channel. */
+export async function saveChannel(env: Env, orgId: number, userId: number, kind: "teams" | "discord", url: string | null): Promise<void> {
+  const sealed = url ? await sealText(env.SESSION_SECRET, url, kind) : null;
+  await env.DB.prepare(
+    `INSERT INTO org_notifications (org_id, ${kind}_url_enc, ${kind}_hint, updated_by) VALUES (?, ?, ?, ?)
+     ON CONFLICT (org_id) DO UPDATE SET ${kind}_url_enc = excluded.${kind}_url_enc, ${kind}_hint = excluded.${kind}_hint, updated_by = excluded.updated_by, updated_at = datetime('now')`,
+  )
+    .bind(orgId, sealed, url ? `…${url.slice(-4)}` : null, userId)
+    .run();
+}
+
 /** Text for Slack: its control characters escaped, so names from a repository cannot make links or mentions. */
 export const slackText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** A link for Slack, to a page of this Voxium only. */
 export const slackLink = (url: string, label: string) => `<${url.replace(/[<>|]/g, "")}|${slackText(label).replace(/\|/g, "¦")}>`;
 
-/** Post to a webhook. True when Slack took it. */
-export async function postSlack(url: string, text: string): Promise<boolean> {
-  if (!isSlackWebhook(url)) return false;
+const CHANNEL: Record<ChatKind, { takes: (url: string) => boolean; body: (text: string) => object }> = {
+  slack: { takes: isSlackWebhook, body: (text) => ({ text, unfurl_links: false, unfurl_media: false }) },
+  teams: { takes: isTeamsWebhook, body: teamsBody },
+  discord: { takes: isDiscordWebhook, body: discordBody },
+};
+
+export const isChatWebhook = (kind: ChatKind, url: string) => CHANNEL[kind].takes(url);
+
+/** Post a message, in Slack's format, to a channel's webhook in its own. True when it was taken. */
+export async function postChat(kind: ChatKind, url: string, text: string): Promise<boolean> {
+  if (!CHANNEL[kind].takes(url)) return false;
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, unfurl_links: false, unfurl_media: false }),
+      body: JSON.stringify(CHANNEL[kind].body(text)),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       redirect: "error",
     });
     return res.ok;
   } catch (err) {
-    console.error("slack notification failed", (err as Error).message);
+    console.error(`${kind} notification failed`, (err as Error).message);
     return false;
   }
 }
 
-/** Tell an organization's Slack about an event, if it has a webhook and wants that event. Never throws. */
+export const postSlack = (url: string, text: string) => postChat("slack", url, text);
+
+/** Send to the channels of an organization that `kinds` names and it has. True when at least one took the message. */
+async function sendTo(env: Env, orgId: number, row: Row, kinds: readonly ChatKind[], text: string): Promise<boolean> {
+  const sent = await Promise.all(
+    kinds.map(async (kind) => {
+      const sealed = row[`${kind}_url_enc`];
+      const opened = sealed ? await openSealed(env.SESSION_SECRET, sealed, kind) : null;
+      if (!opened) return false;
+      if (opened.legacy && kind === "slack") {
+        // Sealed with the key GitLab tokens shared before: sealed again with Slack's own, unless it was changed meanwhile.
+        await env.DB.prepare("UPDATE org_notifications SET slack_url_enc = ? WHERE org_id = ? AND slack_url_enc = ?")
+          .bind(await sealText(env.SESSION_SECRET, opened.text, "slack"), orgId, sealed)
+          .run()
+          .catch(() => {});
+      }
+      return postChat(kind, opened.text, text);
+    }),
+  );
+  return sent.includes(true);
+}
+
+/**
+ * Tell an organization's Slack, Teams and Discord about an event, those it has, if it wants that event. The text is in
+ * Slack's format (slackText, slackLink). True when at least one took it. Never throws.
+ */
 export async function notifyOrg(env: Env, orgId: number, event: NotifyEvent, text: string): Promise<boolean> {
   try {
-    const row = await env.DB.prepare("SELECT slack_url_enc, on_proposal, on_violation, on_expiring, on_contract FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
-    if (!row?.slack_url_enc) return false;
+    const row = await env.DB.prepare("SELECT * FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
+    if (!row) return false;
     if ((event === "proposal" && !row.on_proposal) || (event === "violation" && !row.on_violation) || (event === "expiring" && !row.on_expiring) || (event === "contract" && row.on_contract === 0)) return false;
-    const opened = await openSealed(env.SESSION_SECRET, row.slack_url_enc, "slack");
-    if (!opened) return false;
-    if (opened.legacy) {
-      // Sealed with the key GitLab tokens shared before: sealed again with Slack's own, unless it was changed meanwhile.
-      await env.DB.prepare("UPDATE org_notifications SET slack_url_enc = ? WHERE org_id = ? AND slack_url_enc = ?")
-        .bind(await sealText(env.SESSION_SECRET, opened.text, "slack"), orgId, row.slack_url_enc)
-        .run()
-        .catch(() => {});
-    }
-    return await postSlack(opened.text, text);
+    return await sendTo(env, orgId, row, ["slack", "teams", "discord"], text);
   } catch (err) {
     console.error("notification failed", (err as Error).message);
     return false;
   }
+}
+
+/** A test message to one channel, whatever events are on. */
+export async function testChannel(env: Env, orgId: number, kind: ChatKind, text: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT * FROM org_notifications WHERE org_id = ?").bind(orgId).first<Row>();
+  return !!row && sendTo(env, orgId, row, [kind], text);
 }
 
 /** Claim a reminder, so that each is sent once. False when it was sent already. */

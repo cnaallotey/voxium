@@ -96,7 +96,7 @@ export async function pruneNotices(db: D1Database): Promise<void> {
   await db.prepare(`DELETE FROM notify_sent WHERE created_at < datetime('now', '-${NOTICE_DAYS} days')`).run();
 }
 
-interface Facts {
+export interface Facts {
   /** The newest complete snapshot's counts, or null when there is none. */
   counts: { fresh: number; debt: number } | null;
   exceptions: Array<{ rule: string; file?: string; expires: string }>;
@@ -117,7 +117,7 @@ const list = <T,>(text: string | null): T[] => {
  * newest complete one or, without one, the newest at all. One query for any number of repositories, with the ids bound
  * as one JSON array, as D1 takes at most 100 bound parameters.
  */
-async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<number, Facts>> {
+export async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<number, Facts>> {
   const out = new Map<number, Facts>();
   if (!repoIds.length) return out;
   const rows = (
@@ -145,7 +145,7 @@ async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<numbe
   return out;
 }
 
-interface Expiring {
+export interface Expiring {
   repo: Pick<RepoRow, "id" | "full_name">;
   kind: "exception" | "override";
   rule: string;
@@ -153,7 +153,7 @@ interface Expiring {
   expires: string;
 }
 
-function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | undefined, today: string, until: string): Expiring[] {
+export function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | undefined, today: string, until: string): Expiring[] {
   if (!facts) return [];
   return [
     ...facts.exceptions.filter((e) => typeof e.expires === "string" && e.expires >= today && e.expires <= until).map((e) => ({ repo, kind: "exception" as const, rule: String(e.rule), file: e.file, expires: e.expires })),
@@ -161,12 +161,12 @@ function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | unde
   ];
 }
 
-const reminderKey = (e: Expiring) => `expiring:${e.repo.id}:${e.kind}:${e.rule}:${e.file ?? ""}:${e.expires}`;
+export const reminderKey = (e: Expiring) => `expiring:${e.repo.id}:${e.kind}:${e.rule}:${e.file ?? ""}:${e.expires}`;
 
 /**
- * The Slack reminders: each exception or override that runs out within a week, told once to the organization whose
- * repository has it, as one message an organization. A reminder counts as told only once Slack took the message; one
- * Slack refused is tried again on the next run. An organization is looked at once a day. Returns how many messages
+ * The reminders in Slack, Teams and Discord: each exception or override that runs out within a week, told once to the organization whose
+ * repository has it, as one message an organization. A reminder counts as told only once a channel took the message; one
+ * none took is tried again on the next run. An organization is looked at once a day. Returns how many messages
  * were sent.
  */
 export async function sendReminders(env: Env, now = new Date(), meter: Meter = metered(env.DB)): Promise<number> {
@@ -175,7 +175,7 @@ export async function sendReminders(env: Env, now = new Date(), meter: Meter = m
   const done = (orgId: number) => `reminded:${orgId}:${today}`;
   const orgs = await db
     .prepare(
-      `SELECT n.org_id FROM org_notifications n WHERE n.slack_url_enc IS NOT NULL AND n.on_expiring = 1
+      `SELECT n.org_id FROM org_notifications n WHERE (n.slack_url_enc IS NOT NULL OR n.teams_url_enc IS NOT NULL OR n.discord_url_enc IS NOT NULL) AND n.on_expiring = 1
        AND NOT EXISTS (SELECT 1 FROM notify_sent s WHERE s.key = 'reminded:' || n.org_id || ':' || ?) ORDER BY n.org_id LIMIT ?`,
     )
     .bind(today, REMIND_BATCH)

@@ -230,6 +230,17 @@ describe("bitbucket pull requests", () => {
     expect(raw.prepare("SELECT COUNT(*) AS n FROM bitbucket_checks").all()[0]).toEqual(checks);
   });
 
+  it("raises an event for each check", async () => {
+    const { id, secret } = await connect();
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(1, '["check.finished"]');
+    push({ "src/data/bad.ts": `import "../ui/page";\n` });
+    await deliver(id, secret, "pullrequest:created", prEvent());
+    const sent = (raw.prepare("SELECT body FROM webhook_deliveries").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ type: "check.finished", data: { repository: { id: `bb_${id}`, host: "bitbucket" }, check: { result: "failure", new_violations: 1 } } });
+    expect(sent[0].data.check.violations[0]).toMatchObject({ rule: "L1", file: "src/data/bad.ts" });
+  });
+
   it("posts the comment again when someone deleted it", async () => {
     const { id, secret } = await connect();
     push({ "src/data/bad.ts": `import "../ui/page";\n` });

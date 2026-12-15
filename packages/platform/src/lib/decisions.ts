@@ -5,6 +5,8 @@ import { plain } from "./markdown";
 import { noticeContractBreak } from "./contract-notice";
 import { contractsInView, findApprover, findRuleChanges, knownRepo, readContracts, readProtected, type ClosedPr, type PrEvent } from "./repo-job";
 import { closeProposal, getProposalByPr, reopenProposal, saveDecision, type Decision, type DecisionKind } from "./store";
+import { emitEvent } from "./webhook-events";
+import { proposalData, rulesChangedData } from "./webhook-payloads";
 
 /**
  * Log a merged change to the rules: what changed, who asked for it, who approved it and why. A change that was merged
@@ -17,7 +19,13 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
     const known = await knownRepo(env, ev);
     if (!known) return;
     const proposal = await getProposalByPr(env.DB, known.repo.id, ev.number);
+    const inEvent = { host: "github" as const, id: known.repo.id, name: ev.fullName };
     if (proposal) await closeProposal(env.DB, proposal.id, ev.merged);
+    // Closed without merging, which turns the proposal down. Once for each time it was closed.
+    if (proposal?.status === "pr_open" && !ev.merged) {
+      const facts = { id: proposal.id, title: proposal.title, requested_by: proposal.requester_login, pull_request: ev.number };
+      await emitEvent(env, known.org.id, "proposal.rejected", `${proposal.id}:${ev.closedAt}`, proposalData(inEvent, facts, env.APP_URL));
+    }
     if (!ev.merged) return;
     const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, ev.installationId);
     const from = await getMergeBase(token, ev.fullName, ev.baseSha, ev.headSha);
@@ -31,12 +39,13 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
     const isSetup = !before[ARCH_FILE_PATH];
     const approver = isSetup ? null : await findApprover(env, token, ev, known, after, ownedChange(...contractsInView(rules), changed));
     const kind: DecisionKind = isSetup ? "setup" : (approver?.kind ?? "unapproved");
+    const changes = describeRuleChanges(...contractsInView(rules), changed);
     await saveDecision(env.DB, {
       github_repo_id: ev.repoId,
       pr_number: ev.number,
       kind,
       title: ev.title,
-      changes: describeRuleChanges(...contractsInView(rules), changed),
+      changes,
       reason: approver?.reason ?? null,
       approved_by: approver?.login ?? null,
       merged_by: ev.mergedBy,
@@ -46,6 +55,8 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
     });
     const at = { orgId: known.org.id, repoId: known.repo.id, fullName: ev.fullName, number: ev.number, headSha: ev.headSha };
     await noticeContractBreak(env, at, changed, before[ARCH_FILE_PATH], "merged", ev.mergedBy);
+    const facts = { number: ev.number, kind, commit: ev.headSha, changes, approved_by: approver?.login ?? null, merged_by: ev.mergedBy };
+    await emitEvent(env, known.org.id, "rules.changed", `gh:${known.repo.id}:${ev.number}`, rulesChangedData(inEvent, facts, `${env.APP_URL}/repos/${known.repo.id}/pulls/${ev.number}`));
   } catch (err) {
     console.error("voxium could not log the decision", ev.fullName, ev.number, err);
   }
