@@ -515,6 +515,8 @@ export function locateNewCycles(outcome: PrCheckOutcome, changed: ChangedLines[]
 /** What a snapshot of a branch holds, with whether every file of it could be read. */
 export interface BranchSnapshot {
   complete: boolean;
+  /** How many files could not be read or parsed, or null when not every file could be listed or the baseline not be read. */
+  unchecked: number | null;
   snapshot: Snapshot | null;
   counts: { new: number; baseline: number; excepted: number; warn: number };
 }
@@ -534,5 +536,6 @@ export function snapshotOf(files: FileMap, treePaths: string[] | null, protected
   const unchecked = uncheckedPaths(graph, [...unread, ...graph.unparsed.map((u) => u.file)], arch.ignore);
   const snapshot = buildSnapshot(arch, graph, result, today);
   const { new: n, baseline: b, excepted, warn } = snapshot.totals;
-  return { complete: treePaths !== null && baseline !== null && unchecked.length === 0, snapshot, counts: { new: n, baseline: b, excepted, warn } };
+  const known = treePaths !== null && baseline !== null;
+  return { complete: known && unchecked.length === 0, unchecked: known ? unchecked.length : null, snapshot, counts: { new: n, baseline: b, excepted, warn } };
 }

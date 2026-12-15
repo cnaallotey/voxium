@@ -4,10 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { DECISION_LABEL } from "@/lib/decisions";
+import { repoHealth } from "@/lib/health-store";
 import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestInference, latestOrgRuleSet, listAnalyses, listDecisions, newestSnapshots } from "@/lib/store";
 import type { InferenceSummary, StoredOutcome } from "@/lib/analysis-types";
+import { HealthCard } from "@/components/health";
 import { Empty, ErrorNotice, PageHeader, RepoTabs, Section, Stat } from "@/components/ui";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -53,6 +55,7 @@ export default async function RepoPage({ params, searchParams }: Props) {
 
   const status = STATUS[repo.status] ?? STATUS.connected;
   const active = repo.status === "active";
+  const health = active ? (await repoHealth(env.DB, [repo.id])).get(repo.id) : undefined;
   const behind = !!orgSet && !!latest && (latest.orgVersion ?? 0) < orgSet.version;
   // The checks come newest first, so the first one of each pull request is its latest.
   const newest = new Map<number | null, StoredOutcome>();
@@ -156,6 +159,8 @@ export default async function RepoPage({ params, searchParams }: Props) {
         <Stat label="Recent checks" value={checks.length} />
         <Stat label="Rule changes merged" value={decisions.length} />
       </div>
+
+      {health && <HealthCard repoId={repo.id} of={health} manager={manager} />}
 
       {latest && latest.overrides.length > 0 && (
         <div className="card">

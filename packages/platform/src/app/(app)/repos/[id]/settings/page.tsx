@@ -4,9 +4,12 @@ import { currentUser } from "@/lib/auth";
 import { ADVISORY_MODEL } from "@/lib/advisory";
 import { FIXES_MODEL } from "@/lib/ai-fixes";
 import { listTokens } from "@/lib/api-tokens";
+import { getBadge } from "@/lib/health-badge";
+import { repoHealth } from "@/lib/health-store";
 import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestOrgRuleSet, newestSnapshots } from "@/lib/store";
+import { BadgeCard } from "@/components/health";
 import { ErrorNotice, Notice, PageHeader, RepoTabs, TableWrap } from "@/components/ui";
 import { RepoTicketsCard, trackerView, type TicketFlash } from "@/components/ticket-settings";
 import { getTarget, listLinks, listTrackers } from "@/lib/ticket-store";
@@ -43,6 +46,8 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
   const trackers = (await listTrackers(env.DB, open.org.id)).map(trackerView);
   const ticketTarget = await getTarget(env.DB, repo.id);
   const ticketLinks = await listLinks(env.DB, repo.id);
+  const badge = await getBadge(env.DB, repo.id);
+  const health = (await repoHealth(env.DB, [repo.id])).get(repo.id);
 
   return (
     <>
@@ -178,6 +183,8 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
       </section>
 
       <RepoTicketsCard repoId={repo.id} orgId={open.org.id} trackers={trackers} target={ticketTarget} links={ticketLinks} manager={manager} flash={flash} />
+
+      {health && <BadgeCard repoId={repo.id} appUrl={env.APP_URL} badge={badge} health={health.health} manager={manager} />}
 
       {manager && (
         <section className="card settings-card" id="tokens">

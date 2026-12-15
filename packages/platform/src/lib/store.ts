@@ -636,6 +636,11 @@ export interface SnapshotRow {
   warn_count: number;
   snapshot_json: string;
   created_at: string;
+  /** The health score when it was taken and its formula (health.ts), and two facts for it. Missing or null before migration 0030. */
+  score?: number | null;
+  score_version?: number | null;
+  unchecked_count?: number | null;
+  rise_count?: number | null;
 }
 
 /** Snapshots a repo keeps. Older ones are pruned. */
@@ -650,23 +655,36 @@ export const MAX_PR_CHECKS = 500;
 export async function claimSnapshotRun(db: D1Database, repoId: number, startedAt: string, notBefore: string): Promise<boolean> {
   const row = await db
     .prepare(
-      `INSERT INTO snapshot_runs (repo_id, started_at) VALUES (?, ?)
-       ON CONFLICT (repo_id) DO UPDATE SET started_at = excluded.started_at WHERE snapshot_runs.started_at <= ?
+      `INSERT INTO snapshot_runs (repo_id, started_at, unfinished_since) VALUES (?, ?, ?)
+       ON CONFLICT (repo_id) DO UPDATE SET started_at = excluded.started_at,
+         unfinished_since = COALESCE(snapshot_runs.unfinished_since, excluded.unfinished_since) WHERE snapshot_runs.started_at <= ?
        RETURNING repo_id`,
     )
-    .bind(repoId, startedAt, notBefore)
+    .bind(repoId, startedAt, startedAt, notBefore)
     .first<{ repo_id: number }>();
   return row !== null;
 }
 
-/** Save a snapshot. The same commit twice is one snapshot: the first stays. */
+/** Record that a claimed snapshot run came to its end. One that never does ended in an error. */
+export async function finishSnapshotRun(db: D1Database, repoId: number): Promise<void> {
+  await db.prepare("UPDATE snapshot_runs SET unfinished_since = NULL WHERE repo_id = ?").bind(repoId).run();
+}
+
+/**
+ * Save a snapshot. The same commit twice is one snapshot: the first stays, unless it could not read all the code and
+ * this one could, or at least says how much it could not.
+ */
 export async function saveSnapshot(db: D1Database, s: Omit<SnapshotRow, "id">): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repo_id, commit_sha) DO NOTHING`,
+      `INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at, score, score_version, unchecked_count, rise_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (repo_id, commit_sha) DO UPDATE SET complete = excluded.complete, new_count = excluded.new_count, baseline_count = excluded.baseline_count,
+         excepted_count = excluded.excepted_count, warn_count = excluded.warn_count, snapshot_json = excluded.snapshot_json, created_at = excluded.created_at,
+         score = excluded.score, score_version = excluded.score_version, unchecked_count = excluded.unchecked_count, rise_count = excluded.rise_count
+       WHERE snapshots.complete = 0 AND (excluded.complete = 1 OR (snapshots.unchecked_count IS NULL AND excluded.unchecked_count IS NOT NULL))`,
     )
-    .bind(s.repo_id, s.commit_sha, s.complete, s.new_count, s.baseline_count, s.excepted_count, s.warn_count, s.snapshot_json, s.created_at)
+    .bind(s.repo_id, s.commit_sha, s.complete, s.new_count, s.baseline_count, s.excepted_count, s.warn_count, s.snapshot_json, s.created_at, s.score ?? null, s.score_version ?? null, s.unchecked_count ?? null, s.rise_count ?? null)
     .run();
 }
 
@@ -698,7 +716,7 @@ export async function listSnapshots(db: D1Database, repoId: number, limit = MAX_
   const rows = (
     await db
       .prepare(
-        `SELECT id, repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, created_at FROM snapshots
+        `SELECT id, repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, created_at, score, score_version FROM snapshots
          WHERE repo_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
       .bind(repoId, limit)

@@ -1160,6 +1160,26 @@ describe("drift history", () => {
     expect((drift.match(/<polyline points="([^"]*)"/) ?? [])[1].split(" ")).toHaveLength(2);
   });
 
+  it("keeps the health score of each snapshot with its formula, and remembers a run that ended in an error", async () => {
+    raw.prepare("UPDATE repos SET status = 'active'").run();
+    merge({ "src/data/up.ts": `import "../ui/Page";` });
+    await snap();
+    expect(snapshots()[0]).toMatchObject({ score: 80, score_version: 1, unchecked_count: 0, rise_count: null });
+    const unfinished = () => (raw.prepare("SELECT unfinished_since AS u FROM snapshot_runs").all() as any[])[0].u;
+    expect(unfinished()).toBeNull();
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await snap()).toBe("failed");
+    expect(unfinished()).not.toBeNull();
+    vi.stubGlobal("fetch", fake);
+    const { repoHealth } = await import("./health-store");
+    const health = async () => (await repoHealth(db, [repoId], new Date(clock.getTime() + 600_000))).get(repoId)!.health;
+    expect(await health()).toEqual({ ok: false, why: "failed" });
+    expect(await snap()).toBe("saved");
+    expect(await health()).toMatchObject({ ok: true, score: 80 });
+  });
+
   it("is only for a repo Voxium knows under that installation, and its default branch", async () => {
     expect(await runSnapshot({ ...target, installationId: 999 }, undefined, later)).toBe("unknown_repo");
     expect(await runSnapshot({ ...target, defaultBranch: "release" }, undefined, later)).toBe("unknown_repo");
@@ -2087,7 +2107,7 @@ describe("the docs", () => {
     for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
     expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
     // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, the VS Code extension and the coding agents report each have a guide.
-    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode", "coding-agents-report"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
+    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode", "coding-agents-report", "health-score"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
     for (const g of GUIDES) {
       const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
       expect(page).toContain(g.title);
