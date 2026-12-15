@@ -27,7 +27,7 @@ export const isSlackWebhook = (url: string) => SLACK_URL.test(url);
  * kind can never be opened as another. Values sealed before had one key for both, under "voxium-notify|": they are still
  * opened with it, and sealed again with their own key when next written.
  */
-export type SealKind = "slack" | "gitlab" | "bitbucket" | "bitbucket-hook" | "jira" | "linear";
+export type SealKind = "slack" | "gitlab" | "bitbucket" | "bitbucket-hook" | "jira" | "linear" | "oidc";
 const LABEL: Record<SealKind, string> = {
   slack: "voxium-slack-webhook|",
   gitlab: "voxium-gitlab-token|",
@@ -35,6 +35,7 @@ const LABEL: Record<SealKind, string> = {
   "bitbucket-hook": "voxium-bitbucket-hook-secret|",
   jira: "voxium-jira-token|",
   linear: "voxium-linear-key|",
+  oidc: "voxium-oidc-client-secret|",
 };
 const LEGACY_LABEL = "voxium-notify|";
 

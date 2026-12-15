@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { sameBrowser, toPage, VERIFY_COOKIE } from "@/lib/auth-routes";
 import { sendMail } from "@/lib/mail";
 import { getEnv } from "@/lib/env";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { homeFor, signedIn, INVITE_COOKIE } from "@/lib/start-session";
 import { getUser } from "@/lib/store";
 
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest) {
     if (!me || me.id !== account.id) {
       return toPage(env, "/signin", { error: `That link changes the email address of the Voxium account ${publicName(account)}. Sign in to that account, then open the link again.` });
     }
+    if (!personal(me)) return toPage(env, "/settings", { error: ONLY_SSO });
     const t = await useToken(env.DB, token, "verify");
     if (!t || t.user_id !== me.id) return gone();
     const other = await getUserByEmail(env.DB, email);

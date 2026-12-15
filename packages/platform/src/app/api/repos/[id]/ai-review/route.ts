@@ -64,7 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const rules = await readRules(token, { fullName: repo.full_name, ...commit });
       const changed = rules ? await findRuleChanges(token, repo.full_name, rules, pull.head.sha) : [];
       if (!rules || !changed.length) return back(page, { error: "This pull request does not change the rules." });
-      const affected = await affectedServices(env.DB, org.id, user.id, rules.base[ARCH_FILE_PATH], changed);
+      const affected = await affectedServices(env.DB, org.id, user, rules.base[ARCH_FILE_PATH], changed);
       input = {
         kind: "pull",
         title: pull.title,

@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { EMAIL, setDigestEmail, verifiedEmail } from "@/lib/notify";
 import { fromThisSite } from "@/lib/same-origin";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { readForm } from "@/lib/setup";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function POST(req: NextRequest) {
   if (!fromThisSite(req, env.APP_URL)) return back("That request did not come from Voxium.");
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/api/auth/login", env.APP_URL), 303);
+  if (!personal(user)) return back(ONLY_SSO);
   const fields = await readForm(req);
   if (!fields) return back("The form was too large or not sent from Voxium.");
   const text = (k: string) => fields.find(([name]) => name === k)?.[1] ?? "";

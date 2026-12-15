@@ -3,6 +3,7 @@ import { createAccount, getUserByEmail, identityUser, linkIdentity } from "@/lib
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { finishOAuth, isProvider, OAUTH_COOKIE, providerEnabled, readOAuthCookie } from "@/lib/oauth";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { homeFor, signedIn, INVITE_COOKIE } from "@/lib/start-session";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
   if (attempt.mode === "link") {
     const me = await currentUser();
     if (!me) return fail("/signin", "Sign in first, then link it.");
+    if (!personal(me)) return fail("/settings", ONLY_SSO);
     if (owner && owner.id !== me.id) return fail("/settings", `That ${NAME[p]} account signs in to another Voxium account.`);
     if (!owner) await linkIdentity(env.DB, me.id, p, profile.subject, profile.email);
     const res = NextResponse.redirect(new URL("/settings#signin", env.APP_URL), 303);

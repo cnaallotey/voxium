@@ -1,4 +1,5 @@
 import { b64urlEncode, hmacSha256Hex, safeEqual } from "./crypto";
+import type { SsoProof } from "./session-access";
 
 export const SESSION_COOKIE = "voxium_session";
 // Access is refreshed from GitHub at sign in, so this is also how long a revoked repo can stay listed.
@@ -9,12 +10,18 @@ export interface Session {
   login: string;
   /** The account's session version when it was made: a changed password raises it, ending this session. */
   sv?: number;
+  /** Organizations whose own sign-on this session went through. */
+  sso?: SsoProof[];
+  /** 1 when that is all that vouched for it: it then opens those organizations only, and changes nothing of the account. */
+  only?: 1;
   exp: number; // unix seconds
 }
 
 /** Signed cookie value: base64url(json).hexsignature. */
-export async function createSessionToken(secret: string, s: Omit<Session, "exp">, now = Date.now()): Promise<string> {
-  const payload = b64urlEncode(JSON.stringify({ ...s, exp: Math.floor(now / 1000) + MAX_AGE_SECONDS }));
+export async function createSessionToken(secret: string, s: Omit<Session, "exp"> & { exp?: number }, now = Date.now()): Promise<string> {
+  // An end given is kept, never put off: a session that only gained something does not last longer for it.
+  const latest = Math.floor(now / 1000) + MAX_AGE_SECONDS;
+  const payload = b64urlEncode(JSON.stringify({ ...s, exp: Math.min(s.exp ?? latest, latest) }));
   return `${payload}.${await hmacSha256Hex(secret, payload)}`;
 }
 

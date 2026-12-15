@@ -3,6 +3,7 @@ import type { D1Database, D1PreparedStatement } from "./d1";
 import type { Env } from "./env";
 import { getInstallationToken } from "./github";
 import { notifyOrg, slackLink, slackText } from "./notify";
+import { mailAccess } from "./session-access";
 import { listOrgsForUser, listReposForUser, type AccessLevel, type OrgRow, type RepoRow } from "./store";
 
 /** Reminders go out this many days before an exception or override runs out. */
@@ -269,10 +270,12 @@ interface Person {
 
 async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person, now: Date): Promise<string[]> {
   const sections: string[] = [];
-  for (const org of await listOrgsForUser(db, p.user_id)) {
+  // Nobody's session asks for this email: an organization that requires its own sign-on is left out, unless it goes to its domain.
+  const who = { id: p.user_id, access: await mailAccess(db, p.email) };
+  for (const org of await listOrgsForUser(db, who)) {
     // A workspace has no GitHub installation to confirm access with, and no repositories of its own.
     if (org.account_type === "Workspace") continue;
-    const recorded = (await listReposForUser(db, p.user_id, org.id)).filter((r) => r.status === "active");
+    const recorded = (await listReposForUser(db, who, org.id)).filter((r) => r.status === "active");
     if (!recorded.length) continue;
     const token = await gh.token(org);
     if (!token) continue;

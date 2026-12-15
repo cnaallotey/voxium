@@ -45,6 +45,8 @@ vi.mock("@/lib/leader-scope", () => ({
   setLeaderRepos: async () => null,
 }));
 vi.mock("@/lib/auth", () => ({ currentUser: async () => state.user }));
+// No organization here has single sign-on; sso.test.ts covers the ones that do.
+vi.mock("@/lib/sso-store", () => ({ ssoOrgsOf: async () => [], getSso: async () => null }));
 vi.mock("@/lib/env", () => ({ waitUntil: () => {}, getEnv: () => ({ DB: {}, APP_URL: "https://vx.test", GITHUB_APP_SLUG: "vx", VOXIUM_CLI_PACKAGE: state.cli }) }));
 vi.mock("@/lib/access", async (original) => ({
   ...(await original<typeof import("./access")>()),

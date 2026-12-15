@@ -28,7 +28,7 @@ export default async function PeoplePage({ params, searchParams }: Props) {
   const members = `/api/orgs/${org.id}/members`;
   // Which repositories each Team Leader leads, when an Owner chose some.
   const scopes = await leaderScopes(env.DB, org.id);
-  const repos = people.some((p) => p.role === "team_leader") ? await listReposForUser(env.DB, user.id, org.id) : [];
+  const repos = people.some((p) => p.role === "team_leader") ? await listReposForUser(env.DB, user, org.id) : [];
   const repoName = new Map(repos.map((r) => [r.id, r.full_name]));
 
   return (

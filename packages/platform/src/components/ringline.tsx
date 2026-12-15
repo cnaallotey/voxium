@@ -1,6 +1,7 @@
 import Script from "next/script";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
+import { personal } from "@/lib/session-access";
 import { ringlineBootstrap, ringlineSignature, RINGLINE_SCRIPT, type RinglineIdentity } from "@/lib/ringline";
 
 /**
@@ -13,7 +14,8 @@ export async function Ringline() {
   let identity: RinglineIdentity | null = null;
   try {
     const secret = getEnv().RINGLINE_SECRET_KEY;
-    const user = secret ? await currentUser() : null;
+    // Their conversations with support are their own, not their company's: without a sign-in of their own, no name.
+    const user = secret ? personal(await currentUser()) : null;
     if (secret && user) {
       const id = String(user.id);
       identity = { id, name: user.name || user.login, signature: await ringlineSignature(secret, id) };

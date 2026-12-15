@@ -29,6 +29,9 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         <button type="submit" className="mk-btn mk-btn-light">Sign in</button>
       </form>
       <p className="mk-auth-foot">
+        <a href="/sso">Sign in with your company (SSO)</a>
+      </p>
+      <p className="mk-auth-foot">
         <a href="/forgot">Forgot your password?</a>
       </p>
     </AuthCard>

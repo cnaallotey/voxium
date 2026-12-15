@@ -7,6 +7,7 @@ import { vscodeGuide } from "./docs-editor";
 import { Code, Note } from "./docs-bits";
 import { agentReport, owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
+import { singleSignOn } from "./docs-sso";
 import { tickets } from "./docs-tickets";
 
 /**
@@ -1572,7 +1573,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, agentReport, vscodeGuide, organizations,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, agentReport, vscodeGuide, organizations, singleSignOn,
   gitlab, bitbucket, tickets, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];

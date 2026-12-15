@@ -3,6 +3,7 @@ import { toPage } from "@/lib/auth-routes";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { fromThisSite } from "@/lib/same-origin";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { readForm } from "@/lib/setup";
 import { audit } from "@/lib/store";
 import { createWorkspace, MAX_WORKSPACES_PER_USER, workspaceName } from "@/lib/workspaces";
@@ -15,6 +16,7 @@ export async function POST(req: NextRequest) {
   if (!fromThisSite(req, env.APP_URL)) return toPage(env, "/onboarding", { error: "That request did not come from Voxium." });
   const user = await currentUser();
   if (!user) return toPage(env, "/signin");
+  if (!personal(user)) return toPage(env, "/onboarding", { error: ONLY_SSO });
   const fields = await readForm(req);
   const name = workspaceName(fields?.find(([n]) => n === "name")?.[1] ?? "");
   if (!name) return toPage(env, "/onboarding", { error: "Name the workspace in 2 to 60 letters, digits and spaces." });

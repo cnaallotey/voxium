@@ -158,7 +158,7 @@ describe("analytics", () => {
     check(1, "failure", 3);
     check(2, "success", 5);
     check(3, "failure", 1);
-    const a = await orgAnalytics(db, dev.id, 1);
+    const a = await orgAnalytics(db, dev, 1);
     expect(a.sources).toBe(2);
     expect(a.now).toMatchObject({ debt: 13, fresh: 1 });
     expect(a.trend.at(-1)).toMatchObject({ debt: 13, fresh: 1 });

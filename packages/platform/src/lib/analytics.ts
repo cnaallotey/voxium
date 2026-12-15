@@ -2,6 +2,7 @@ import type { Snapshot } from "@voxium/core";
 import type { D1Database } from "./d1";
 import { latestGitlabSnapshot, listGitlabProjects } from "./gitlab-store";
 import { snapshotData } from "./snapshot-view";
+import type { Who } from "./session-access";
 import { listReposForUser, type SnapshotRow } from "./store";
 
 /**
@@ -62,8 +63,8 @@ export function carryForward(points: Point[], days: string[]): Array<Point | nul
   });
 }
 
-export async function orgAnalytics(db: D1Database, userId: number, orgId: number, now = new Date(), opts: { gitlab?: boolean } = {}): Promise<Analytics> {
-  const repos = (await listReposForUser(db, userId, orgId)).filter((r) => r.status === "active");
+export async function orgAnalytics(db: D1Database, who: Who, orgId: number, now = new Date(), opts: { gitlab?: boolean } = {}): Promise<Analytics> {
+  const repos = (await listReposForUser(db, who, orgId)).filter((r) => r.status === "active");
   const gitlab = opts.gitlab ? await listGitlabProjects(db, orgId) : [];
   const ids = repos.map((r) => r.id);
   const marks = "SELECT value FROM json_each(?)";
