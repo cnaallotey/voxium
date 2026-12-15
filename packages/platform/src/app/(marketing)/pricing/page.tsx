@@ -23,7 +23,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     unit: " / month",
     for: "For solo developers, open source, and trying Voxium.",
     items: [
-      "The CLI, the MCP server and the VS Code extension, on any repository, offline",
+      "The CLI, the MCP server and the VS Code and JetBrains plugins, on any repository, offline",
       "The platform on public repositories, and one private repository, GitLab project or Bitbucket repository",
       "Setup from the browser, with a visual review of the draft",
       "Pull request checks, statuses and comments on the line",
@@ -74,7 +74,7 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
 
 type Has = boolean | string;
 const COMPARE: Array<[string, Has, Has, Has]> = [
-  ["The CLI, the MCP server and the VS Code extension, offline", true, true, true],
+  ["The CLI, the MCP server and the VS Code and JetBrains plugins, offline", true, true, true],
   ["Public repositories", true, true, true],
   ["Private repositories, GitLab projects and Bitbucket repositories", "1", "No limit", "No limit"],
   ["Developers included", "No limit", `${PLAN_LIMITS.team.developers}`, `${PLAN_LIMITS.org.developers}`],

@@ -126,6 +126,9 @@ cd packages/jetbrains
       <h2 id="limits">Limits</h2>
       <ul>
         <li>
+          It is tested in IntelliJ IDEA and PyCharm on macOS. The other IDEs, Windows and Linux use the same parts but have not been tried.
+        </li>
+        <li>
           The rules are read, never changed. To change them, send a proposal, as described in <a href="/docs/rules-map">Changing the rules on the map</a>.
         </li>
         <li>It does not read the code from before your change, so an accepted cycle that your change shrinks can still show.</li>

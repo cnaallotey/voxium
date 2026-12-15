@@ -135,7 +135,7 @@ const FAQS: Record<string, Array<[string, string]>> = {
     ["Which agents does it work with?", "Claude Code, Cursor, Copilot, Codex and any agent that reads AGENTS.md or speaks MCP."],
     ["Can an agent loosen the rules to make its code pass?", "Not quietly. A pull request that changes the rules, the baseline, the check's workflow or the rules block in CLAUDE.md fails until an Owner or Team Leader approves that exact commit."],
     ["Which agent breaks our rules most?", "The Coding agents report shows it, for a repository or the whole organization: pull requests by Claude Code, Copilot, Cursor, Devin, Codex and others, how often each breaks a rule, which rules, and the trend by week. Voxium tells the agent from the author, the commits, the branch name and the description, never from the code."],
-    ["Can developers see a violation before they push?", "Yes. The CLI checks staged files before a commit, and the VS Code extension marks a violation as you type, with the rule, its reason and a fix. The extension reads the rules and your files on your machine and sends nothing. It is not on the Marketplace yet: build it from the Voxium repository."],
+    ["Can developers see a violation before they push?", "Yes. The CLI checks staged files before a commit, and the VS Code extension and the JetBrains plugin mark a violation as you type, with the rule, its reason and a fix. Both read the rules and your files on your machine and send nothing. Neither is on a marketplace yet: build them from the Voxium repository."],
     ["Can an agent approve a change?", "No. Approving takes a signed in browser session in Voxium, so a GitHub token, such as an agent's, can propose but never approve."],
   ],
   "Privacy and control": [
