@@ -1,6 +1,7 @@
 import type { D1Database } from "./d1";
 import { channelsInWords, contractPathOf, onlyInWords, contractsOf, isContractLabel, MAX_MAP_BYTES, systemMapErrors, type DomainAllowance, type SystemCommunication, type SystemContract, type SystemMap } from "@voxium/core";
 import { rulesHash } from "./proposals";
+import type { Who } from "./session-access";
 import { latestSystemMap, listReposForUser, type SystemDraftRow, type SystemMapRow } from "./store";
 
 /*
@@ -186,7 +187,7 @@ export interface AffectedContract {
 export async function affectedServices(
   db: D1Database,
   orgId: number,
-  userId: number,
+  who: Who,
   baseArch: string | null | undefined,
   labels: readonly string[],
 ): Promise<{ contracts: AffectedContract[]; mapVersion: number | null }> {
@@ -196,7 +197,7 @@ export async function affectedServices(
   const row = await latestSystemMap(db, orgId);
   const map = mapOf(row);
   const repoOf = new Map((map?.services ?? []).map((s) => [s.name, s.repo.toLowerCase()]));
-  const mine = new Map((await listReposForUser(db, userId, orgId)).map((r) => [r.full_name.toLowerCase(), { id: r.id, full_name: r.full_name }]));
+  const mine = new Map((await listReposForUser(db, who, orgId)).map((r) => [r.full_name.toLowerCase(), { id: r.id, full_name: r.full_name }]));
   const contracts = paths.map((path) => {
     const def = defs.find((d) => d.path === path);
     const services = (def?.consumers ?? []).map((c): AffectedService => {

@@ -4,6 +4,7 @@ import { sendAddressChange, toPage } from "@/lib/auth-routes";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { fromThisSite } from "@/lib/same-origin";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { readForm } from "@/lib/setup";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
   if (!fromThisSite(req, env.APP_URL)) return toPage(env, page, { error: "That request did not come from Voxium." });
   const user = await currentUser();
   if (!user) return toPage(env, "/signin");
+  if (!personal(user)) return toPage(env, page, { error: ONLY_SSO });
   const fields = await readForm(req);
   const text = (k: string) => fields?.find(([n]) => n === k)?.[1] ?? "";
   const email = normalEmail(text("email"));

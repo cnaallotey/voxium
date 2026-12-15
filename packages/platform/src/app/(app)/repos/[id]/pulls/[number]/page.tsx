@@ -39,7 +39,7 @@ export default async function PullPage({ params, searchParams }: Props) {
   const rules = pull.state === "open" ? await readRules(token, { fullName: repo.full_name, ...commit }) : null;
   const changed = rules ? await findRuleChanges(token, repo.full_name, rules, pull.head.sha) : [];
   const changes = rules ? describeRuleChanges(...contractsInView(rules), changed) : [];
-  const affected = rules ? await affectedServices(env.DB, org.id, user.id, rules.base[ARCH_FILE_PATH], changed) : { contracts: [], mapVersion: null };
+  const affected = rules ? await affectedServices(env.DB, org.id, user, rules.base[ARCH_FILE_PATH], changed) : { contracts: [], mapVersion: null };
   // The modules whose owners may approve this change instead of an Owner or Team Leader.
   const owned = rules && changed.length ? ownedChange(...contractsInView(rules), changed) : null;
   const approval = changed.length

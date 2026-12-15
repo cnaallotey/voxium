@@ -43,9 +43,9 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
   if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
-  const role = org && (await getRole(env.DB, user.id, org.id));
+  const role = org && (await getRole(env.DB, user, org.id));
   if (!org || !role) notFound();
-  const repos = await listReposForUser(env.DB, user.id, org.id);
+  const repos = await listReposForUser(env.DB, user, org.id);
   const orgSet = await latestOrgRuleSet(env.DB, org.id);
   const isOrg = org.account_type === "Organization";
   const workspace = org.account_type === "Workspace";
@@ -238,6 +238,22 @@ export default async function OrgSettingsPage({ params, searchParams }: Props) {
           </form>
         ) : (
           <p className="muted small">Only an Owner or Team Leader can connect repositories.</p>
+        )}
+      </section>
+
+      <section className="card settings-card" id="sso">
+        <h3>Single sign-on</h3>
+        <p className="muted small">
+          Let your people sign in with their company account, and require it if you want. <a href="/docs/single-sign-on">How it works</a>
+        </p>
+        {owner ? (
+          <div className="form-actions">
+            <a className="btn secondary" href={`/orgs/${org.id}/sso`}>
+              Set up single sign-on
+            </a>
+          </div>
+        ) : (
+          <p className="muted small">Only an Owner can set this up.</p>
         )}
       </section>
 

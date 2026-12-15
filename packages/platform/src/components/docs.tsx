@@ -8,6 +8,7 @@ import { Code, Note } from "./docs-bits";
 import { agentReport, owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
 import { healthScore } from "./docs-health";
+import { singleSignOn } from "./docs-sso";
 import { tickets } from "./docs-tickets";
 import { webhooksApi } from "./docs-webhooks";
 
@@ -1574,7 +1575,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, healthScore, agentReport, vscodeGuide, organizations,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, healthScore, agentReport, vscodeGuide, organizations, singleSignOn,
   gitlab, bitbucket, tickets, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
   webhooksApi,
 ];

@@ -6,6 +6,7 @@ import { getEnv } from "@/lib/env";
 import { sendMail } from "@/lib/mail";
 import { fromThisSite } from "@/lib/same-origin";
 import { readForm } from "@/lib/setup";
+import { removeMember } from "@/lib/workspaces";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (!row) return toPage(env, page, { error: "Not a member of that organization." });
       if (row.account_type !== "Workspace") return toPage(env, page, { error: "GitHub decides who is in a GitHub organization; remove them there." });
       if (row.role === "owner" && (await soleOwnerOf(env.DB, target.id)).includes(row.account_login)) return toPage(env, page, { error: "They are its only Owner. Make someone else Owner first." });
-      await env.DB.prepare("DELETE FROM memberships WHERE user_id = ? AND org_id = ?").bind(target.id, org).run();
+      if (!(await removeMember(env.DB, org, target.id))) return toPage(env, page, { error: "They could not be removed. Try again." });
       return done("membership_removed", row.account_login);
     }
     case "delete": {

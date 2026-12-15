@@ -35,9 +35,9 @@ export default async function OverviewPage({ params }: Props) {
   if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
-  const role = org && (await getRole(env.DB, user.id, org.id));
+  const role = org && (await getRole(env.DB, user, org.id));
   if (!org || !role) notFound();
-  const repos = await listReposForUser(env.DB, user.id, org.id);
+  const repos = await listReposForUser(env.DB, user, org.id);
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const soon = new Date(now.getTime() + EXPIRING_DAYS * 86_400_000).toISOString().slice(0, 10);

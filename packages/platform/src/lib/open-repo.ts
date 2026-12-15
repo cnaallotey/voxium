@@ -25,7 +25,7 @@ export async function openRepo(id: string): Promise<OpenRepo | null> {
   if (!user || !repo) return null;
   const org = await getOrg(env.DB, repo.org_id);
   // A Team Leader is a Member in repositories they do not lead.
-  const role = org && (await roleInRepo(env.DB, await getRole(env.DB, user.id, org.id), org.id, user.id, repo.id));
+  const role = org && (await roleInRepo(env.DB, await getRole(env.DB, user, org.id), org.id, user.id, repo.id));
   if (!org || !role) return null;
   try {
     const token = await getInstallationToken({ appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY }, org.installation_id);

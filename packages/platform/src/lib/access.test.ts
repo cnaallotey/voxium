@@ -59,7 +59,7 @@ let raw: Sqlite;
 let env: Env;
 let user: UserRow;
 const orgId = async () => (await upsertOrg(db, { installation_id: 10, account_id: 500, account_login: "acme", account_type: "Organization" })).id;
-const visible = async (u = user) => (await listReposForUser(db, u.id, await orgId())).map((r) => `${r.full_name}:${r.level}`);
+const visible = async (u = user) => (await listReposForUser(db, u, await orgId())).map((r) => `${r.full_name}:${r.level}`);
 
 beforeEach(async () => {
   ({ db, raw } = database());
@@ -73,18 +73,18 @@ describe("roles at sign in", () => {
   it("does not make the first person to sign in an Owner", async () => {
     github({ installations: [acme([repo(1, "web")])], members: { "acme/ann": { id: 1, role: "member" } } });
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("member");
+    expect(await getRole(db, user, await orgId())).toBe("member");
   });
 
   it("makes organization admins Owner, and takes it back when they lose it", async () => {
     const w: World = { installations: [acme([repo(1, "web")])], members: { "acme/ann": { id: 1, role: "admin" } } };
     github(w);
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("owner");
+    expect(await getRole(db, user, await orgId())).toBe("owner");
 
     github({ ...w, members: { "acme/ann": { id: 1, role: "member" } } });
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("member");
+    expect(await getRole(db, user, await orgId())).toBe("member");
     expect(raw.prepare("SELECT detail FROM audit_log WHERE action = 'role_changed' ORDER BY id").all().map((r: any) => r.detail)).toEqual([
       "none to owner",
       "owner to member",
@@ -95,11 +95,11 @@ describe("roles at sign in", () => {
     const personal = (id: number): Install => ({ id: 20, account: { id, login: "bob", type: "User" }, repos: [repo(2, "lib")] });
     github({ installations: [personal(2)] });
     await syncAccess(env, user, "u"); // a collaborator
-    expect((await listOrgsForUser(db, user.id))[0].role).toBe("member");
+    expect((await listOrgsForUser(db, user))[0].role).toBe("member");
 
     const bob = await upsertUser(db, { github_id: 2, login: "bob", name: null, avatar_url: null });
     await syncAccess(env, bob, "u");
-    expect((await listOrgsForUser(db, bob.id))[0].role).toBe("owner");
+    expect((await listOrgsForUser(db, bob))[0].role).toBe("owner");
   });
 
   it("keeps Team Leaders while they are members, and drops the role when they leave", async () => {
@@ -107,10 +107,10 @@ describe("roles at sign in", () => {
     const w: World = { installations: [acme([repo(1, "web")])], members: { "acme/ann": { id: 1, role: "member" } } };
     github(w);
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("team_leader");
+    expect(await getRole(db, user, await orgId())).toBe("team_leader");
     github({ ...w, members: {} }); // now only an outside collaborator
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("member");
+    expect(await getRole(db, user, await orgId())).toBe("member");
   });
 
   it("takes away owners granted under the old rule when the migration runs", async () => {
@@ -153,14 +153,14 @@ describe("repo visibility", () => {
     github({ installations: [] });
     await syncAccess(env, user, "u");
     expect(await visible()).toEqual([]);
-    expect(await listOrgsForUser(db, user.id)).toEqual([]);
+    expect(await listOrgsForUser(db, user)).toEqual([]);
     expect(raw.prepare("SELECT count(*) AS n FROM repo_access").all()).toMatchObject([{ n: 0 }]);
   });
 
   it("treats suspended installations and other apps as no access", async () => {
     github({ installations: [acme([repo(1, "web")], { suspended_at: "2026-01-01" }), acme([repo(2, "x")], { id: 11, app_id: 99 })] });
     await syncAccess(env, user, "u");
-    expect(await listOrgsForUser(db, user.id)).toEqual([]);
+    expect(await listOrgsForUser(db, user)).toEqual([]);
   });
 
   it("revokes a repo's tokens when it moves to another installation", async () => {
@@ -196,12 +196,12 @@ describe("repo visibility", () => {
     github({ ...w, fail: "/memberships/" });
     await syncAccess(env, user, "u");
     expect(await visible()).toEqual([]);
-    expect(await getRole(db, user.id, await orgId())).toBeNull();
+    expect(await getRole(db, user, await orgId())).toBeNull();
     expect(await listMemberships(db, user.id)).toMatchObject([{ account_login: "acme", state: "error" }]);
 
     github(w);
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("owner");
+    expect(await getRole(db, user, await orgId())).toBe("owner");
 
     github({ ...w, fail: "/user/installations?" });
     await expect(syncAccess(env, user, "u")).rejects.toThrow(/list installations/);
@@ -222,14 +222,14 @@ describe("temporary loss of access", () => {
     github(broken);
     await syncAccess(env, user, "u");
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBeNull();
+    expect(await getRole(db, user, await orgId())).toBeNull();
     expect(await visible()).toEqual([]);
-    expect(await listOrgsForUser(db, user.id)).toEqual([]);
+    expect(await listOrgsForUser(db, user)).toEqual([]);
     expect(await getStoredRole(db, user.id, await orgId())).toBe("team_leader");
 
     github(w);
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("team_leader");
+    expect(await getRole(db, user, await orgId())).toBe("team_leader");
   });
 
   it("ends the Team Leader role when the organization drops out because the person left it", async () => {
@@ -244,7 +244,7 @@ describe("temporary loss of access", () => {
     // Back in the organization later: no Team Leader role comes back with them.
     github(w);
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("member");
+    expect(await getRole(db, user, await orgId())).toBe("member");
   });
 
   it("counts only active memberships for approvals", async () => {
@@ -262,14 +262,14 @@ describe("temporary loss of access", () => {
     await syncAccess(env, user, "u");
     github({ ...w, members: {} });
     await syncAccess(env, user, "u");
-    expect(await getRole(db, user.id, await orgId())).toBe("member");
+    expect(await getRole(db, user, await orgId())).toBe("member");
   });
 
   it("records the problem for someone who signs in for the first time", async () => {
     github({ ...w, fail: "/memberships/" });
     await syncAccess(env, user, "u");
     expect(await listMemberships(db, user.id)).toMatchObject([{ account_login: "acme", state: "error" }]);
-    expect(await listOrgsForUser(db, user.id)).toEqual([]);
+    expect(await listOrgsForUser(db, user)).toEqual([]);
   });
 });
 

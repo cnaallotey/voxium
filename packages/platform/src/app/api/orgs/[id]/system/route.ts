@@ -44,7 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const draft = await getSystemDraft(env.DB, org.id);
     const base = draft && draft.based_on === version ? mapOf(draft) : mapOf(current);
     if (current && !base) return back(page, "The saved map cannot be read. Ask Voxium support.");
-    const visible = new Map((await listReposForUser(env.DB, user.id, org.id)).map((r) => [r.full_name.toLowerCase(), r.full_name]));
+    const visible = new Map((await listReposForUser(env.DB, user, org.id)).map((r) => [r.full_name.toLowerCase(), r.full_name]));
     const parsed = readSentMap(value("map"), base, visible);
     if (!parsed.ok) return back(page, parsed.errors.join(" ").slice(0, 900));
     const note = cleanNote(value("note"));
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (isWorkspace(org)) return back(page, "Drafting reads GitHub repositories, so it is not available for a GitLab workspace. Describe the services by hand.");
     const draft = await getSystemDraft(env.DB, org.id);
     const base = draft && draft.based_on === version ? mapOf(draft) : mapOf(current);
-    const mine = await listReposForUser(env.DB, user.id, org.id);
+    const mine = await listReposForUser(env.DB, user, org.id);
     if (!mine.length) return back(page, "There is no repository you can open to draft from.");
     const picked = mine.slice(0, MAX_DRAFT_REPOS);
     const { snapshots, problems } = await readForDraft(open.token, picked);

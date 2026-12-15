@@ -4,6 +4,7 @@ import { linkGithub } from "@/lib/accounts";
 import { currentUser } from "@/lib/auth";
 import { homeFor, signedIn, INVITE_COOKIE } from "@/lib/start-session";
 import { gh, ok } from "@/lib/github";
+import { ONLY_SSO, personal } from "@/lib/session-access";
 import { syncAccess } from "@/lib/sign-in";
 import { getUser, upsertUser, type UserRow } from "@/lib/store";
 
@@ -53,6 +54,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("GitHub could not be reached. Try again.")}`);
   }
   let user: UserRow;
+  // A session from a company's provider links nothing, but someone with this GitHub account already may sign in with it.
+  if (me && !personal(me) && me.github_id !== ghUser.id) return toSettings(ONLY_SSO);
   if (me) {
     const linked = await linkGithub(env.DB, me.id, ghUser);
     if (linked === "swap") return toSettings(`This account is linked to another GitHub account, not ${ghUser.login}. Sign out of GitHub and sign in as that one.`);
@@ -70,7 +73,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${env.APP_URL}/signin?error=${encodeURIComponent("GitHub could not be reached. Try again.")}`);
   }
 
-  const res = await signedIn(env, user, await homeFor(env.DB, user.id, req.cookies.get(INVITE_COOKIE)?.value));
+  const res = await signedIn(env, user, await homeFor(env.DB, user.id, req.cookies.get(INVITE_COOKIE)?.value), { proofs: me?.access?.proofs });
   res.cookies.delete("voxium_oauth_state");
   return res;
 }

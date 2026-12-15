@@ -22,10 +22,10 @@ export default async function OrgAgentsPage({ params, searchParams }: Props) {
   if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
-  const role = org && (await getRole(env.DB, user.id, org.id));
+  const role = org && (await getRole(env.DB, user, org.id));
   if (!org || !role) notFound();
   const { agent } = await searchParams;
-  const repos = (await listReposForUser(env.DB, user.id, org.id)).filter((r) => r.status === "active");
+  const repos = (await listReposForUser(env.DB, user, org.id)).filter((r) => r.status === "active");
   const report = await agentReport(env.DB, repos.map((r) => r.id));
 
   return (

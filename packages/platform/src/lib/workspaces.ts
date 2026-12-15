@@ -48,27 +48,37 @@ export async function setMemberRole(db: D1Database, orgId: number, userId: numbe
   const now = await db.prepare("SELECT role FROM memberships WHERE org_id = ? AND user_id = ? AND state = 'active'").bind(orgId, userId).first<{ role: Role }>();
   if (!now) return false;
   if (now.role === "owner" && role !== "owner" && (await owners(db, orgId)) <= 1) return false;
-  await db.prepare("UPDATE memberships SET role = ? WHERE org_id = ? AND user_id = ?").bind(role, orgId, userId).run();
+  await db.prepare("UPDATE memberships SET role = ?, via_sso = 0 WHERE org_id = ? AND user_id = ?").bind(role, orgId, userId).run();
   return true;
 }
 
-export async function removeMember(db: D1Database, orgId: number, userId: number): Promise<boolean> {
+/** Remove a member. Unless they leave by their own choice, the workspace's single sign-on does not bring them back. */
+export async function removeMember(db: D1Database, orgId: number, userId: number, left = false): Promise<boolean> {
   const now = await db.prepare("SELECT role FROM memberships WHERE org_id = ? AND user_id = ? AND state = 'active'").bind(orgId, userId).first<{ role: Role }>();
   if (!now) return false;
   if (now.role === "owner" && (await owners(db, orgId)) <= 1) return false;
-  await db.prepare("DELETE FROM memberships WHERE org_id = ? AND user_id = ?").bind(orgId, userId).run();
+  await db.batch([
+    db.prepare("DELETE FROM memberships WHERE org_id = ? AND user_id = ?").bind(orgId, userId),
+    ...(left ? [] : [db.prepare("INSERT INTO org_sso_removed (org_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(orgId, userId)]),
+  ]);
   return true;
 }
+
+/** Whether an Owner removed someone, and nobody invited them since. */
+export const wasRemoved = async (db: D1Database, orgId: number, userId: number): Promise<boolean> =>
+  (await db.prepare("SELECT 1 AS x FROM org_sso_removed WHERE org_id = ? AND user_id = ?").bind(orgId, userId).first()) !== null;
 
 /** Join a workspace with the role of an invitation. A member already keeps the higher of the two roles. */
 export async function joinWorkspace(db: D1Database, orgId: number, userId: number, role: Role): Promise<void> {
   const rank = (r: string) => ROLES.length - ROLES.indexOf(r as Role);
   const now = await db.prepare("SELECT role FROM memberships WHERE org_id = ? AND user_id = ?").bind(orgId, userId).first<{ role: Role }>();
   const keep = now && rank(now.role) > rank(role) ? now.role : role;
-  await db
-    .prepare("INSERT INTO memberships (user_id, org_id, role, state) VALUES (?, ?, ?, 'active') ON CONFLICT (user_id, org_id) DO UPDATE SET role = excluded.role, state = 'active'")
-    .bind(userId, orgId, keep)
-    .run();
+  await db.batch([
+    db
+      .prepare("INSERT INTO memberships (user_id, org_id, role, state) VALUES (?, ?, ?, 'active') ON CONFLICT (user_id, org_id) DO UPDATE SET role = excluded.role, state = 'active', via_sso = 0")
+      .bind(userId, orgId, keep),
+    db.prepare("DELETE FROM org_sso_removed WHERE org_id = ? AND user_id = ?").bind(orgId, userId),
+  ]);
 }
 
 export async function pendingInvites(db: D1Database, orgId: number): Promise<Array<{ email: string; role: string; expires_at: string }>> {

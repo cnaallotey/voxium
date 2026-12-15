@@ -45,7 +45,7 @@ export default async function SystemPage({ params, searchParams }: Props) {
   const fresh = draft && draft.based_on === (current?.version ?? 0) ? draftMap : null;
   const base: SystemMap = fresh ?? currentMap ?? EMPTY_MAP;
 
-  const mine = await listReposForUser(env.DB, user.id, org.id);
+  const mine = await listReposForUser(env.DB, user, org.id);
   const visible = new Set(mine.map((r) => r.full_name.toLowerCase()));
   const label = (repo: string) => (visible.has(repo.toLowerCase()) ? repo : "a repository you cannot open");
   const hidden = hiddenRepos(base, visible);

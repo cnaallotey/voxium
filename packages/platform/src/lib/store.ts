@@ -1,4 +1,5 @@
 import type { D1Database } from "./d1";
+import { OPEN_TO, openTo, type SessionAccess, type Who } from "./session-access";
 
 export type Role = "owner" | "team_leader" | "member";
 export type AccessLevel = "read" | "write" | "admin";
@@ -15,6 +16,8 @@ export interface UserRow {
   session_version?: number;
   /** When an admin suspended the account: it can then neither sign in nor use a session. */
   suspended_at?: string | null;
+  /** What this session may open. Set by currentUser, never stored. */
+  access?: SessionAccess;
 }
 export interface OrgRow {
   id: number;
@@ -191,18 +194,32 @@ export async function replaceRepoAccess(
   for (let i = 49; i < rows.length; i += 50) await db.batch(rows.slice(i, i + 50));
 }
 
-export async function getRole(db: D1Database, userId: number, orgId: number): Promise<Role | null> {
+/** Someone's role in an organization, when their session may open it: see session-access.ts. Null otherwise. */
+export async function getRole(db: D1Database, who: Who, orgId: number): Promise<Role | null> {
+  const r = await db
+    .prepare(`SELECT m.role FROM memberships m WHERE m.user_id = ? AND m.org_id = ? AND m.state = 'active' AND ${OPEN_TO}`)
+    .bind(who.id, orgId, ...openTo(who))
+    .first<{ role: Role }>();
+  return r?.role ?? null;
+}
+
+/**
+ * The role of an active membership, whatever the session may open. Only for setting up single sign-on itself, and for
+ * the Owner's way back when the provider fails: anything else asks getRole.
+ */
+export async function activeRole(db: D1Database, userId: number, orgId: number): Promise<Role | null> {
   const r = await db.prepare("SELECT role FROM memberships WHERE user_id = ? AND org_id = ? AND state = 'active'").bind(userId, orgId).first<{ role: Role }>();
   return r?.role ?? null;
 }
 
-export async function listOrgsForUser(db: D1Database, userId: number): Promise<Array<OrgRow & { role: Role }>> {
+/** The organizations someone's session may open. */
+export async function listOrgsForUser(db: D1Database, who: Who): Promise<Array<OrgRow & { role: Role }>> {
   const res = await db
     .prepare(
       `SELECT o.*, m.role FROM orgs o JOIN memberships m ON m.org_id = o.id
-       WHERE m.user_id = ? AND m.state = 'active' ORDER BY o.account_login`,
+       WHERE m.user_id = ? AND m.state = 'active' AND ${OPEN_TO} ORDER BY o.account_login`,
     )
-    .bind(userId)
+    .bind(who.id, ...openTo(who))
     .all<OrgRow & { role: Role }>();
   return res.results;
 }
@@ -234,16 +251,16 @@ export async function deleteOrgByInstallation(db: D1Database, installationId: nu
   await db.prepare("DELETE FROM orgs WHERE installation_id = ?").bind(installationId).run();
 }
 
-/** Repos in an org that the user can open on GitHub, as of their last sign in. */
-export async function listReposForUser(db: D1Database, userId: number, orgId: number): Promise<Array<RepoRow & { level: AccessLevel }>> {
+/** Repos in an org that the user can open on GitHub, as of their last sign in, when their session may open the org. */
+export async function listReposForUser(db: D1Database, who: Who, orgId: number): Promise<Array<RepoRow & { level: AccessLevel }>> {
   const res = await db
     .prepare(
       `SELECT r.*, a.level FROM repos r
        JOIN repo_access a ON a.repo_id = r.id AND a.user_id = ?
        JOIN memberships m ON m.org_id = r.org_id AND m.user_id = a.user_id AND m.state = 'active'
-       WHERE r.org_id = ? ORDER BY r.full_name`,
+       WHERE r.org_id = ? AND ${OPEN_TO} ORDER BY r.full_name`,
     )
-    .bind(userId, orgId)
+    .bind(who.id, orgId, ...openTo(who))
     .all<RepoRow & { level: AccessLevel }>();
   return res.results;
 }
