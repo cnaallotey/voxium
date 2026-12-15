@@ -65,6 +65,14 @@ describe("reading Dart", () => {
     expect(s.imports.map((i) => i.uri)).toEqual(["dart:isolate", "package:shop/worker.dart"]);
   });
 
+  it("looks an address up once when very many packages have one name, and never passes one that no file has", () => {
+    const files: Record<string, string> = { "app/pubspec.yaml": "name: app\n", "app/lib/a.dart": "import 'package:shop/b7.dart';\nimport 'package:shop/none.dart';\n" };
+    for (let i = 0; i < 60; i++) Object.assign(files, { [`p${i}/pubspec.yaml`]: "name: shop\n", [`p${i}/lib/b${i}.dart`]: "" });
+    const graph = buildGraphFromFiles(files);
+    expect(graph.edges).toEqual([{ from: "app/lib/a.dart", to: "p7/lib/b7.dart", specifier: "package:shop/b7.dart", line: 1 }]);
+    expect(graph.opaque).toEqual([{ file: "app/lib/a.dart", line: 2, kind: "require" }]);
+  });
+
   it("stays linear on code made to be slow", () => {
     const many = [
       "'${".repeat(100_000),

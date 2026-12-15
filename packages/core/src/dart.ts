@@ -31,6 +31,8 @@ const MAX_OPAQUE = 1000;
 /** Larger pubspec.yaml files, and longer lines in them, are not written by people. */
 const MAX_PUBSPEC = 1_000_000;
 const MAX_LINE = 16_384;
+/** Past this many packages of one name, an address is looked up among the files they have instead of in each of them. */
+const MAX_SAME_NAME = 50;
 
 export const isDartPath = (p: string) => p.endsWith(".dart");
 export const isPubspecPath = (p: string) => p === "pubspec.yaml" || p.endsWith("/pubspec.yaml");
@@ -362,16 +364,27 @@ export interface DartIndex {
   libraries: Map<string, string[]>;
   /** The package each folder belongs to, once it was looked up. */
   nearest: Map<string, Pubspec | undefined>;
+  /** For names that very many packages have: their files, by their path in lib. */
+  inLib: Map<string, Map<string, string[]>>;
 }
 
 export function dartIndex(pubspecs: Array<{ path: string; text: string }>, files: Array<{ file: string; scan: Pick<DartScan, "library"> }>): DartIndex {
-  const index: DartIndex = { byDir: new Map(), byName: new Map(), libraries: new Map(), nearest: new Map() };
+  const index: DartIndex = { byDir: new Map(), byName: new Map(), libraries: new Map(), nearest: new Map(), inLib: new Map() };
   for (const { path, text } of pubspecs) {
     const p = parsePubspec(text, dirOf(path));
     index.byDir.set(p.dir, p);
     if (p.name) index.byName.set(p.name, [...(index.byName.get(p.name) ?? []), p]);
   }
   for (const { file, scan } of files) if (scan.library) index.libraries.set(scan.library, [...(index.libraries.get(scan.library) ?? []), file]);
+  for (const [name, all] of index.byName) if (all.length > MAX_SAME_NAME) index.inLib.set(name, new Map());
+  for (const { file } of index.inLib.size ? files : []) {
+    for (let dir = dirOf(file); dir; dir = dirOf(dir)) {
+      if (dir !== "lib" && !dir.endsWith("/lib")) continue;
+      const named = index.inLib.get(index.byDir.get(dirOf(dir))?.name ?? "");
+      const path = file.slice(dir.length + 1);
+      if (named) named.set(path, [...(named.get(path) ?? []), file]);
+    }
+  }
   return index;
 }
 
@@ -429,5 +442,10 @@ export function resolveDart(index: DartIndex, fileSet: ReadonlySet<string>, exis
   const own = pubspecOf(index, file);
   const dirs = own?.name === name ? [own.dir] : own?.paths.has(name) ? [own.paths.get(name)!] : (index.byName.get(name) ?? []).map((p) => p.dir);
   if (!dirs.length) return { files: [], pkg: name || imp.uri };
+  if (dirs.length > MAX_SAME_NAME) {
+    // One that no file has under that path could still be one that was not read: not known, never a pass.
+    const files = index.inLib.get(name)?.get(path);
+    return files ? { files } : { files: [], hidden: true };
+  }
   return at(dirs.map((d) => join(d, `lib/${path}`)));
 }

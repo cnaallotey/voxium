@@ -48,6 +48,8 @@ export interface RubyIndex {
   /** Folders that a project adds to its own load path. */
   loadPaths: Map<string, string[]>;
   scans: Map<string, RubyFile["scan"]>;
+  /** Files with patterns of folders past the most that are read, so that what they load is not known. */
+  tooMany: Set<string>;
   memo: Map<string, Found | null>;
   nearest: Map<string, { project: string; domain: string }>;
 }
@@ -59,6 +61,8 @@ interface Found {
 
 const MAX_CONFIG = 1_000_000;
 const MAX_LINE = 4096;
+/** Patterns of folders to load from in one tree. Each is held against every folder, and an application writes a few. */
+const MAX_PATTERNS = 100;
 /** A name that more files than this give code to is a module they all share, not something one of them has. */
 const MAX_DECLARING = 50;
 const TESTS = /(?:^|\/)(?:spec|test|tests|features)\//;
@@ -112,7 +116,7 @@ const newNames = (): Names => ({ placed: new Map(), folders: new Set(), declared
 export function rubyIndex(configs: Array<{ path: string; text: string }>, files: RubyFile[], fileSet: ReadonlySet<string>, exists: (p: string) => boolean): RubyIndex {
   const index: RubyIndex = {
     fileSet, exists, folders: new Set(), projects: new Map(), apps: new Set(), names: new Map(), shared: newNames(), words: new Set(),
-    onPath: new Map(), onPathDirs: new Set(), loadPaths: new Map(), scans: new Map(), memo: new Map(), nearest: new Map(),
+    onPath: new Map(), onPathDirs: new Set(), loadPaths: new Map(), scans: new Map(), tooMany: new Set(), memo: new Map(), nearest: new Map(),
   };
   for (const { file, scan } of files) {
     index.scans.set(file, scan);
@@ -153,6 +157,7 @@ export function rubyIndex(configs: Array<{ path: string; text: string }>, files:
     if (/(?:^|\/)(?:lib|spec|test|tests|templates|vendor|node_modules)(?:\/|$)/.test(base.slice(isApp && owner ? owner.length : 0))) continue;
     if (isApp || index.apps.size) autoload.set(d, { owner: isApp ? owner : null, names: "" });
   }
+  const patterns = new Map<string, string[]>();
   for (const { file, scan } of files) {
     for (const r of scan.roots) {
       const { project, domain } = placeOf(index, file);
@@ -160,7 +165,14 @@ export function rubyIndex(configs: Array<{ path: string; text: string }>, files:
       const pattern = /[*?[{]/.test(r.path);
       const path = joinRuby(base, pattern ? r.path.replace(/\/+$/, "") : r.path);
       if (path === null) continue;
-      const dirs = pattern ? [...index.folders].filter(compileGlobs([path])) : index.folders.has(path) ? [path] : [];
+      let dirs = pattern ? patterns.get(path) : index.folders.has(path) ? [path] : [];
+      if (!dirs) {
+        if (patterns.size >= MAX_PATTERNS) {
+          index.tooMany.add(file);
+          continue;
+        }
+        patterns.set(path, (dirs = [...index.folders].filter(compileGlobs([path]))));
+      }
       for (const d of dirs) {
         if (r.kind === "load") {
           add(index.loadPaths, domain, d);

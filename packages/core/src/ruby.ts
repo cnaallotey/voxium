@@ -308,7 +308,7 @@ export function scanRuby(code: string, file = ""): RubyScan {
     const put = (v: Value | null): boolean => {
       if (!v) return false;
       const at = v.at === "none" ? "root" : v.at;
-      if (roots.length < MAX_FOUND) roots.push({ at, path: v.path, kind, ...(names ? { names } : {}) });
+      roots.push({ at, path: v.path, kind, ...(names ? { names } : {}) });
       return true;
     };
     let m = k;
@@ -531,6 +531,7 @@ export function scanRuby(code: string, file = ""): RubyScan {
   }
   if (tooLong) return { ...empty, unparsed: `has a name of more than ${MAX_NAME} characters` };
   if (blocks.length) return { ...empty, unparsed: "has a class, method or block without its end" };
+  if (roots.length > MAX_FOUND) return { ...empty, unparsed: `adds more than ${MAX_FOUND} folders to load from` };
   if (requires.length > MAX_FOUND) return { ...empty, unparsed: `has more than ${MAX_FOUND} requires` };
   if (refs.size > MAX_REFS) return { ...empty, unparsed: `names more than ${MAX_REFS} constants` };
   return {

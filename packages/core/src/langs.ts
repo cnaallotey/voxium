@@ -133,6 +133,7 @@ export class Languages {
       for (const x of indexes) for (const u of swiftTypeUses(x, file, scan.swift)) add(u, u.name, u.line);
     } else if (scan.ruby) {
       const indexes = this.ruby();
+      if (indexes.some((x) => x.tooMany.has(file))) return { ...out, opaque: [], unparsed: "adds folders to load from by more patterns than can be read" };
       for (const r of scan.ruby.requires) addAll(indexes.map((x) => resolveRubyRequire(x, file, r)), r.spec, r.line);
       for (const ref of scan.ruby.refs) {
         const nests = ref.nest < 0 ? [] : scan.ruby.nests[ref.nest];

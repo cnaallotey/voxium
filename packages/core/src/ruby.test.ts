@@ -343,6 +343,13 @@ describe("Ruby without Rails", () => {
     expect(buildGraphFromFiles(after, { configBefore: before }).edges.map((e) => e.to ?? e.pkg)).toEqual(["a", "a/code/a.rb"]);
   });
 
+  it("calls a file unread that adds more patterns of folders than can be held against the tree", () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `    config.autoload_paths += Dir["packs/x${i}*/lib"]`).join("\n");
+    const app = (n: number) => buildGraphFromFiles({ "config/application.rb": `module Shop\n  class Application < Rails::Application\n${lines(n)}\n  end\nend\n`, "packs/x1a/lib/order.rb": "class Order\nend\n" });
+    expect(app(100).unparsed).toEqual([]);
+    expect(app(101).unparsed).toEqual([{ file: "config/application.rb", reason: "adds folders to load from by more patterns than can be read" }]);
+  });
+
   it("resolves constants in bounded time, however deep they are", () => {
     const deep = `${Array.from({ length: 30 }, (_, i) => `module M${i}`).join("\n")}\n${Array.from({ length: 9000 }, (_, i) => `A${i}::B::C::D`).join("\n")}\n${"end\n".repeat(30)}`;
     const started = process.cpuUsage().user;
