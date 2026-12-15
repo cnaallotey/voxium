@@ -12,8 +12,8 @@ const STATUS: Record<string, string> = {
 };
 
 const PLAN_TEXT: Record<PaidPlan, string> = {
-  team: "Private repositories without a limit, the advisory review, Slack, and the hosted MCP server.",
-  org: "Everything in Team, organization rule sets, and the system map of your services.",
+  team: "Private repositories without a limit, the advisory review, answers about your architecture, Slack, Teams and Discord, webhooks and the API, and the hosted MCP server.",
+  org: "Everything in Team, organization rule sets, the system map of your services, and single sign-on.",
 };
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : null);

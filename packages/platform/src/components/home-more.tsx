@@ -20,7 +20,7 @@ const CASES: Array<{
     motif: "layers",
     kind: "Modular monolith",
     title: "Keep a growing codebase in the layers you agreed on",
-    figure: "11",
+    figure: "16",
     figureText: "languages and frameworks, read with a real parser",
     tags: ["Layers", "Cycles", "Public API"],
     href: "/how-it-works",
@@ -102,7 +102,7 @@ export function UseCases({ n }: { n: string }) {
 }
 
 const COVERAGE: Array<[string, string, string[]]> = [
-  ["01", "Languages", ["TypeScript", "JavaScript", "React", "Vue", "Nuxt", "Svelte", "Astro", "Python", "Go", "Java", "Kotlin", "C#", "PHP", "Rust"]],
+  ["01", "Languages", ["TypeScript", "JavaScript", "React", "Vue", "Nuxt", "Svelte", "Astro", "Python", "Go", "Java", "Kotlin", "C#", "PHP", "Rust", "Ruby", "Swift", "Dart"]],
   ["02", "Agents", ["Claude Code", "Cursor", "Copilot", "Codex", "AGENTS.md", "Any MCP client"]],
   ["03", "Contracts and data", ["OpenAPI", "protobuf", "JSON Schema", "SQL", "Prisma", "Drizzle", "SQLAlchemy", "GORM"]],
   ["04", "Where it runs", ["GitHub", "GitLab.com", "Your own GitLab", "Bitbucket Cloud", "CI", "Pre-commit", "VS Code", "Offline CLI"]],

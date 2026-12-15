@@ -480,7 +480,7 @@ const contracts: Guide = {
         </li>
         <li>
           When a pull request breaks one of those contracts, its page in Voxium lists the services it can break, with a link to each one&apos;s repository,
-          and the status says how many there are. The organization&apos;s Slack channel hears when the change is approved and when it merges, unless an
+          and the status says how many there are. The organization&apos;s Slack, Teams or Discord channel hears when the change is approved and when it merges, unless an
           Owner turns that off in the organization&apos;s settings.
         </li>
         <li>
@@ -1116,8 +1116,9 @@ const organizations: Guide = {
       <h2 id="notify">Notifications</h2>
       <ul>
         <li>
-          <strong>Slack:</strong> an Owner adds an incoming webhook in the organization's settings. Voxium posts new proposals, new violations that reach
-          the default branch, and each exception or override that runs out within 7 days, once, in the morning (UTC). The webhook is kept encrypted.
+          <strong>Slack, Microsoft Teams and Discord:</strong> on the Team plan, an Owner adds an incoming webhook in the organization's settings. Voxium posts new proposals, new violations that reach
+          the default branch, and each exception or override that runs out within 7 days, once, in the morning (UTC). The webhook is kept encrypted. Your own systems can listen too: see{" "}
+          <a href="/docs/webhooks-api">Webhooks and the API</a>.
         </li>
         <li>
           <strong>Email:</strong> anyone can ask for a weekly digest in their account settings: for each repository they can open, its new violations
