@@ -5,6 +5,7 @@ import { aiHelp } from "./docs-ai";
 import { askArchitecture } from "./docs-ask";
 import { bitbucket } from "./docs-bitbucket";
 import { vscodeGuide } from "./docs-editor";
+import { jetbrainsGuide } from "./docs-jetbrains";
 import { Code, Note } from "./docs-bits";
 import { agentReport, owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
@@ -1587,7 +1588,7 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, askArchitecture, contracts, pullRequests, owners, paydown, agents, healthScore, agentReport, vscodeGuide, organizations, singleSignOn,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, askArchitecture, contracts, pullRequests, owners, paydown, agents, healthScore, agentReport, vscodeGuide, jetbrainsGuide, organizations, singleSignOn,
   gitlab, bitbucket, tickets, frameworks, python, go, jvm, csharp, php, rust, ruby, swift, dart, cli, ci,
   webhooksApi,
 ];
