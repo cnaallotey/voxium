@@ -18,7 +18,7 @@ export interface WebhookPayload {
     base: { ref: string; sha?: string };
   };
   changes?: { base?: unknown };
-  review?: { state?: string; user: { id: number } | null };
+  review?: { state?: string; user: { id: number; login?: string } | null };
 }
 
 const PR_ACTIONS = new Set(["opened", "synchronize", "reopened", "ready_for_review"]);
@@ -50,7 +50,7 @@ export function prEventFrom(event: string | null, body: WebhookPayload): PrEvent
     headSha: pr.head.sha,
     baseRef: pr.base.ref,
     ...(pr.head.ref ? { headRef: pr.head.ref } : {}),
-    ...(event === "pull_request_review" ? { reviewerId: body.review!.user!.id } : {}),
+    ...(event === "pull_request_review" ? { reviewerId: body.review!.user!.id, ...(body.review!.user!.login ? { reviewerLogin: body.review!.user!.login } : {}) } : {}),
   };
 }
 

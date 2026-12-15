@@ -21,7 +21,7 @@ vi.mock("./env", () => ({
   getEnv: () => ({ DB: {}, APP_URL: "https://vx.test", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY: key }),
 }));
 vi.mock("./store", () => ({
-  getRepoByGithubId: async (_db: unknown, id: number) => (id === 77 ? { id: 5, org_id: 9, ...repoState } : null),
+  getRepoByGithubId: async (_db: unknown, id: number) => (id === 77 ? { id: 5, org_id: 9, default_branch: "main", ...repoState } : null),
   getOrg: async () => ({ id: 9, installation_id: 3, account_id: 50, account_login: "o", account_type: "Organization", ...account }),
   getRoleByGithubUser: async (_db: unknown, id: number) => roles[id] ?? null,
   beginCheck: async (_db: unknown, id: number, sha: string, context: string) => {
@@ -39,6 +39,13 @@ vi.mock("./store", () => ({
     if (saveFails) throw new Error("db down");
     saved.push(a);
   },
+}));
+
+/** Repositories each scoped Team Leader leads, by GitHub id. */
+const scoped: Record<number, number[]> = {};
+vi.mock("./leader-scope", () => ({
+  repoRoleByGithubUser: async (_db: unknown, id: number, _org: number, repoId: number) =>
+    roles[id] === "team_leader" && scoped[id] && !scoped[id].includes(repoId) ? "member" : (roles[id] ?? null),
 }));
 
 const { runPullRequestCheck, statusContext, updateSetupStatus } = await import("./repo-job");
@@ -82,6 +89,8 @@ interface World {
   onTarball?: (sha: string) => Promise<void>;
   /** A commit whose files GitHub cannot list completely. */
   truncatedAt?: string;
+  /** Members of the organization's teams, by team slug. */
+  teams?: Record<string, string[]>;
 }
 
 let statuses: Array<{ sha: string; context: string; state: string; description: string }>;
@@ -112,9 +121,11 @@ function github(w: World) {
     if (p.includes("/pulls/4/files")) return typeof w.diff === "number" ? json({}, w.diff) : json(w.diff ?? []);
     if (p.includes("/reviews")) return json(w.reviews ?? []);
     if ((m = p.match(/\/collaborators\/(\w+)\/permission/))) {
-      return json({ permission: w.writers?.includes(m[1]) ? "write" : "read", user: { id: 200 } });
+      return json({ permission: w.writers?.includes(m[1]) ? "write" : "read", user: { id: m[1] === "other" ? 300 : 200 } });
     }
+    if ((m = p.match(/^\/orgs\/o\/teams\/([^/]+)\/memberships\/(\w+)$/))) return w.teams?.[m[1]]?.includes(m[2]) ? json({ state: "active", role: "member" }) : json({}, 404);
     if (p.startsWith("/orgs/o/members?")) return w.members ? json(w.members.slice(0, 2).map((id) => ({ id }))) : json({}, 403);
+    if (p.startsWith("/orgs/o/memberships/other")) return json({ role: "member", state: "active", user: { id: 300 } });
     if (p.startsWith("/orgs/o/memberships/lead")) {
       const lead = w.lead === undefined ? { id: 200, role: "member", state: "active" } : w.lead;
       return lead ? json({ role: lead.role, state: lead.state, user: { id: lead.id } }) : json({}, 404);
@@ -155,6 +166,7 @@ beforeEach(() => {
   beginFails = false;
   runs.clear();
   for (const k of Object.keys(roles)) delete roles[Number(k)];
+  for (const k of Object.keys(scoped)) delete scoped[Number(k)];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -476,6 +488,110 @@ describe("pull request check", () => {
     expect(last()).toMatchObject({ state: "failure" });
   });
 
+  describe("module owners and Team Leaders scoped to repositories", () => {
+    const base = JSON.parse(rules[ARCH]);
+    const ui = Object.keys(base.modules).find((m) => base.modules[m].paths.some((p: string) => p.includes("ui")))!;
+    const data = Object.keys(base.modules).find((m) => base.modules[m].paths.some((p: string) => p.includes("data")))!;
+    const naming = (module: string, severity: string) => ({ id: `N-${module}`, type: "naming", module, files: "**/*.ts", style: "pascal", description: "Names", rationale: "Readable", severity });
+    const arch = (opts: { owners?: Record<string, string[]>; rules?: object[] }) =>
+      JSON.stringify({
+        ...base,
+        modules: Object.fromEntries(Object.entries(base.modules).map(([n, m]) => [n, opts.owners?.[n] ? { ...(m as object), owners: opts.owners[n] } : m])),
+        rules: [...base.rules, ...(opts.rules ?? [])],
+      });
+    const review = [{ user: { id: 200, login: "lead", type: "User" }, state: "APPROVED", commit_id: "head" }];
+    const world = (before: string, after: string, extra: Partial<World> = {}): World => ({
+      branches: { main: "m" },
+      commits: { m: { ...code, ...rules, [ARCH]: before }, head: { ...code, ...rules, [ARCH]: after } },
+      mergeBase: "m",
+      writers: ["lead"],
+      reviews: review,
+      ...extra,
+    });
+    const verdict = async (w: World) => {
+      github(w);
+      await runPullRequestCheck(ev);
+      return last()!;
+    };
+    const owned = { owners: { [ui]: ["lead"] } };
+
+    it("lets the owner of a module approve a change to the rules about it alone", async () => {
+      const v = await verdict(world(arch({ ...owned, rules: [naming(ui, "block")] }), arch({ ...owned, rules: [naming(ui, "warn")] })));
+      expect(v).toMatchObject({ state: "success" });
+      expect(v.description).toMatch(new RegExp(`approved by lead \\(owner of ${ui}\\)`));
+      // Adding or removing such a rule, too.
+      expect(await verdict(world(arch({ ...owned, rules: [naming(ui, "block")] }), arch(owned)))).toMatchObject({ state: "success" });
+    });
+
+    it("lets a team of the organization own a module", async () => {
+      const team = { owners: { [ui]: ["@o/web"] } };
+      const change = [arch({ ...team, rules: [naming(ui, "block")] }), arch({ ...team, rules: [naming(ui, "warn")] })] as const;
+      expect(await verdict(world(...change, { teams: { web: ["lead"] } }))).toMatchObject({ state: "success" });
+      expect(await verdict(world(...change, { teams: { web: ["someone"] } }))).toMatchObject({ state: "failure" });
+      const other = { owners: { [ui]: ["@elsewhere/web"] } };
+      expect(await verdict(world(arch({ ...other, rules: [naming(ui, "block")] }), arch({ ...other, rules: [naming(ui, "warn")] }), { teams: { web: ["lead"] } }))).toMatchObject({ state: "failure" });
+    });
+
+    it.each([
+      ["a rule about another module", arch({ ...owned, rules: [naming(data, "block")] }), arch({ ...owned, rules: [naming(data, "warn")] })],
+      ["a rule about every module", arch({ ...owned, rules: [naming("*", "block")] }), arch({ ...owned, rules: [naming("*", "warn")] })],
+      ["the layers", arch(owned), JSON.stringify({ ...JSON.parse(arch(owned)), layers: [...base.layers].reverse() })],
+      ["who owns the module", arch(owned), arch({ owners: { [ui]: ["lead", "friend"] } })],
+      ["the module's paths", arch(owned), JSON.stringify({ ...JSON.parse(arch(owned)), modules: { ...JSON.parse(arch(owned)).modules, [ui]: { paths: ["src/**"], owners: ["lead"] } } })],
+      ["a rule that becomes one about another module", arch({ ...owned, rules: [naming(ui, "block")] }), arch({ ...owned, rules: [naming(data, "block")] })],
+    ])("does not let an owner approve a change to %s", async (_n, before, after) => {
+      expect(await verdict(world(before, after))).toMatchObject({ state: "failure" });
+    });
+
+    it("checks again on a review by an owner Voxium does not know, and not on one by anyone else", async () => {
+      const change = world(arch({ ...owned, rules: [naming(ui, "block")] }), arch({ ...owned, rules: [naming(ui, "warn")] }));
+      github(change);
+      await runPullRequestCheck({ ...ev, reviewerId: 999, reviewerLogin: "stranger" });
+      expect(statuses).toEqual([]);
+      await runPullRequestCheck({ ...ev, reviewerId: 200, reviewerLogin: "Lead" });
+      expect(last()).toMatchObject({ state: "success" });
+      // A team can hold anyone, which only GitHub can tell.
+      const team = { owners: { [ui]: ["@o/web"] } };
+      github(world(arch({ ...team, rules: [naming(ui, "block")] }), arch({ ...team, rules: [naming(ui, "warn")] }), { teams: { web: ["lead"] } }));
+      const before = statuses.length;
+      await runPullRequestCheck({ ...ev, reviewerId: 999, reviewerLogin: "stranger" });
+      expect(statuses.length).toBeGreaterThan(before);
+      expect(last()).toMatchObject({ state: "success" }); // the GitHub reviews hold the team member's approval
+    });
+
+    it("reads the owners from the base branch, so a pull request cannot make its approver an owner", async () => {
+      expect(await verdict(world(arch({ rules: [naming(ui, "block")] }), arch({ ...owned, rules: [naming(ui, "warn")] })))).toMatchObject({ state: "failure" });
+    });
+
+    it.each([
+      ["without write access", { writers: [] }],
+      ["who left the organization", { lead: null }],
+      ["whose login someone else took over", { lead: { id: 201, role: "member", state: "active" } }],
+    ])("does not count an owner %s", async (_n, extra) => {
+      expect(await verdict(world(arch({ ...owned, rules: [naming(ui, "block")] }), arch({ ...owned, rules: [naming(ui, "warn")] }), extra as Partial<World>))).toMatchObject({ state: "failure" });
+    });
+
+    it("needs an owner of each module a change touches", async () => {
+      const both = { owners: { [ui]: ["lead"], [data]: ["other"] } };
+      const before = arch({ ...both, rules: [naming(ui, "block"), naming(data, "block")] });
+      const after = arch({ ...both, rules: [naming(ui, "warn"), naming(data, "warn")] });
+      expect(await verdict(world(before, after))).toMatchObject({ state: "failure" });
+      const two = [...review, { user: { id: 300, login: "other", type: "User" }, state: "APPROVED", commit_id: "head" }];
+      const v = await verdict(world(before, after, { reviews: two, writers: ["lead", "other"] }));
+      expect(v).toMatchObject({ state: "success" });
+      expect(v.description).toMatch(new RegExp(`approved by lead \\(owner of ${ui}\\), other \\(owner of ${data}\\)|approved by other \\(owner of ${data}\\), lead \\(owner of ${ui}\\)`));
+    });
+
+    it("counts a Team Leader only in the repositories they lead", async () => {
+      const w = { branches: { main: "m" }, commits: { m: { ...code, ...rules }, head: { ...code, ...weak } }, mergeBase: "m", writers: ["lead"], reviews: review };
+      roles[200] = "team_leader";
+      scoped[200] = [6];
+      expect(await verdict(w)).toMatchObject({ state: "failure" });
+      scoped[200] = [5, 6];
+      expect(await verdict(w)).toMatchObject({ state: "success" });
+    });
+  });
+
   describe("contracts", () => {
     const op = (path: string) => ({ [path]: { get: { responses: { "200": { description: "ok", content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } } } } } });
     const spec = (...paths: string[]) => JSON.stringify({ openapi: "3.0.3", info: { title: "t", version: "1" }, paths: Object.assign({}, ...paths.map(op)) });
@@ -661,6 +777,7 @@ describe("webhook events", () => {
     const review = (action: string, state: string, over = {}) =>
       prEventFrom("pull_request_review", { ...body, action, review: { state, user: { id: 200 } }, ...over });
     expect(review("dismissed", "dismissed")).toEqual({ ...ev, reviewerId: 200 });
+    expect(review("submitted", "approved", { review: { state: "approved", user: { id: 200, login: "lead" } } })).toEqual({ ...ev, reviewerId: 200, reviewerLogin: "lead" });
     expect(review("submitted", "approved")).toEqual({ ...ev, reviewerId: 200 });
     expect(review("submitted", "changes_requested")).toEqual({ ...ev, reviewerId: 200 });
     expect(review("submitted", "commented")).toBeNull();

@@ -18,6 +18,8 @@ export interface VueScript {
 
 interface Tag {
   name: string;
+  /** The name as it is written. */
+  written: string;
   /** What it stands for, "&" when that is not known, and how often it is there. */
   lang: string;
   langs: number;
@@ -60,7 +62,8 @@ function readTag(text: string, at: number): Tag | null {
     p += found.length;
     return found;
   };
-  const tag: Tag = { name: read(NAME).toLowerCase(), lang: "", langs: 0, sources: 0, end: 0, closed: false, odd: false, attributes: [] };
+  const written = read(NAME);
+  const tag: Tag = { name: written.toLowerCase(), written, lang: "", langs: 0, sources: 0, end: 0, closed: false, odd: false, attributes: [] };
   for (;;) {
     const closed = /\/[ \n\t\r\f]*$/.test(read(SPACE));
     if (p >= text.length) return null;
@@ -329,8 +332,8 @@ function expression(kind: TemplateExpression["kind"], raw: string, at: number): 
   return { kind, text: unescapeHtml(raw), at, unknown: undecoded(raw) };
 }
 
-/** Every expression in an HTML template: {{ }}, and the values and dynamic arguments of directives. */
-export function templateExpressions(content: string, { start, end }: VueTemplate): TemplateExpression[] {
+/** Every expression in an HTML template: {{ }}, and the values and dynamic arguments of directives. Its elements go into `tags`. */
+export function templateExpressions(content: string, { start, end }: VueTemplate, tags?: Array<{ name: string; at: number }>): TemplateExpression[] {
   const out: TemplateExpression[] = [];
   let ends: Map<string, number[]> | undefined;
   // The next "<" and "{{", which are looked for again only once they are behind, so that it takes linear time.
@@ -360,6 +363,7 @@ export function templateExpressions(content: string, { start, end }: VueTemplate
     }
     const tag = readTag(content, lt);
     if (!tag) break;
+    tags?.push({ name: tag.written, at: lt });
     // Only a v-pre in lower case makes it text. Other names are taken in lower case, so that more is read rather than less.
     if (tag.attributes.some((a) => a.written === "v-pre")) {
       // Vue takes the element and what is in it for text. It may end at the first "</" and its name, never later.

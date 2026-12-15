@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
 import { aiHelp } from "./docs-ai";
+import { vscodeGuide } from "./docs-editor";
+import { Code, Note } from "./docs-bits";
+import { owners, paydown, rulesMap } from "./docs-features";
+import { frameworks } from "./docs-frameworks";
 
 /**
  * The guides of /docs: what Voxium does and how to use it, written from what the product does today. Each guide has
@@ -16,25 +20,6 @@ export interface Guide {
   summary: string;
   sections: Array<[id: string, heading: string]>;
   body: ReactNode;
-}
-
-function Code({ children, label }: { children: string; label?: string }) {
-  return (
-    <figure className="doc-code">
-      {label && <figcaption>{label}</figcaption>}
-      <pre>
-        <code>{children}</code>
-      </pre>
-    </figure>
-  );
-}
-
-function Note({ children, tone = "info" }: { children: ReactNode; tone?: "info" | "warn" }) {
-  return (
-    <aside className={`doc-note ${tone}`} role="note">
-      {children}
-    </aside>
-  );
 }
 
 const gettingStarted: Guide = {
@@ -623,6 +608,9 @@ const pullRequests: Guide = {
       <ul>
         <li>Usually an Owner or Team Leader approves with a GitHub review. Owners choose Team Leaders on the People page.</li>
         <li>
+          A change to one module&apos;s own rules can also be approved by that module&apos;s <a href="/docs/owners">owners</a>.
+        </li>
+        <li>
           GitHub does not let anyone approve their own pull request. Someone alone in their organization, or with a personal account, approves on the
           pull request's page in Voxium, with a written reason.
         </li>
@@ -637,7 +625,9 @@ const pullRequests: Guide = {
       <ul>
         <li>an exception to one rule;</li>
         <li>accepting the violations on the default branch as debt;</li>
-        <li>an edited architecture, from the visual editor on the Proposals page.</li>
+        <li>
+          an edited architecture, from the visual editor on the Proposals page or <a href="/docs/rules-map">on the map</a>.
+        </li>
       </ul>
       <p>
         Agents propose with the <code>propose_architecture_change</code> tool, and people with <code>voxium propose</code>; both write a file to{" "}
@@ -1074,7 +1064,8 @@ const organizations: Guide = {
           <strong>Owner</strong>: an admin of the GitHub organization, or the holder of a personal account.
         </li>
         <li>
-          <strong>Team Leader</strong>: chosen by an Owner on the People page. Approves changes to the rules.
+          <strong>Team Leader</strong>: chosen by an Owner on the People page, for every repository or only <a href="/docs/owners#leaders">some</a>.
+          Approves changes to the rules.
         </li>
         <li>
           <strong>Member</strong>: anyone else with access to a repository. Can see checks and propose changes.
@@ -1571,7 +1562,10 @@ let invoice = crate::billing::invoice::create();`}</Code>
   ),
 };
 
-export const GUIDES: Guide[] = [gettingStarted, rules, advisory, aiHelp, contracts, pullRequests, agents, organizations, gitlab, python, go, jvm, csharp, php, rust, cli, ci];
+export const GUIDES: Guide[] = [
+  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, vscodeGuide, organizations,
+  gitlab, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
+];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);

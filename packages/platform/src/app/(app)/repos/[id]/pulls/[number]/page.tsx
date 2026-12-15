@@ -1,4 +1,4 @@
-import { ARCH_FILE_PATH, describeRuleChanges, isContractLabel } from "@voxium/core";
+import { ARCH_FILE_PATH, describeRuleChanges, isContractLabel, ownedChange } from "@voxium/core";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getPull } from "@/lib/github";
@@ -40,8 +40,10 @@ export default async function PullPage({ params, searchParams }: Props) {
   const changed = rules ? await findRuleChanges(token, repo.full_name, rules, pull.head.sha) : [];
   const changes = rules ? describeRuleChanges(...contractsInView(rules), changed) : [];
   const affected = rules ? await affectedServices(env.DB, org.id, user.id, rules.base[ARCH_FILE_PATH], changed) : { contracts: [], mapVersion: null };
+  // The modules whose owners may approve this change instead of an Owner or Team Leader.
+  const owned = rules && changed.length ? ownedChange(...contractsInView(rules), changed) : null;
   const approval = changed.length
-    ? await findApprover(env, token, { fullName: repo.full_name, authorId: pull.user.id, headRef: pull.head.ref, ...commit }, { repo, org }, rules!.head)
+    ? await findApprover(env, token, { fullName: repo.full_name, authorId: pull.user.id, headRef: pull.head.ref, ...commit }, { repo, org }, rules!.head, owned)
     : null;
   // Voxium wrote the pull request of a proposal, so only an approval given here counts for it.
   const proposal = await getProposalByPr(env.DB, repo.id, pull.number);
@@ -333,7 +335,19 @@ ${env.VOXIUM_CLI_PACKAGE ? `npx --yes ${env.VOXIUM_CLI_PACKAGE}` : "voxium"} che
             )
           ) : !mine ? (
             <Notice tone="info">
-              <span className="badge warn">Needs approval</span> An Owner or Team Leader with write access has to approve this commit in a GitHub review.
+              <span className="badge warn">Needs approval</span> An Owner or Team Leader with write access has to approve this commit in a GitHub review
+              {owned && pull.base.ref === repo.default_branch ? (
+                <>
+                  , or the owners of what it changes, one for each:{" "}
+                  {owned.map((p, i) => (
+                    <span key={p.module}>
+                      {i > 0 && "; "}
+                      <strong>{p.module}</strong> ({p.owners.join(", ")})
+                    </span>
+                  ))}
+                </>
+              ) : null}
+              .
             </Notice>
           ) : problem ? (
             <Notice tone="warn">{problem}</Notice>

@@ -67,7 +67,9 @@ export async function reviewAllowance(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "
     (await n("SELECT COUNT(*) AS n FROM advisory_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ?")) +
     (await n("SELECT COUNT(*) AS n FROM gitlab_advisory_runs a JOIN gitlab_projects p ON p.id = a.gl_project_id WHERE p.org_id = ? AND a.created_at >= ?")) +
     // AI fix suggestions on pull requests count as reviews too.
-    (await n("SELECT COUNT(*) AS n FROM pr_ai_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ? AND a.kind = 'fixes'"));
+    (await n("SELECT COUNT(*) AS n FROM pr_ai_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ? AND a.kind = 'fixes'")) +
+    // So does each run of debt paydown.
+    (await n("SELECT COUNT(*) AS n FROM ai_calls WHERE org_id = ? AND created_at >= ? AND kind = 'debt_paydown'"));
   if (used < limit) return { ok: true, plan: e.plan, used, limit };
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
   return { ok: false, plan: e.plan, used, limit, reason: `this organization has used the ${limit} AI reviews its ${PLAN_NAMES[e.plan]} plan includes this month. They start again on ${next}.` };

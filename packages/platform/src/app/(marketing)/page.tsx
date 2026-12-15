@@ -117,7 +117,7 @@ const EXAMPLES = [
 const FAQS: Record<string, Array<[string, string]>> = {
   General: [
     ["What is Voxium?", "A platform where a team defines its architecture once, gives it to every developer and coding agent, checks every pull request against it, and changes it only through an approved proposal."],
-    ["Which languages?", "TypeScript, JavaScript, React, Vue single file components, Python, Go, Java, Kotlin, C#, PHP and Rust. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
+    ["Which languages?", "TypeScript, JavaScript, React, Vue single file components with Nuxt's auto imports, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
     ["Do I have to write the rules?", "No. Voxium reads your import graph and proposes modules, a layer order and rules, each with how sure it is. You review the draft before anything is written."],
     ["Can it protect our APIs?", "Yes. List your OpenAPI, protobuf or JSON Schema files as contracts. A pull request that adds to one passes; one that removes an endpoint, renames a field or changes a type needs an Owner or Team Leader to approve that exact commit, and the approver sees what breaks and who uses it."],
     ["We have many repositories. Does that work?", "Yes. Describe your services once on the System page: which repository each lives in, the APIs it offers and who uses them. Each repository takes its part through a pull request, and a breaking change then names the services in other repositories it would break."],
@@ -134,8 +134,8 @@ const FAQS: Record<string, Array<[string, string]>> = {
   "Privacy and control": [
     ["Does Voxium keep my source code?", "No. Each check reads the repository archive in memory and keeps only the result: module names, rule ids, counts and the violations it found."],
     ["Does it write to my default branch?", "No. Everything Voxium writes, from the setup to a regenerated CLAUDE.md, arrives as a pull request for you to review and merge."],
-    ["Who can change the rules?", "Owners and Team Leaders, as GitHub reports them at the moment it matters. Every merged change lands in a decision log."],
-    ["Is my code sent to an AI model?", "Only if you turn on the advisory review for a repository. Then each pull request's diff goes to Anthropic, Claude reviews it against the rules you wrote in words, and the findings go to the pull request as a comment. It never blocks a merge, and Voxium keeps neither the diff nor the findings."],
+    ["Who can change the rules?", "Owners and Team Leaders, as GitHub reports them at the moment it matters, and a Team Leader can be limited to some repositories. A module can name its own owners, who approve changes to that module's rules. Anyone can propose a change, in a form or by moving modules on the map. Every merged change lands in a decision log."],
+    ["Is my code sent to an AI model?", "Only if you turn it on or ask for it. With the advisory review on for a repository, each pull request's diff goes to Anthropic, Claude reviews it against the rules you wrote in words, and the findings go to the pull request as a comment; it never blocks a merge. With fix suggestions on, the changed lines of files that break a rule go too. When you ask Voxium to pay down debt, the files with those known issues go to Anthropic, and the fixes that hold up come back as a pull request. Voxium keeps neither the code nor the answers."],
   ],
 };
 

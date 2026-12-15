@@ -13,7 +13,7 @@ export { locateCycle } from "./cycles.js";
 export { inferArchitecture, orderLayers, detectBuildOutput, detectFrameworks, rateArchitecture, defaultRules, layersDescription } from "./infer.js";
 export { applyTemplate, isTemplateName, TEMPLATE_NAMES } from "./templates.js";
 export type { TemplateName } from "./templates.js";
-export { applyEdits, globCost, globWork, MAX_GLOB_WORK, referencedModules } from "./edit.js";
+export { addedPathErrors, applyEdits, globCost, globWork, MAX_GLOB_WORK, referencedModules } from "./edit.js";
 export type { ArchitectureEdits, ModuleEdit, RuleEdit, EditCounts, EditResult } from "./edit.js";
 export { validateArchitecture, exceptionErrors, EVERY_MODULE, NAMING_STYLES, DATA_RULE_ID, URLS_RULE_ID, MAX_READERS, readersErrors } from "./schema.js";
 export { namingProblem, nameStem } from "./conventions.js";
@@ -61,6 +61,8 @@ export {
 } from "./protect.js";
 export type { ProtectedContents, BlockState } from "./protect.js";
 export { describeRuleChanges } from "./changes.js";
+export { MAX_OWNERS, OWNER, ownedChange, ownerIsLogin, ownerTeam, ownersErrors } from "./owners.js";
+export type { OwnedPart } from "./owners.js";
 export { advisoryRules, cleanFindings, diffParts, MAX_ADVISORY_RULES, MAX_DIFF_CHARS, MAX_FINDINGS, MAX_PARTS, numberedPatch, parseUnifiedDiff, review, reviewRequest } from "./review.js";
 export type { AdvisoryRule, CallModel, DiffFile, Finding, Review } from "./review.js";
 export { toSarif, sarifUri, SARIF_SCHEMA, MAX_SARIF_RESULTS, UNREAD_RULE, EXPIRED_RULE } from "./sarif.js";

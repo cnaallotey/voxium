@@ -237,3 +237,30 @@
 }
 
 
+
+/* ── Phones and touch tablets (LIGHT in lib/motion.ts): the jungle holds still there, so it is drawn flat. Each leaf
+ * standing in 3D is a layer of its own for the compositor, and hundreds of them cost a phone every frame. ── */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .mk .jg-canopy,
+  .mk .jg-flank {
+    perspective: none;
+  }
+  .mk .jg :is(.jg-rig, .jg-leaf, .jg-vine, .jg-flight, .jg-fly) {
+    transform-style: flat;
+  }
+  .mk .jg-leaf {
+    transform: rotate(var(--a));
+  }
+  .mk .jg :is(.jg-vine, .jg-perch, .jg-frog, .jg-drop, .jg-fly) {
+    transform: none;
+  }
+  .mk .jg-dfly {
+    transform: rotate(-84deg);
+  }
+  .mk .jg-wing {
+    transform: none;
+  }
+  .mk .jg-wing.l {
+    transform: scaleX(-1);
+  }
+}

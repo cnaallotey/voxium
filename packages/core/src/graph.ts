@@ -12,11 +12,12 @@ import { tableWritesOf } from "./data.js";
 import { serviceRefsOf } from "./calls.js";
 import { ADDED_EXT, dirname, fileAt, isConfigPath, loadsFolder, namesFolder, nodeLoads, normalize, packageNameOf, RESOLVE_EXT, Resolver } from "./resolve.js";
 import type { ImportEdge, OpaqueUse, ProjectGraph, UnparsedFile } from "./types.js";
+import { nuxtEdges } from "./nuxt.js";
 
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".py", ".go", ".java", ".kt", ".kts", ".cs", ".php", ".rs"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".py", ".go", ".java", ".kt", ".kts", ".cs", ".php", ".rs"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -619,10 +620,14 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     for (const f of strays) if (reached.has(f)) unparsed.push({ file: f, reason: "has no go.mod above it, so its imports cannot be resolved" });
     leftOut = strays.filter((f) => !reached.has(f));
   }
+  // Nuxt imports components and composables by their names alone.
+  const nuxt = nuxtEdges(input, files, scanOf);
+  edges.push(...nuxt.edges);
+  unparsed.push(...nuxt.unparsed);
   // A config file that cannot be read could change what any code below it imports.
   unparsed.push(...resolver.problems(files, manifests));
   const aliases = resolver.rootAliases();
-  const notes = resolver.noted();
+  const notes = [...resolver.noted(), ...nuxt.notes];
   if (leftOut.length)
     notes.push(`${leftOut.length} Go file(s) have no go.mod above them and are in no module, so their imports are not checked, such as ${leftOut[0]}`);
   // SQL that changes tables, in the code and in .sql files, for the data_ownership rules.

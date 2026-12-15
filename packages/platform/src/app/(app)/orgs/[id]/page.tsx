@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { openOwnedOrg } from "@/lib/open-org";
-import { listPeople } from "@/lib/store";
+import { leaderScopes } from "@/lib/leader-scope";
+import { listPeople, listReposForUser } from "@/lib/store";
 import { pendingInvites } from "@/lib/workspaces";
 import { ErrorNotice, OrgTabs, PageHeader } from "@/components/ui";
 
@@ -18,13 +19,17 @@ export default async function PeoplePage({ params, searchParams }: Props) {
   if (!(await currentUser())) redirect("/signin");
   const open = await openOwnedOrg((await params).id);
   if (!open) notFound();
-  const { env, org } = open;
+  const { env, org, user } = open;
   const { error } = await searchParams;
   const people = await listPeople(env.DB, org.id);
   const isOrg = org.account_type === "Organization";
   const workspace = org.account_type === "Workspace";
   const invites = workspace ? await pendingInvites(env.DB, org.id) : [];
   const members = `/api/orgs/${org.id}/members`;
+  // Which repositories each Team Leader leads, when an Owner chose some.
+  const scopes = await leaderScopes(env.DB, org.id);
+  const repos = people.some((p) => p.role === "team_leader") ? await listReposForUser(env.DB, user.id, org.id) : [];
+  const repoName = new Map(repos.map((r) => [r.id, r.full_name]));
 
   return (
     <>
@@ -41,7 +46,12 @@ export default async function PeoplePage({ params, searchParams }: Props) {
           <dt>Owner</dt>
           <dd>Manages people and settings, and can approve changes to the rules.</dd>
           <dt>Team Leader</dt>
-          <dd>Approves changes to the rules and edits the organization rules.</dd>
+          <dd>Approves changes to the rules and edits the organization rules. An Owner can limit a Team Leader to some repositories: in the others they are a Member.</dd>
+          <dt>Module owner</dt>
+          <dd>
+            Named in a module&apos;s <code>owners</code> in <code>voxium/architecture.json</code>. Approves, with a GitHub review, changes to the rules about that module
+            alone and to the contracts it owns. Changing who owns what needs an Owner or Team Leader.
+          </dd>
           <dt>Member</dt>
           <dd>Works in the repositories and can request changes to the rules.</dd>
         </dl>
@@ -59,7 +69,36 @@ export default async function PeoplePage({ params, searchParams }: Props) {
             <div>
               <span className="item-title">{p.login}</span> <span className={`badge ${p.role === "member" ? "" : "info"}`}>{ROLE[p.role] ?? p.role}</span>
               {p.state !== "active" && <span className="badge warn">No access right now</span>}
+              {p.role === "team_leader" && (
+                <span className="muted small">
+                  {" "}
+                  {!scopes.has(p.user_id) ? "Leads every repository" : scopes.get(p.user_id)!.length ? `Leads ${scopes.get(p.user_id)!.map((id) => repoName.get(id) ?? `repository ${id}`).join(", ")}` : "Leads no repository: its repositories were removed"}
+                </span>
+              )}
             </div>
+            {p.role === "team_leader" && repos.length > 0 && (
+              <details className="leader-scope">
+                <summary className="secondary">Choose repositories</summary>
+                <form method="post" action={`/api/orgs/${org.id}/leader-repos`} className="stack">
+                  <input type="hidden" name="user" value={p.user_id} />
+                  <label>
+                    <input type="radio" name="scope" value="all" defaultChecked={!scopes.has(p.user_id)} /> Every repository
+                  </label>
+                  <label>
+                    <input type="radio" name="scope" value="some" defaultChecked={scopes.has(p.user_id)} /> Only these:
+                  </label>
+                  <fieldset className="repo-choices">
+                    <legend className="visually-hidden">Repositories {p.login} leads</legend>
+                    {repos.map((r) => (
+                      <label key={r.id}>
+                        <input type="checkbox" name="repo" value={r.id} defaultChecked={scopes.get(p.user_id)?.includes(r.id) ?? false} /> {r.full_name}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <button type="submit">Save</button>
+                </form>
+              </details>
+            )}
             {workspace && (
               <div className="form-actions">
                 <form method="post" action={members} className="form-actions">

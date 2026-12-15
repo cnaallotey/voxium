@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { canManage } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { openRepo } from "@/lib/open-repo";
+import { MAX_FILE_CHARS, MAX_FILES, MAX_PAYDOWN } from "@/lib/paydown";
 import { polyline, snapshotData } from "@/lib/snapshot-view";
 import { blockedPerWeek, listSnapshots, newestSnapshots } from "@/lib/store";
 import { agentSummary } from "@/lib/api-tokens";
@@ -133,6 +134,38 @@ export default async function DriftPage({ params, searchParams }: Props) {
               </div>
               <form method="post" action={`/api/repos/${repo.id}/fix-imports`}>
                 <button type="submit" className="secondary">Open a pull request with the fixes</button>
+              </form>
+            </section>
+          )}
+
+          {manager && repo.status === "active" && latest && latest.rules.some((r) => r.baseline > 0) && (
+            <section className="card" id="paydown">
+              <h3>Pay down known issues with AI</h3>
+              <p className="muted small">
+                Choose rules with known issues. Voxium asks an AI model to fix up to {MAX_PAYDOWN} of them, checks every change by your rules, and opens one
+                pull request with the changes that hold up. Nothing is merged without you. It takes a minute or two.
+              </p>
+              <details className="viz-table">
+                <summary>Technical details</summary>
+                <p className="muted small">
+                  The files with those known issues (up to {MAX_FILES}, each under {MAX_FILE_CHARS.toLocaleString("en-US")} characters) are sent to the model with
+                  the rules concerned. Its edits may only touch those files. Voxium checks the whole default branch again with them and keeps a file&apos;s
+                  changes only when they remove a known issue, break no rule, and leave the code readable, then takes the paid issues out of the baseline.
+                  It does not build or run the code: your tests do. Team plan; each run counts as an AI review.
+                </p>
+              </details>
+              <form method="post" action={`/api/repos/${repo.id}/paydown`} className="stack">
+                <fieldset>
+                  <legend className="small">Rules with known issues</legend>
+                  {latest.rules
+                    .filter((r) => r.baseline > 0)
+                    .map((r) => (
+                      <label key={r.id} className="small">
+                        <input type="checkbox" name="rule" value={r.id} /> <code>{r.id}</code> <span className="muted">{r.type}, {r.baseline} known</span>
+                      </label>
+                    ))}
+                </fieldset>
+                <button type="submit" className="secondary">Plan fixes and open a pull request</button>
               </form>
             </section>
           )}

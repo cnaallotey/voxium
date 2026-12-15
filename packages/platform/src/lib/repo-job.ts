@@ -14,14 +14,20 @@ import {
   isContractLabel,
   isConfigPath,
   MAX_PROPOSAL_BYTES,
+  ownedChange,
+  ownerIsLogin,
+  ownerTeam,
   PROTECTED_FILES,
   ARCH_FILE_PATH,
   type FileMap,
+  type OwnedPart,
   type ProtectedContents,
 } from "@voxium/core";
 import { getEnv, type Env } from "./env";
 import { checkPullRequest, locateNewCycles, parseArch, settleWarnings, wantFor, type PrCheckOutcome, type StoredOutcome } from "./analysis";
 import { canManage, githubRepoLevel, githubStanding, resolveRole } from "./access";
+import { ownersApproval } from "./owner-approval";
+import { repoRoleByGithubUser } from "./leader-scope";
 import { currentApprovals } from "./approval";
 import { changedLines, commentOnPull } from "./comments";
 import { importProposals, newProposalPaths, proposalApprovalProblem, PROPOSAL_BRANCH } from "./proposals";
@@ -57,6 +63,8 @@ export interface PrEvent {
   headRef?: string;
   /** Who submitted or lost the review, when a review started this check. */
   reviewerId?: number;
+  /** The reviewer's login, when the event is a review. */
+  reviewerLogin?: string;
 }
 
 /**
@@ -98,22 +106,31 @@ export async function findApprover(
   ev: Pick<PrEvent, "fullName" | "number" | "headSha" | "baseRef" | "authorId" | "headRef">,
   known: { repo: RepoRow; org: OrgRow } | null,
   head: ProtectedContents,
+  /** The modules whose owners may approve the change instead (ownedChange), or null when none may. */
+  owned: OwnedPart[] | null = null,
 ): Promise<Approval | null> {
   if (!known) return null;
   const proposal = await getProposalByPr(env.DB, known.repo.id, ev.number);
   if (proposal) return proposalApprover(env, token, ev, known, proposal, head);
   // The pull request of a proposal exists a moment before Voxium records its number. GitHub reviews never count for it.
   if (ev.headRef?.startsWith(PROPOSAL_BRANCH)) return null;
-  for (const a of currentApprovals(await listReviews(token, ev.fullName, ev.number), ev.headSha, ev.authorId)) {
+  const approvals = currentApprovals(await listReviews(token, ev.fullName, ev.number), ev.headSha, ev.authorId);
+  for (const a of approvals) {
     const user = { github_id: a.id, login: a.login };
-    const stored = await getRoleByGithubUser(env.DB, a.id, known.org.id);
+    // A Team Leader counts only in the repositories they lead.
+    const stored = await repoRoleByGithubUser(env.DB, a.id, known.org.id, known.repo.id);
     if (!stored || !canManage(resolveRole(await githubStanding(token, known.org, user), stored))) continue;
     const level = await githubRepoLevel(token, ev.fullName, user);
     if (level === "write" || level === "admin") return { kind: "approved", login: a.login, reason: a.reason };
   }
+  // Into the default branch only: the owners are those of the rules there.
+  if (owned?.length && approvals.length && ev.baseRef === known.repo.default_branch) {
+    const byOwners = await ownersApproval(token, known.org, ev.fullName, approvals, owned);
+    if (byOwners) return { kind: "approved", ...byOwners };
+  }
   const own = await getSelfApproval(env.DB, { repoId: known.repo.id, number: ev.number, headSha: ev.headSha, baseRef: ev.baseRef });
   if (own && own.github_id === ev.authorId) {
-    const role = await getRoleByGithubUser(env.DB, own.github_id, known.org.id);
+    const role = await repoRoleByGithubUser(env.DB, own.github_id, known.org.id, known.repo.id);
     if (!(await selfApprovalProblem(token, known.org, ev.fullName, own, role))) {
       return { kind: "self_approved", login: own.login, reason: own.reason };
     }
@@ -136,7 +153,7 @@ async function proposalApprover(
 ): Promise<Approval | null> {
   const given = await getSelfApproval(env.DB, { repoId: known.repo.id, number: ev.number, headSha: ev.headSha, baseRef: ev.baseRef }, "proposal");
   if (!given) return null;
-  const role = await getRoleByGithubUser(env.DB, given.github_id, known.org.id);
+  const role = await repoRoleByGithubUser(env.DB, given.github_id, known.org.id, known.repo.id);
   if (await proposalApprovalProblem(token, known.org, known.repo, given, role, proposal, ev, head)) return null;
   return { kind: "approved", login: given.login, reason: given.reason };
 }
@@ -264,12 +281,30 @@ async function readEarlierConfig(token: string, fullName: string, sha: string, t
   return [...tree.keys()].every((p) => !isConfigPath(p) || Object.hasOwn(files, p)) ? files : null;
 }
 
-/** Whether a review can matter: the reviewer is known here and the PR has something to approve. */
+/**
+ * Whether the rules may name someone as an owner of a module: by their login, or through a team, which only GitHub can
+ * tell. A review by anyone else on a public repository is not worth a check.
+ */
+function mayOwn(arch: string | null | undefined, login: string | undefined): boolean {
+  try {
+    const modules = (JSON.parse(arch ?? "null") as { modules?: Record<string, { owners?: unknown }> } | null)?.modules;
+    if (!modules || typeof modules !== "object") return false;
+    return Object.values(modules).some(
+      (m) => Array.isArray(m?.owners) && m.owners.some((e) => typeof e === "string" && (ownerTeam(e) !== null || (!!login && ownerIsLogin(e, login)))),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a review can matter: the reviewer is known here or may own a module, and the PR has something to approve. */
 async function reviewMatters(env: Env, token: string, ev: PrEvent, reviewerId: number): Promise<boolean> {
   const known = await knownRepo(env, ev);
-  if (!known || !(await getRoleByGithubUser(env.DB, reviewerId, known.org.id))) return false;
+  if (!known) return false;
   const rules = await readRules(token, ev);
   if (!rules) return false;
+  // Someone Voxium does not know can still matter as an owner of a module, who need not have signed in.
+  if (!(await getRoleByGithubUser(env.DB, reviewerId, known.org.id)) && !mayOwn(rules.base[ARCH_FILE_PATH], ev.reviewerLogin)) return false;
   return findProtectedChanges(rules.base, rules.mergeBase, rules.head).length > 0 || (await findRuleChanges(token, ev.fullName, rules, ev.headSha)).length > 0;
 }
 
@@ -348,7 +383,7 @@ export async function runPullRequestCheck(ev: PrEvent): Promise<void> {
     }
 
     const changes = await findRuleChanges(token, ev.fullName, rules, ev.headSha, { headFiles, tree, baseTree });
-    const approval = changes.length ? await findApprover(env, token, ev, known, rules.head) : null;
+    const approval = changes.length ? await findApprover(env, token, ev, known, rules.head, ownedChange(...contractsInView(rules), changes)) : null;
     const approvedBy = approval && (approval.kind === "self_approved" ? `${approval.login} (own pull request)` : approval.login);
     ruleChanges = describeRuleChanges(...contractsInView(rules), changes);
     // What names stood for where the PR branched off still counts, so that it cannot remove a mapping to hide an import.

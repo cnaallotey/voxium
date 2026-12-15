@@ -1,4 +1,4 @@
-import { applyEdits, ARCH_FILE_PATH, createProposal, isSourcePath } from "@voxium/core";
+import { addedPathErrors, applyEdits, ARCH_FILE_PATH, createProposal, globWork, isSourcePath, MAX_GLOB_WORK, type Architecture } from "@voxium/core";
 import { publicName } from "@/lib/accounts";
 import { NextResponse, type NextRequest } from "next/server";
 import { parseArch } from "@/lib/analysis";
@@ -27,12 +27,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const open = await openRepo((await params).id);
   if (!open) return back("/dashboard", "Repository not found.");
   const { user, org, repo, token } = open;
-  const page = `/repos/${repo.id}/proposals`;
   // Read up to a size, as a plain form only, before anything is done with it.
   const fields = await readForm(req);
-  if (!fields) return back(page, "The form was too large or not sent from Voxium.");
+  if (!fields) return back(`/repos/${repo.id}/proposals`, "The form was too large or not sent from Voxium.");
   const text = (k: string) => fields.find(([name]) => name === k)?.[1] ?? "";
   const kind = text("kind");
+  // The map editor keeps its draft in the browser, so a proposal from it that is refused goes back to it.
+  const page = kind === "architecture" && text("from") === "map" ? `/repos/${repo.id}/diagram/edit` : `/repos/${repo.id}/proposals`;
 
   try {
     const sha = await getBranchSha(token, repo.full_name, repo.default_branch);
@@ -55,6 +56,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         architecture = JSON.parse(text("architecture"));
       } catch {
         return back(page, "The architecture is not valid JSON.");
+      }
+      // Module paths it adds are held to what the editors hold them to, so that a module cannot be made to take in every
+      // file, and matched against the files of the repository only within the cost the editors allow.
+      if (architecture && typeof architecture === "object" && (architecture as Architecture).modules && typeof (architecture as Architecture).modules === "object") {
+        const paths = addedPathErrors(current, architecture as Architecture);
+        if (paths.errors.length) return back(page, paths.errors[0].slice(0, 600));
+        if (paths.added.length) {
+          // As for the editor's edits, a tree too large to list is not matched here: the check that follows bounds its own work.
+          const tree = await listTree(token, repo.full_name, sha);
+          if (tree && globWork(paths.added, [...tree.keys()].filter(isSourcePath), MAX_GLOB_WORK) > MAX_GLOB_WORK) {
+            return back(page, "The new module paths would take too long to match against the files of the repository. Use fewer paths, shorter ones, or fewer wildcards.");
+          }
+        }
       }
       acceptDebt = text("acceptDebt") === "on";
     } else if (kind === "rule") {

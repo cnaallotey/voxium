@@ -1,4 +1,4 @@
-import { ARCH_FILE_PATH, describeRuleChanges } from "@voxium/core";
+import { ARCH_FILE_PATH, describeRuleChanges, ownedChange } from "@voxium/core";
 import { getEnv } from "./env";
 import { getInstallationToken, getMergeBase } from "./github";
 import { plain } from "./markdown";
@@ -29,7 +29,7 @@ export async function recordDecision(ev: ClosedPr): Promise<void> {
     if (!changed.length) return;
 
     const isSetup = !before[ARCH_FILE_PATH];
-    const approver = isSetup ? null : await findApprover(env, token, ev, known, after);
+    const approver = isSetup ? null : await findApprover(env, token, ev, known, after, ownedChange(...contractsInView(rules), changed));
     const kind: DecisionKind = isSetup ? "setup" : (approver?.kind ?? "unapproved");
     await saveDecision(env.DB, {
       github_repo_id: ev.repoId,

@@ -38,7 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const current = Object.fromEntries(
       await Promise.all(GENERATED_FILES.map(async (p) => [p, tree.has(p) ? await getFileAtRef(token, repo.full_name, p, sha) : null] as const)),
     );
-    const files = filesToRegenerate(rules, current, await ruleOwners(env.DB, org.id));
+    const files = filesToRegenerate(rules, current, await ruleOwners(env.DB, org.id, repo.id));
     if (!Object.keys(files).length) return back(page, "Every generated file is up to date.");
     const pr = await createSetupPr(token, repo.full_name, repo.default_branch, files, {
       title: "Regenerate Voxium files",

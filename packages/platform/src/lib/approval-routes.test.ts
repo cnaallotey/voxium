@@ -36,6 +36,13 @@ vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("NOT_FOUND"); },
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
 }));
+vi.mock("@/lib/leader-scope", () => ({
+  // Every Team Leader leads every repository here; leader-scope.test.ts covers the scope itself.
+  roleInRepo: async (_db: unknown, role: unknown) => role,
+  leaderRepos: async () => null,
+  leaderScopes: async () => new Map(),
+  setLeaderRepos: async () => null,
+}));
 vi.mock("@/lib/auth", () => ({ currentUser: async () => state.user }));
 vi.mock("@/lib/ai-review", () => ({ pullSubject: (n: number) => `pull:${n}`, readRiskNote: async () => null }));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ DB: {}, APP_URL: "https://vx.test" }), waitUntil: () => {} }));

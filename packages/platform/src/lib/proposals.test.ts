@@ -29,6 +29,11 @@ vi.mock("./advisory", async (original) => ({
   ...(await original<typeof import("./advisory")>()),
   anthropicModel: () => async (req: { system: string; user: string; schema: Record<string, unknown> }) => (asked.push(req), answer(req)),
 }));
+// So is the model of debt paydown.
+vi.mock("./ai", async (original) => ({
+  ...(await original<typeof import("./ai")>()),
+  claudeCall: () => async (req: { system: string; user: string; schema: Record<string, unknown> }) => (asked.push(req), answer(req)),
+}));
 vi.mock("@/lib/auth", () => ({ currentUser: async () => me }));
 vi.mock("@/lib/env", () => ({
   getEnv: () => ({ DB: db, APP_URL: "https://vx.test", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY: key, GITHUB_WEBHOOK_SECRET: "hook-secret", ANTHROPIC_API_KEY: modelKey, SESSION_SECRET: "session-secret" }),
@@ -67,6 +72,7 @@ const { GUIDES } = await import("../components/docs");
 const { POST: ruleDraftPost } = await import("../app/api/repos/[id]/rule-draft/route");
 const { encodeDraft } = await import("./rule-draft");
 const { POST: fixImportsPost } = await import("../app/api/repos/[id]/fix-imports/route");
+const { POST: paydownPost } = await import("../app/api/repos/[id]/paydown/route");
 const { POST: notificationsPost } = await import("../app/api/orgs/[id]/notifications/route");
 const { POST: emailPost } = await import("../app/api/settings/notifications/route");
 const { POST: cronPost } = await import("../app/api/cron/route");
@@ -77,6 +83,8 @@ const { clearMcpCache } = await import("./hosted-mcp");
 const { GET: driftCsv } = await import("../app/api/repos/[id]/drift-csv/route");
 const { POST: agentReport } = await import("../app/api/v1/agent-report/route");
 const { default: DiagramPage } = await import("../app/(app)/repos/[id]/diagram/page");
+const { default: EditMapPage } = await import("../app/(app)/repos/[id]/diagram/edit/page");
+const visual = await import("./visual-edit");
 const { default: OverviewPage } = await import("../app/(app)/orgs/[id]/overview/page");
 const { default: AuditPage } = await import("../app/(app)/orgs/[id]/audit/page");
 const { default: ProposalPage } = await import("../app/(app)/repos/[id]/proposals/[pid]/page");
@@ -1270,6 +1278,75 @@ describe("drift history", () => {
     expect(listed).toHaveLength(400);
     expect(listed.every((r) => !("snapshot_json" in r))).toBe(true);
   });
+
+  it("lets anyone who may open the repository change the rules on the map, as a proposal", async () => {
+    const tricky = { ...arch, modules: { ...arch.modules, '<img src=x onerror="alert(1)">': { paths: ["src/x/**"] } } };
+    merge({ [ARCH]: JSON.stringify(tricky), "src/data/up.ts": `import "../ui/Page";`, "src/x/a.ts": `import "../ui/Page";` });
+    await snap();
+    const against = await rulesHash(JSON.stringify(tricky));
+    as("dev");
+    const map = await page(EditMapPage);
+    expect(map).not.toContain("<img");
+    expect(map).toContain("&lt;img src=x");
+    expect(map).toContain('name="kind" value="architecture"');
+    expect(map).toContain('name="from" value="map"');
+    expect(map).toContain(`name="against" value="${against}"`);
+    // The imports of the last check, red where the rules forbid them.
+    expect(map).toMatch(/<path [^>]*class="arc bad"[^>]*><title>data → ui: 1 import, forbidden by the layer order<\/title>/);
+    expect(map).toMatch(/<path [^>]*class="arc"[^>]*><title>ui → services: 1 import, allowed<\/title>/);
+    expect(map).toContain("Propose these changes");
+
+    // The draft, made the way the editor makes it.
+    let draft: Architecture = tricky;
+    const steps = [
+      (a: Architecture) => visual.moveModule(a, "data", 0),
+      (a: Architecture) => visual.forbidImport(a, "ui", "data", "Screens go through services."),
+      (a: Architecture) => visual.renameModule(a, "services", "logic"),
+      (a: Architecture) => visual.splitModule(a, "ui", "widgets", ["src/ui/widgets/**"]),
+    ];
+    for (const step of steps) {
+      const made = step(draft);
+      if (!made.ok) throw new Error(made.why);
+      draft = made.arch;
+    }
+    const sent = await propose({ kind: "architecture", from: "map", architecture: JSON.stringify(draft), against });
+    const [p] = proposals();
+    expect(sent.pathname).toBe(`/repos/${repoId}/proposals/${p.id}`);
+    const change = JSON.parse(p.change_json);
+    expect(change.architecture.layers).toEqual(["data", "widgets", "ui", "logic"]);
+    expect(change.architecture.rules.at(-1)).toMatchObject({ id: "NODEP01", from: "ui", to: "data" });
+    expect(p).toMatchObject({ requester_login: "dev", status: "pending" });
+
+    // A refused one goes back to the map, where the browser kept the draft; from anywhere else, to the Proposals page.
+    const refused = await propose({ kind: "architecture", from: "map", architecture: JSON.stringify(draft), against: "old" });
+    expect(refused.pathname).toBe(`/repos/${repoId}/diagram/edit`);
+    expect(refused.searchParams.get("error")).toMatch(/rules changed/);
+    const invalid = await propose({ kind: "architecture", from: "map", architecture: JSON.stringify({ ...draft, layers: ["nope"] }), against });
+    expect(invalid.pathname).toBe(`/repos/${repoId}/diagram/edit`);
+    expect((await propose({ kind: "architecture", architecture: "{", against })).pathname).toBe(`/repos/${repoId}/proposals`);
+    expect((await propose({ kind: "debt", from: "map" })).pathname).not.toBe(`/repos/${repoId}/diagram/edit`);
+    expect(await page(EditMapPage, { error: "The rules changed" })).toContain("The rules changed");
+    expect(proposals()).toHaveLength(2);
+
+    // Module paths a whole architecture adds are held to what the editors hold them to, whoever wrote the form.
+    const withPath = (path: string) => JSON.stringify({ ...tricky, modules: { all: { paths: [path] }, ...tricky.modules } });
+    for (const [path, why] of [["**", /start with a folder name/], ["../../etc/**", /inside the repository/], ["/abs/**", /inside the repository/], [`src/${"*/".repeat(17)}x`, /at most 16 wildcards/]] as const) {
+      const r = await propose({ kind: "architecture", from: "map", architecture: withPath(path), against });
+      expect(r.searchParams.get("error"), path).toMatch(why);
+    }
+    expect(proposals()).toHaveLength(2);
+    // Paths the rules have already are not held to it, so a proposal that only moves modules still goes through.
+    expect((await propose({ kind: "architecture", architecture: JSON.stringify({ ...tricky, layers: ["data", "services", "ui"] }), against })).pathname).toMatch(/proposals\/\d+$/);
+  });
+
+  it("draws no imports on the map before a check, and refuses anyone who may not open the repository", async () => {
+    as("dev");
+    const map = await page(EditMapPage);
+    expect(map).toContain("no check of the main branch yet");
+    expect(map).not.toContain('class="arc');
+    as(null);
+    await expect(page(EditMapPage)).rejects.toThrow(/redirect/i);
+  });
 });
 
 describe("organization rule sets", () => {
@@ -2007,6 +2084,8 @@ describe("the docs", () => {
     const index = renderToStaticMarkup(DocsPage());
     for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
     expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
+    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, and the VS Code extension each have a guide.
+    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
     for (const g of GUIDES) {
       const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
       expect(page).toContain(g.title);
@@ -2228,6 +2307,66 @@ describe("the pull request that fixes imports", () => {
     // Nothing left to point at an entry once that is merged.
     w.commits.m1 = { ...w.commits.m1, "src/services/s.ts": `import "../data/index";` };
     expect((await post(fixImportsPost, { id: String(repoId) }, {})).searchParams.get("error")).toBe("No import can be pointed at an entry automatically.");
+  });
+});
+
+describe("paying down debt with AI", () => {
+  it("opens a pull request with the fixes the check confirms, for a manager, within the caps", async () => {
+    const withApi: Architecture = {
+      ...arch,
+      rules: [...arch.rules, { id: "API01", type: "public_api", module: "data", entries: ["src/data/index.ts"], severity: "block", description: "d", rationale: "r" }],
+    };
+    const debt = "API01:src/services/s.ts->src/data/d.ts";
+    const files = buildSetupFiles({ arch: withApi, baseline: [debt] });
+    w.commits.m1 = { ...main, [ARCH]: files[ARCH], "voxium/baseline.json": files["voxium/baseline.json"], "src/data/index.ts": `export * from "./d";` };
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(repoId);
+    const id = { id: String(repoId) };
+    // The drift page offers it to managers, for the rules with known issues.
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    const drift = () => html(DriftPage({ params: Promise.resolve(id), searchParams: Promise.resolve({}) }));
+    as("lead");
+    expect(await drift()).toMatch(/Pay down known issues with AI[\s\S]*name="rule" value="API01"/);
+    expect(await drift()).not.toContain('value="L1"');
+    as("dev");
+    expect(await drift()).not.toContain("Pay down known issues");
+    answer = () => ({ text: JSON.stringify({ edits: [{ file: "src/services/s.ts", find: '"../data/d"', replace: '"../data/index"' }], results: [{ violation: "V1", fixed: true, note: "Through the entry." }] }), refused: false });
+
+    as("dev");
+    modelKey = "test-key";
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/Only an Owner or Team Leader/);
+    expect((await post(paydownPost, id, { rule: "API01" }, "https://evil.test")).pathname).toBe("/dashboard");
+    as("lead");
+    expect((await post(paydownPost, id, {})).searchParams.get("error")).toMatch(/Choose at least one rule/);
+    expect((await post(paydownPost, id, { rule: "L1" })).searchParams.get("error")).toMatch(/no known issues/);
+    modelKey = undefined;
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/no AI key/);
+    modelKey = "test-key";
+    asked = [];
+
+    const to = await post(paydownPost, id, { rule: "API01" });
+    expect(to.href).toMatch(/^https:\/\/gh\/o\/r\/pull\/\d+$/);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].user).toContain("path: src/services/s.ts");
+    const pull = Object.values(w.pulls).find((p) => p.head.ref === "voxium/pay-down-debt")!;
+    expect(pull.title).toBe("Pay down 1 known issue");
+    expect(pull.body).toMatch(/Through the entry/);
+    const head = w.commits[pull.head.sha];
+    expect(head["src/services/s.ts"]).toBe(`import "../data/index";`);
+    expect(JSON.parse(head["voxium/baseline.json"]).violations).toEqual([]);
+    expect(head[ARCH]).toBe(files[ARCH]);
+    expect(audits()).toEqual(expect.arrayContaining(["ai_debt_paydown", "ai_debt_paydown_pr"]));
+
+    // An answer that would break a rule opens nothing, and says why.
+    answer = () => ({ text: JSON.stringify({ edits: [{ file: "src/services/s.ts", find: '"../data/d"', replace: '"../ui/Page"' }], results: [] }), refused: false });
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/would break L1/);
+
+    // Five runs a person a day.
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/would break L1/);
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/would break L1/);
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/would break L1/);
+    expect((await post(paydownPost, id, { rule: "API01" })).searchParams.get("error")).toMatch(/as many debt paydowns/);
+    asked = [];
+    answer = () => ({ text: '{"findings":[]}', refused: false });
   });
 });
 

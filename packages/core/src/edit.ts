@@ -171,6 +171,29 @@ function globProblem(glob: unknown): string | null {
 }
 
 /**
+ * What is wrong with the module paths a whole architecture adds to the rules it replaces, as applyEdits holds new paths
+ * to: inside the repository, starting with a folder name, so that a module listed early cannot take in every file, and
+ * with at most MAX_WILDCARDS wildcards. Paths the rules had already, anywhere, are not held to it. Also the paths added,
+ * for globWork against the files of the repository.
+ */
+export function addedPathErrors(before: Architecture, after: Architecture): { errors: string[]; added: string[] } {
+  const errors: string[] = [];
+  const known = new Set([...(before.ignore ?? []), ...Object.values(before.modules).flatMap((m) => m.paths)]);
+  const added = new Set<string>();
+  for (const [name, def] of Object.entries(after.modules ?? {})) {
+    for (const p of Array.isArray(def?.paths) ? def.paths : []) {
+      if (typeof p === "string" && known.has(p)) continue;
+      const problem = globProblem(p);
+      if (problem) errors.push(`A path of module ${show(name)} ${problem}.`);
+      else if (wild(p.split("/")[0])) errors.push(`Path ${show(p)} of module ${show(name)} must start with a folder name, so that it cannot take in every file.`);
+      else if (wildcards(p) > MAX_WILDCARDS) errors.push(`Path ${show(p)} of module ${show(name)} must have at most ${MAX_WILDCARDS} wildcards.`);
+      else added.add(p);
+    }
+  }
+  return { errors, added: [...added] };
+}
+
+/**
  * Apply a person's edits to a draft architecture. Edits can only keep, rename, re-path, reorder, switch off or change the
  * severity of what the draft has, and change what it ignores: they cannot add rules, exceptions or anything else. With
  * the source files of the repo, an architecture that leaves no file in any module is refused, and modules that match no

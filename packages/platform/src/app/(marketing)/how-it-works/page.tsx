@@ -19,7 +19,7 @@ const LOOP: Array<[IconName, string, string]> = [
   ["spark", "Define", "Voxium scans the import graph, detects folders, layers and frameworks, and proposes modules, a layer order and rules, each with how sure it is. Keep, rename, re-path or reorder what it found, or start from a template."],
   ["bot", "Feed agents", "The rules go into a managed block in CLAUDE.md, AGENTS.md and the Cursor rules, with every rule's rationale. The MCP server answers before an agent writes."],
   ["shield", "Enforce", "Every pull request is checked by the rules on its base branch, so it cannot pass by editing its own. New violations fail the voxium/rules status; today's are tracked as debt."],
-  ["cycle", "Evolve", "Changing the rules is a proposal. Voxium writes the pull request, lists what would newly fail, and a Team Leader approves that exact commit. Every merged change lands in a decision log."],
+  ["cycle", "Evolve", "Changing the rules is a proposal, drawn on the map, edited in a form or sent by an agent. Voxium writes the pull request, lists what would newly fail, and a Team Leader approves that exact commit. Every merged change lands in a decision log."],
 ];
 
 const SETUP: Array<[string, string]> = [
@@ -33,7 +33,7 @@ const PR_FLOW: Array<[string, string]> = [
   ["Judged by the branch it merges into", "Voxium reads the pull request's code in memory and checks it against the rules on its base branch, so a pull request cannot pass by loosening its own rules."],
   ["New violations fail, old ones are debt", "Anything new fails the voxium/rules status. Violations recorded in the baseline count as debt, not failures, so an existing codebase starts green."],
   ["A reason on the line that broke it", "Each violation becomes a comment on its line, with the rationale your team wrote for the rule and how to fix it."],
-  ["Rule changes wait for a person", "A change to the architecture, the baseline, the Voxium workflow, the rules block in CLAUDE.md or an API contract fails until an Owner or Team Leader approves that exact commit in Voxium."],
+  ["Rule changes wait for a person", "A change to the architecture, the baseline, the Voxium workflow, the rules block in CLAUDE.md or an API contract fails until an Owner or Team Leader approves that exact commit in Voxium. A change to one module's own rules can be approved by that module's owners."],
   ["Advice, if you want it", "With the advisory review on, Claude reads the diff against the rules you wrote in plain words and comments. It never blocks a merge."],
 ];
 
@@ -77,8 +77,11 @@ const MORE: Array<[IconName, string, string]> = [
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
   ["branch", "GitLab merge requests", "Connect a project on GitLab.com or your own GitLab with an access token. Each merge request gets the voxium/rules status and a note."],
-  ["chart", "A visual layer editor", "Drag layers into order, or move them from the keyboard, and see which modules sit where before anything is written."],
-  ["terminal", "Ten languages", "TypeScript, JavaScript and React, Vue, Python, Go, Java, Kotlin, C#, PHP and Rust, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
+  ["chart", "Change the rules on the map", "Drag modules between layers, forbid or allow the imports drawn between them, rename or split a module. It goes out as a proposal, never straight to your branch."],
+  ["shield", "Owners for each module", "Name the people or GitHub teams who own a module. Their review approves a change to that module's own rules, read from the base branch so nobody can make themselves an owner."],
+  ["lock", "Team Leaders by repository", "Limit a Team Leader to the repositories they lead. Everywhere else they are a Member, for approving and every other action."],
+  ["spark", "Pay down debt with AI", "Pick rules with known issues. Claude proposes fixes, Voxium keeps only those that break nothing by its own rules, and opens one pull request for a person to merge."],
+  ["terminal", "Twelve languages", "TypeScript, JavaScript and React, Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
   ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
   ["cycle", "Fix and preview in bulk", "See what a proposed rule would fail before it is proposed, and point every import that skips a module's entry at it in one pull request."],
 ];

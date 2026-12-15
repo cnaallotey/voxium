@@ -40,6 +40,7 @@ export function validateArchitecture(input: unknown): ValidationResult {
       if (!def || !Array.isArray(def.paths) || def.paths.length === 0 || def.paths.some((p) => typeof p !== "string")) {
         errors.push(`module "${name}" needs a non empty paths array of strings.`);
       }
+      if (def && typeof def === "object") errors.push(...ownersErrors(name, (def as { owners?: unknown }).owners));
     }
   }
 
@@ -531,4 +532,17 @@ function aliasErrors(aliases: unknown): string[] {
     if (targets.some((t) => !aliasTargetOk(name, t))) errors.push(`alias ${label} has a path that is not inside the repo or has a "*" its name does not have.`);
   }
   return errors;
+}
+
+/** A login (`alice`, `@alice`) or a team of the organization (`@acme/payments`). */
+export const OWNER = /^@?[A-Za-z\d](?:[A-Za-z\d]|-(?=[A-Za-z\d])){0,38}(?:\/[A-Za-z\d][A-Za-z\d._-]{0,99})?$/;
+/** Owners one module may name. */
+export const MAX_OWNERS = 20;
+
+/** Problems with a module's owners, for validateArchitecture. */
+export function ownersErrors(name: string, owners: unknown): string[] {
+  if (owners === undefined) return [];
+  if (!Array.isArray(owners) || owners.length === 0 || owners.length > MAX_OWNERS) return [`module "${name}" owners must be a list of 1 to ${MAX_OWNERS} GitHub logins or teams.`];
+  const bad = owners.filter((o) => typeof o !== "string" || !OWNER.test(o));
+  return bad.length ? [`module "${name}" has owners that are not GitHub logins or teams (such as "@org/team"): ${bad.slice(0, 3).map((o) => JSON.stringify(String(o).slice(0, 60))).join(", ")}.`] : [];
 }

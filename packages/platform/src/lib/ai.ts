@@ -4,8 +4,9 @@ import type { D1Database } from "./d1";
 
 /*
  * What the AI features share: the model and how it is called, how untrusted text is fenced, how answers are read, and
- * the caps that keep the bill bounded. Every feature only advises: none of them can change a status, approve a change or
- * write to a repository. What the model says is checked against what Voxium knows before it is shown or applied.
+ * the caps that keep the bill bounded. None of them can change a status or approve a change. Only debt paydown writes,
+ * and only to a branch of its own as a pull request a person merges, with what Voxium's check confirmed. What the model
+ * says is checked against what Voxium knows before it is shown or applied.
  */
 
 /** The model of the AI features added with the setup assistant, fix suggestions and risk reviews. */
@@ -96,6 +97,7 @@ export function list<T>(v: unknown, max: number, keep: (item: Record<string, unk
 export const DAILY_CAPS: Record<string, { user: number; org: number }> = {
   setup_review: { user: 10, org: 40 },
   risk_review: { user: 30, org: 150 },
+  debt_paydown: { user: 5, org: 20 },
 };
 
 /** Take one call within the person's and the organization's daily caps for its kind. False when either is used up. */

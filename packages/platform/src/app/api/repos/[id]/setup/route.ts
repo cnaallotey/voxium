@@ -78,7 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return back(env, review, "Look at the warnings below, then confirm to open the pull request anyway.");
     }
 
-    const plan = planSetup(result.architecture, draft.summary, branch.files, treePaths, cliPackage, await ruleOwners(env.DB, org.id));
+    const plan = planSetup(result.architecture, draft.summary, branch.files, treePaths, cliPackage, await ruleOwners(env.DB, org.id, repo.id));
     if (plan.unchecked.length) {
       const first = plan.unchecked[0];
       const why = plan.reasons[first] ? `, which ${plan.reasons[first]}` : " (too large, symlinked, or changed by .gitattributes)";
