@@ -84,7 +84,7 @@ export function createServer(root: string, env: NodeJS.ProcessEnv = process.env)
     "check_import",
     {
       description:
-        "Check one planned import before you write it. Target is a repo relative file path or a package name. Returns whether it is allowed, and if not, why and how to fix it, with the entry files to import instead when the target is internal to its module.",
+        "Check one planned import before you write it. Target is a repo relative file path or a package name (a constant or required path for Ruby, a module for Swift, a package: address for Dart). Returns whether it is allowed, and if not, why and how to fix it, with the entry files to import instead when the target is internal to its module.",
       inputSchema: {
         from: z.string().describe("Repo relative path of the importing file"),
         target: z.string().describe("Repo relative path of the imported file, or a package name such as 'pg'"),

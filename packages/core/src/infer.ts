@@ -1,5 +1,6 @@
 import { assignModules, checkArchitecture, graphNodes, moduleDependencies } from "./check.js";
 import { compileGlobs } from "./glob.js";
+import { isGeneratedDart } from "./dart.js";
 import { IGNORE_DIRS, isSourcePath } from "./graph.js";
 import type { Architecture, CheckResult, InferProposal, InferResult, ProjectGraph, Rule } from "./types.js";
 
@@ -41,6 +42,40 @@ function javaSourceRoot(files: string[]): string {
   return kids.size >= 2 ? `${base}${common.join("/")}`.replace(/\/$/, "") : "";
 }
 
+/**
+ * The folder whose sub folders are the modules of a Ruby, Swift or Dart project: the packs of a Rails application that has
+ * more code in them than in app/, or its app/; the packages of a Swift project, or the targets of one; lib/src or lib of
+ * a Dart package; and lib/shop of a gem called shop. Empty when there is none.
+ */
+function langSourceRoot(files: string[]): string {
+  const kidsOf = (base: string, ext: string) => {
+    const kids = new Set<string>();
+    let n = 0;
+    for (const f of files) {
+      if (!f.endsWith(ext) || !f.startsWith(`${base}/`)) continue;
+      n++;
+      const rest = f.slice(base.length + 1);
+      if (rest.includes("/")) kids.add(rest.slice(0, rest.indexOf("/")));
+    }
+    return { base, kids, n };
+  };
+  const ruby = ["app", "packs"].map((b) => kidsOf(b, ".rb")).filter((x) => x.kids.size >= 2).sort((a, b) => b.n - a.n);
+  if (ruby.length) return ruby[0].base;
+  for (const base of ["Packages", "Modules", "Sources"]) {
+    const { kids } = kidsOf(base, ".swift");
+    if (kids.size >= 2) return base;
+    // One target: its folders are the modules.
+    if (base === "Sources" && kids.size === 1 && kidsOf(`Sources/${[...kids][0]}`, ".swift").kids.size >= 2) return `Sources/${[...kids][0]}`;
+  }
+  const dart = kidsOf("lib", ".dart");
+  if (dart.kids.size >= 2) return "lib";
+  if (dart.kids.has("src") && kidsOf("lib/src", ".dart").kids.size >= 2) return "lib/src";
+  const gem = kidsOf("lib", ".rb");
+  const all = new Set(files);
+  for (const name of [...gem.kids].filter((k) => all.has(`lib/${k}.rb`)).slice(0, 10)) if (kidsOf(`lib/${name}`, ".rb").kids.size >= 2) return `lib/${name}`;
+  return "";
+}
+
 function pickSourceRoot(files: string[]): string {
   // First, since its src/ holds main/ and test/: a Java or Kotlin project keeps its code
   // under src/main/java (or kotlin), then its package folders: with one such
@@ -53,6 +88,8 @@ function pickSourceRoot(files: string[]): string {
     const kids = new Set(files.filter((f) => f.endsWith(ext) && f.startsWith(`${base}/`) && f.split("/").length >= 3).map((f) => f.split("/")[1]));
     if (kids.size >= 2) return base;
   }
+  const langRoot = langSourceRoot(files);
+  if (langRoot) return langRoot;
   // Prefer src/ whenever it holds at least two sub folders of code, even if tests or
   // scripts elsewhere outnumber it. Those other folders are intentionally not modules.
   const subs = new Set<string>();
@@ -117,7 +154,8 @@ export function orderLayers(names: string[], edgeWeights: Map<string, number>): 
 
 /**
  * Committed build output, as ignore globs. A folder qualifies when it has a typical build or cache name,
- * is not inside a src folder, and holds only plain JavaScript (or is a dot folder).
+ * is not inside a src folder, and holds only plain JavaScript (or is a dot folder). Also the Dart files that code
+ * generators write, by their endings: what they import is what the code they were made from says.
  */
 export function detectBuildOutput(paths: string[]): string[] {
   const onlyJs = new Map<string, boolean>();
@@ -130,7 +168,8 @@ export function detectBuildOutput(paths: string[]): string[] {
     onlyJs.set(dir, (onlyJs.get(dir) ?? true) && js);
   }
   const pnp = paths.filter((p) => /(?:^|\/)\.pnp\.(?:c?js|loader\.mjs)$/.test(p)); // written by Yarn
-  return [...[...onlyJs].filter(([, js]) => js).map(([dir]) => `${dir}/**`), ...pnp].sort();
+  const generated = new Set(paths.filter(isGeneratedDart).map((p) => `**/*${/\.[a-z]+\.dart$/.exec(p)![0]}`));
+  return [...[...onlyJs].filter(([, js]) => js).map(([dir]) => `${dir}/**`), ...pnp, ...generated].sort();
 }
 
 /** What a layers rule says when Voxium wrote it for this order. */

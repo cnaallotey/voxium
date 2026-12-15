@@ -23,6 +23,9 @@ export const LANGUAGES: Language[] = [
   { name: "C#", exts: [".cs"] },
   { name: "PHP", exts: [".php"] },
   { name: "Rust", exts: [".rs"] },
+  { name: "Ruby", exts: [".rb", ".rake"] },
+  { name: "Swift", exts: [".swift"] },
+  { name: "Dart", exts: [".dart"] },
 ];
 
 /* The row's set is repeated so that half of the track is always wider than the screen and the loop never shows a gap. */
@@ -38,7 +41,7 @@ export function LanguageStrip() {
           label="Languages"
           title={
             <>
-              Thirteen languages.
+              Sixteen languages.
               <br />
               One set of rules.
             </>

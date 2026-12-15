@@ -133,4 +133,26 @@ export const LOGOS: Record<string, ReactNode> = {
       </text>
     </g>
   ),
+  Ruby: (
+    <g strokeLinejoin="round">
+      <path d="M28 20H72L92 43L50 86L8 43Z" fill="#cc342d" />
+      <path d="M28 20L34 43L50 20L66 43L72 20M8 43H92M34 43L50 86L66 43" fill="none" stroke="#ffffff" strokeOpacity="0.55" strokeWidth="2.6" />
+    </g>
+  ),
+  Swift: (
+    <>
+      <rect x="4" y="4" width="92" height="92" rx="21" fill="#f05138" />
+      <path
+        d="M58 20C76 32 83 50 78.5 65C85 72 85.5 80 83 83C78 76 71 77 67 79C51 87 28 82 15 62C29 71 44 73 55 67C41 56 31 44 23 32C33 41 45 50 51 53.5C43 45 35 35 31 28C43 40 57 50 65.5 55.5C68.5 43 65 30 58 20Z"
+        fill="#ffffff"
+      />
+    </>
+  ),
+  Dart: (
+    <g strokeLinejoin="round">
+      <path d="M27 27L50 8C55 5 60 6 64 10L92 38V78H78Z" fill="#0175c2" />
+      <path d="M27 27L8 50C5 55 6 60 10 64L38 92H78V78Z" fill="#13b9fd" />
+      <path d="M27 27H66C70 27 72 28 75 31L92 48V78H78Z" fill="#02569b" fillOpacity="0.75" />
+    </g>
+  ),
 };
