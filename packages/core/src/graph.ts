@@ -7,6 +7,8 @@ import { isJvmPath, jvmIndex, resolveJvmImport, resolveJvmRef, type JvmIndex, ty
 import { csIndex, isCsPath, resolveCsRef, resolveCsUsing, type CsIndex } from "./csharp.js";
 import { isPhpPath, phpIndex, resolvePhpName, type PhpIndex } from "./php.js";
 import { isCargoPath, isRustPath, resolveRustPath, rustIndex, type RustIndex } from "./rust.js";
+import { isLangPath, Languages, sameLang } from "./langs.js";
+import { isRubyPath } from "./ruby.js";
 import { compileGlobs } from "./glob.js";
 import { tableWritesOf } from "./data.js";
 import { serviceRefsOf } from "./calls.js";
@@ -17,7 +19,7 @@ import { nuxtEdges } from "./nuxt.js";
 /** Repo relative posix path to file contents. This is the only input the core needs. */
 export type FileMap = Record<string, string>;
 
-export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".py", ".go", ".java", ".kt", ".kts", ".cs", ".php", ".rs"];
+export const SOURCE_EXT = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".py", ".go", ".java", ".kt", ".kts", ".cs", ".php", ".rs", ".rb", ".rake", ".swift", ".dart"];
 /**
  * Folder names that usually hold build output or caches. They are only a hint: used when there is no git
  * to say what is committed, and to propose "ignore" globs at setup. A committed file is never skipped just
@@ -57,11 +59,11 @@ export function isSourcePath(p: string): boolean {
 }
 
 /** Go, Python, Java, Kotlin and C# compile a file that is a symlink as what it leads to, whatever that is named. */
-const compiledLikeJvm = (p: string) => isJvmPath(p) || isCsPath(p) || isPhpPath(p) || isRustPath(p);
+const compiledLikeJvm = (p: string) => isJvmPath(p) || isCsPath(p) || isPhpPath(p) || isRustPath(p) || isLangPath(p);
 export const compiledAsLinked = (p: string) => isSourcePath(p) && (p.endsWith(".go") || p.endsWith(".py") || compiledLikeJvm(p));
 
 /** What a Go or Python file holds that leads to contents that are not known: code that cannot be read, never a pass. */
-const unknownCode = (p: string) => (p.endsWith(".go") || compiledLikeJvm(p) ? "/*" : "(\n");
+const unknownCode = (p: string) => (isRubyPath(p) ? "=begin\n" : p.endsWith(".go") || compiledLikeJvm(p) ? "/*" : "(\n");
 
 /**
  * Make symlinks visible to the import graph. A link to a source file becomes a file that re-exports it, and a
@@ -79,10 +81,15 @@ export function expandSymlinks(files: FileMap, links: Record<string, string>, ta
       return;
     }
     if (!isSourcePath(from) || !isSourcePath(to)) return;
+    if (isRubyPath(from) && isRubyPath(to)) {
+      // Ruby takes the paths in a linked file from where the file itself is, so the link loads that file.
+      out[from] = `require_relative '${("../".repeat(from.split("/").length - 1) + to).replace(/[\\']/g, "\\$&")}'\n`;
+      return;
+    }
     if (compiledLikeJvm(from) || compiledLikeJvm(to)) {
       // Java, Kotlin and C# compile a linked file as a file of the tree with what it leads to; a link between them and other code cannot be read.
-      const same = (isJvmPath(from) && isJvmPath(to)) || (isCsPath(from) && isCsPath(to)) || (isPhpPath(from) && isPhpPath(to)) || (isRustPath(from) && isRustPath(to));
-      out[from] = same && Object.hasOwn(files, to) ? files[to] : compiledLikeJvm(from) ? "/*" : "throw (\n";
+      const same = (isJvmPath(from) && isJvmPath(to)) || (isCsPath(from) && isCsPath(to)) || (isPhpPath(from) && isPhpPath(to)) || (isRustPath(from) && isRustPath(to)) || sameLang(from, to);
+      out[from] = same && Object.hasOwn(files, to) ? files[to] : compiledLikeJvm(from) ? unknownCode(from) : "throw (\n";
       return;
     }
     if (from.endsWith(".go") || to.endsWith(".go")) {
@@ -321,6 +328,8 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   /** What each PHP file declares, and each Rust file's place in its crate, worked out once. */
   let php: PhpIndex | undefined;
   let rust: RustIndex | undefined;
+  /** Ruby, Swift and Dart, whose indexes of the tree are each worked out once. */
+  const langs = new Languages({ input, files, fileSet, scanOf, exists, before: opts.configBefore });
   for (const file of files) {
     const raw = input[file];
     lines[file] = raw.split("\n").length;
@@ -328,6 +337,14 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
     if (scan.unparsed !== undefined) {
       // What was found up to there may not be what the code says, so it counts for nothing, like a file that is missing.
       unparsed.push({ file, reason: scan.unparsed });
+      continue;
+    }
+    const lang = langs.of(file, scan);
+    if (lang) {
+      if (lang.unparsed !== undefined) unparsed.push({ file, reason: lang.unparsed });
+      else for (const e of lang.edges) edges.push(e);
+      opaque.push(...lang.opaque);
+      unresolved += lang.unresolved;
       continue;
     }
     if (scan.php || scan.rust) {
@@ -627,7 +644,7 @@ export function buildGraphFromFiles(input: FileMap, opts: BuildGraphOptions = {}
   // A config file that cannot be read could change what any code below it imports.
   unparsed.push(...resolver.problems(files, manifests));
   const aliases = resolver.rootAliases();
-  const notes = [...resolver.noted(), ...nuxt.notes];
+  const notes = [...resolver.noted(), ...nuxt.notes, ...langs.notes()];
   if (leftOut.length)
     notes.push(`${leftOut.length} Go file(s) have no go.mod above them and are in no module, so their imports are not checked, such as ${leftOut[0]}`);
   // SQL that changes tables, in the code and in .sql files, for the data_ownership rules.

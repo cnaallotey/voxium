@@ -7,6 +7,8 @@ import { compileGlob, compileGlobs } from "./glob.js";
 import { effectiveRules } from "./org.js";
 import { EVERY_MODULE } from "./schema.js";
 import { dottedPackages } from "./jvm.js";
+import { isRubyPath } from "./ruby.js";
+import { gemKey } from "./ruby-resolve.js";
 import type {
   Architecture,
   CheckResult,
@@ -73,8 +75,8 @@ export interface Dependency {
    */
   reached?: readonly string[];
   /**
-   * For an import of a Go package: its folder, the target when direct, or the folder outside every module it goes
-   * through. One Dependency stands for every file of the package, and ids name the folder. See goFolder.
+   * For an import of a Go package or a Swift target: its folder, the target when direct, or the folder outside every
+   * module it goes through. One Dependency stands for every file of the package, and ids name the folder. See goFolder.
    */
   goPackage?: string;
 }
@@ -208,6 +210,8 @@ const OPAQUE: Record<OpaqueUse["kind"], string> = {
   glob: "loads more files than can be told with one pattern",
   url: "uses new URL() with a name that is only known when it runs",
   reflect: "loads a class by a name that is only known when it runs",
+  address: "loads a library from an address that is only known when it runs",
+  computed: "imports a module whose folder is worked out in code, by its Package.swift",
 };
 
 /** Opaque imports in the files of modules, and in those outside that they lead to. */
@@ -314,6 +318,9 @@ export function findCycles(adj: Map<string, Set<string>>): string[][] {
 
 /** A builtin of Node is the same with "node:" in front or not. */
 const samePackage = (a: string, b: string) => a.replace(/^node:/, "") === b.replace(/^node:/, "");
+
+/** Whether a rule that names a gem or a path covers what a Ruby file loads: active_support is activesupport, and covers active_support/core_ext. */
+const rubyPackage = (rule: string, pkg: string) => `${gemKey(pkg)}/`.startsWith(`${gemKey(rule)}/`);
 
 function ruleOf<T extends Rule["type"]>(arch: Architecture, type: T): Extract<Rule, { type: T }>[] {
   return arch.rules.filter((r) => r.type === type) as Extract<Rule, { type: T }>[];
@@ -465,7 +472,7 @@ export function checkArchitecture(
       for (const r of denyExt) {
         const applies = r.module === EVERY_MODULE ? !r.except?.includes(d.fromMod) : r.module === d.fromMod;
         // A Go import path is under the module a rule names, as github.com/aws/aws-sdk-go/service/s3 is under github.com/aws/aws-sdk-go.
-        const hit = applies ? r.packages.find((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)) || (dottedPackages(d.from) && d.pkg!.startsWith(`${p}.`)) || (d.from.endsWith(".php") && d.pkg!.replace(/^\\/, "").startsWith(`${p.replace(/^\\/, "")}\\`)) || (d.from.endsWith(".rs") && d.pkg!.startsWith(`${p}::`))) : undefined;
+        const hit = applies ? r.packages.find((p) => samePackage(p, d.pkg!) || (d.from.endsWith(".go") && d.pkg!.startsWith(`${p}/`)) || (dottedPackages(d.from) && d.pkg!.startsWith(`${p}.`)) || (d.from.endsWith(".php") && d.pkg!.replace(/^\\/, "").startsWith(`${p.replace(/^\\/, "")}\\`)) || (d.from.endsWith(".rs") && d.pkg!.startsWith(`${p}::`)) || (isRubyPath(d.from) && rubyPackage(p, d.pkg!))) : undefined;
         if (hit) {
           // The system map's rule says which service the package is the client of.
           const service = r.system?.services && Object.hasOwn(r.system.services, hit) ? r.system.services[hit] : undefined;

@@ -10,6 +10,9 @@ import { isJvmPath, scanJvm, type JvmScan } from "./jvm.js";
 import { isCsPath, scanCs, type CsScan } from "./csharp.js";
 import { isPhpPath, scanPhp, type PhpScan } from "./php.js";
 import { isRustPath, scanRust, type RustScan } from "./rust.js";
+import { isRubyPath, scanRuby, type RubyScan } from "./ruby.js";
+import { isSwiftPath, scanSwift, type SwiftScan } from "./swift.js";
+import { isDartPath, scanDart, type DartScan } from "./dart.js";
 import { Scope, walk } from "./scope.js";
 import { blankExcept, styleExpressions, templateExpressions, vueScripts, type TemplateExpression, type VueScript, type VueStyle, type VueTemplate } from "./vue.js";
 import { astroParts, svelteParts, type MarkupParts } from "./markup.js";
@@ -49,6 +52,10 @@ export interface ImportScan {
   php?: Omit<PhpScan, "opaque" | "unparsed">;
   /** What a Rust file uses and declares, which resolves through its crate's module tree. */
   rust?: Omit<RustScan, "opaque" | "unparsed">;
+  /** What a Ruby, Swift or Dart file imports, names and declares, which langs.ts resolves by the rules of each. */
+  ruby?: Omit<RubyScan, "opaque" | "unparsed">;
+  swift?: Omit<SwiftScan, "opaque" | "unparsed">;
+  dart?: Omit<DartScan, "opaque" | "unparsed">;
   /**
    * The names that JavaScript, TypeScript and component code uses without declaring them, and the elements of Vue
    * templates, each at its first use. Nuxt imports some of them on its own (nuxt.ts).
@@ -301,6 +308,18 @@ export function scanFile(path: string, content: string): ImportScan {
   if (isRustPath(path)) {
     const { opaque, unparsed, ...rust } = scanRust(content);
     return { imports: [], many: [], opaque, rust, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
+  if (isRubyPath(path)) {
+    const { opaque, unparsed, ...ruby } = scanRuby(content, path);
+    return { imports: [], many: [], opaque, ruby, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
+  if (isSwiftPath(path)) {
+    const { opaque, unparsed, ...swift } = scanSwift(content, path);
+    return { imports: [], many: [], opaque, swift, ...(unparsed !== undefined ? { unparsed } : {}) };
+  }
+  if (isDartPath(path)) {
+    const { opaque, unparsed, ...dart } = scanDart(content);
+    return { imports: [], many: [], opaque, dart, ...(unparsed !== undefined ? { unparsed } : {}) };
   }
   if (isCsPath(path)) {
     const { opaque, unparsed, ...cs } = scanCs(content);

@@ -121,6 +121,23 @@ describe("Project", () => {
     expect(p.check().findings.map((f) => [f.file, f.rule])).toEqual([["src/ui/new.ts", "API01"]]);
   });
 
+  it("checks Ruby, Swift and Dart as the rest, by the config files that say how their names resolve", () => {
+    write("src/data/up.rb", "require_relative '../ui/page'\n");
+    write("src/ui/page.rb", "");
+    write("Package.swift", `let package = Package(name: "shop", targets: [.target(name: "Data", path: "src/data"), .target(name: "UI", path: "src/ui")])\n`);
+    write("src/data/Store.swift", "import UI\n");
+    write("src/ui/Page.swift", "public struct Page {}\n");
+    write("pubspec.yaml", "name: shop\n");
+    write("lib/a.dart", "");
+    write("src/data/store.dart", "import '../ui/page.dart';\n");
+    write("src/ui/page.dart", "");
+    const p = Project.load(root);
+    expect(p.check().findings.map((f) => [f.file, f.line, f.rule])).toEqual([["src/data/Store.swift", 0, "LAYER01"], ["src/data/store.dart", 0, "LAYER01"], ["src/data/up.rb", 0, "LAYER01"]]);
+    expect(p.setOpen("src/data/up.rb", "# require_relative '../ui/page'\n")).toBe(true);
+    expect(p.check().findings.map((f) => f.file)).toEqual(["src/data/Store.swift", "src/data/store.dart"]);
+    expect(["a.rb", "x/Gemfile", "x.gemspec", "Package.swift", "a/pubspec.yaml", "a.dart"].every(Project.mayMatter)).toBe(true);
+  });
+
   it("forgets a deleted file", () => {
     write("src/data/rows.ts", `import { page } from "../ui/page.js";\nexport const rows = [page];\n`);
     const p = Project.load(root);

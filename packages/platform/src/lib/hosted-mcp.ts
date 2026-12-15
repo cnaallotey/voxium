@@ -55,7 +55,7 @@ export const TOOLS = [
   {
     name: "check_import",
     description:
-      "Check one planned import before you write it. Target is a repo relative file path or a package name (an import path for Go, a dotted module name for Python). Returns whether it is allowed, and if not, why and how to fix it.",
+      "Check one planned import before you write it. Target is a repo relative file path or a package name (an import path for Go, a dotted module name for Python, a constant or required path for Ruby, a module for Swift, a package: address for Dart). Returns whether it is allowed, and if not, why and how to fix it.",
     inputSchema: {
       type: "object",
       properties: {

@@ -231,8 +231,8 @@ export interface ImportEdge {
   /** Line of the import in the file, counting from 1. */
   line?: number;
   /**
-   * For an import of a Go package, the package folder ("" for the root). The import has an edge to each Go file of the
-   * folder, and the rules judge it once, by the folder, so that a file added to the package is no new violation.
+   * For an import of a Go package, or of a target of a Swift package, its folder ("" for the root). The import has an edge
+   * to each file of it, and the rules judge it once, by the folder, so that a file added to the package is no new violation.
    */
   goPackage?: string;
 }

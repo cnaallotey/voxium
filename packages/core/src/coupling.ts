@@ -18,7 +18,7 @@ export const MIN_TOGETHER = 3;
 export const HIDDEN_CONFIDENCE = 0.3;
 
 /** Files that change with everything without saying anything about the design: lock files, CI, Voxium's own, docs and images. */
-const NOISE = /^(?:voxium|\.github)\/|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|composer\.lock|Gemfile\.lock)$|\.(?:md|mdx|txt|png|jpe?g|gif|svg|ico|webp|pdf)$/i;
+const NOISE = /^(?:voxium|\.github)\/|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|go\.sum|Cargo\.lock|poetry\.lock|composer\.lock|Gemfile\.lock|Package\.resolved|Podfile\.lock|pubspec\.lock)$|\.(?:md|mdx|txt|png|jpe?g|gif|svg|ico|webp|pdf)$/i;
 
 export interface CouplingOptions {
   maxFilesPerCommit?: number;
