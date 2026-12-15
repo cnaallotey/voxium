@@ -15,7 +15,7 @@ import { Empty, PageHeader, Tabs } from "./ui";
  * repository where the host has what they show. For the people of the organization it is connected to.
  */
 
-export type HostTab = "overview" | "drift" | "agents" | "diagram";
+export type HostTab = "overview" | "drift" | "agents" | "diagram" | "ask";
 
 export function HostTabs({ host, id, current }: { host: Host; id: number; current: HostTab }) {
   const at = `/${host}/${id}`;
@@ -27,6 +27,7 @@ export function HostTabs({ host, id, current }: { host: Host; id: number; curren
         { label: "Trend", href: `${at}/drift`, current: current === "drift" },
         { label: "Coding agents", href: `${at}/agents`, current: current === "agents" },
         { label: "Map", href: `${at}/diagram`, current: current === "diagram" },
+        { label: "Ask", href: `${at}/ask`, current: current === "ask" },
       ]}
     />
   );

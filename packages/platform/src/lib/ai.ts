@@ -11,6 +11,8 @@ import type { D1Database } from "./d1";
 
 /** The model of the AI features added with the setup assistant, fix suggestions and risk reviews. */
 export const AI_MODEL = "claude-opus-5-5";
+/** The same model, as a page names it. */
+export const AI_MODEL_NAME = "Claude Opus 5.5";
 
 /** How a call may run: a short one after a webhook, a longer one for a page someone is waiting on. */
 export interface CallOptions {
@@ -98,21 +100,32 @@ export const DAILY_CAPS: Record<string, { user: number; org: number }> = {
   setup_review: { user: 10, org: 40 },
   risk_review: { user: 30, org: 150 },
   debt_paydown: { user: 5, org: 20 },
+  ask: { user: 10, org: 60 },
 };
 
-/** Take one call within the person's and the organization's daily caps for its kind. False when either is used up. */
-export async function claimCall(db: D1Database, orgId: number, userId: number, kind: keyof typeof DAILY_CAPS): Promise<boolean> {
+/**
+ * Take one call within the person's and the organization's daily caps for its kind, and within `monthly`, the most the
+ * person may have of it in this organization in a month (UTC). False when one of them is used up.
+ */
+export async function claimCall(db: D1Database, orgId: number, userId: number, kind: keyof typeof DAILY_CAPS, monthly = Infinity): Promise<boolean> {
   const caps = DAILY_CAPS[kind];
+  const most = Number.isFinite(monthly) ? monthly : -1;
   const row = await db
     .prepare(
       `INSERT INTO ai_calls (org_id, user_id, kind) SELECT ?, ?, ?
        WHERE (SELECT COUNT(*) FROM ai_calls WHERE user_id = ? AND kind = ? AND created_at > datetime('now', '-1 day')) < ?
          AND (SELECT COUNT(*) FROM ai_calls WHERE org_id = ? AND kind = ? AND created_at > datetime('now', '-1 day')) < ?
+         AND (? < 0 OR (SELECT COUNT(*) FROM ai_calls WHERE user_id = ? AND org_id = ? AND kind = ? AND created_at >= datetime('now', 'start of month')) < ?)
        RETURNING id`,
     )
-    .bind(orgId, userId, kind, userId, kind, caps.user, orgId, kind, caps.org)
+    .bind(orgId, userId, kind, userId, kind, caps.user, orgId, kind, caps.org, most, userId, orgId, kind, most)
     .first<{ id: number }>();
   return row !== null;
+}
+
+/** Give back a person's newest call of a kind, when it did not finish, so that it is not counted. */
+export async function releaseCall(db: D1Database, orgId: number, userId: number, kind: keyof typeof DAILY_CAPS): Promise<void> {
+  await db.prepare("DELETE FROM ai_calls WHERE id = (SELECT MAX(id) FROM ai_calls WHERE org_id = ? AND user_id = ? AND kind = ?)").bind(orgId, userId, kind).run();
 }
 
 /** The most runs of one kind a repository gets a day on pull requests. */

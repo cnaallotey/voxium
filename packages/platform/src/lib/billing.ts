@@ -69,8 +69,8 @@ export async function reviewAllowance(env: Pick<Env, "DB" | "CHARGEBEE_SITE" | "
     (await n("SELECT COUNT(*) AS n FROM bitbucket_advisory_runs a JOIN bitbucket_repos b ON b.id = a.bb_repo_id WHERE b.org_id = ? AND a.created_at >= ?")) +
     // AI fix suggestions on pull requests count as reviews too.
     (await n("SELECT COUNT(*) AS n FROM pr_ai_runs a JOIN repos r ON r.id = a.repo_id WHERE r.org_id = ? AND a.created_at >= ? AND a.kind = 'fixes'")) +
-    // So does each run of debt paydown.
-    (await n("SELECT COUNT(*) AS n FROM ai_calls WHERE org_id = ? AND created_at >= ? AND kind = 'debt_paydown'"));
+    // So do each run of debt paydown and each question about the architecture.
+    (await n("SELECT COUNT(*) AS n FROM ai_calls WHERE org_id = ? AND created_at >= ? AND kind IN ('debt_paydown', 'ask')"));
   if (used < limit) return { ok: true, plan: e.plan, used, limit };
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
   return { ok: false, plan: e.plan, used, limit, reason: `this organization has used the ${limit} AI reviews its ${PLAN_NAMES[e.plan]} plan includes this month. They start again on ${next}.` };
