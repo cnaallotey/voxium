@@ -2,10 +2,18 @@ import type { ReactNode } from "react";
 import type { IconName } from "./marketing";
 import { CLI_RELEASE } from "@/lib/cli-release";
 import { aiHelp } from "./docs-ai";
+import { askArchitecture } from "./docs-ask";
+import { bitbucket } from "./docs-bitbucket";
 import { vscodeGuide } from "./docs-editor";
+import { jetbrainsGuide } from "./docs-jetbrains";
 import { Code, Note } from "./docs-bits";
-import { owners, paydown, rulesMap } from "./docs-features";
+import { agentReport, owners, paydown, rulesMap } from "./docs-features";
 import { frameworks } from "./docs-frameworks";
+import { healthScore } from "./docs-health";
+import { dart, ruby, swift } from "./docs-languages";
+import { singleSignOn } from "./docs-sso";
+import { tickets } from "./docs-tickets";
+import { webhooksApi } from "./docs-webhooks";
 
 /**
  * The guides of /docs: what Voxium does and how to use it, written from what the product does today. Each guide has
@@ -41,7 +49,7 @@ const gettingStarted: Guide = {
       <h2 id="install">Install the GitHub App</h2>
       <p>
         Create an account with your email, GitHub, GitLab or Google. On the onboarding page, connect GitHub and install the Voxium app on your
-        account or organization, for the repositories you choose. For GitLab, see <a href="/docs/gitlab">GitLab</a>. The repositories appear on
+        account or organization, for the repositories you choose. For GitLab, see <a href="/docs/gitlab">GitLab</a>; for Bitbucket, <a href="/docs/bitbucket">Bitbucket</a>. The repositories appear on
         the dashboard. What you can see and do follows what GitHub reports: an admin of the organization, or the holder of a personal account, is an
         Owner. Nobody becomes Owner by signing in first.
       </p>
@@ -340,6 +348,7 @@ const advisory: Guide = {
         <li>
           It reports as the <code>voxium/advisory</code> status, <code>success</code> or <code>error</code>, never <code>failure</code>, and as one
           comment that is edited on each new commit.
+          On Bitbucket it is the comment alone, as a build status would count as a passed build.
         </li>
         <li>
           A big diff is split into up to three parts of 60,000 characters, reviewed side by side as one review. Files that do not fit are counted in
@@ -472,7 +481,7 @@ const contracts: Guide = {
         </li>
         <li>
           When a pull request breaks one of those contracts, its page in Voxium lists the services it can break, with a link to each one&apos;s repository,
-          and the status says how many there are. The organization&apos;s Slack channel hears when the change is approved and when it merges, unless an
+          and the status says how many there are. The organization&apos;s Slack, Teams or Discord channel hears when the change is approved and when it merges, unless an
           Owner turns that off in the organization&apos;s settings.
         </li>
         <li>
@@ -739,7 +748,7 @@ const agents: Guide = {
 voxium report --url https://your-voxium`}</Code>
       <p>
         The drift page then shows how many agent sessions of the last 30 days checked the rules, and a pull request's page how many sessions on its
-        branch did. A token can only report sessions: it can never approve, read code or change the rules.
+        branch did. Which agents open pull requests that break the rules is in <a href="/docs/coding-agents-report">the Coding agents report</a>. A token can only report sessions: it can never approve, read code or change the rules.
       </p>
 
       <h2 id="hosted">The hosted MCP server</h2>
@@ -1030,6 +1039,9 @@ const ci: Guide = {
         <code>core.hooksPath</code> at it, so a pull request that edits it runs nothing on your machine:
       </p>
       <Code>{`cp voxium/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit`}</Code>
+      <p>
+        To see violations even earlier, as you type, use the <a href="/docs/vscode">VS Code extension</a>.
+      </p>
 
       <h2 id="depcruise">dependency-cruiser</h2>
       <p>
@@ -1105,13 +1117,18 @@ const organizations: Guide = {
       <h2 id="notify">Notifications</h2>
       <ul>
         <li>
-          <strong>Slack:</strong> an Owner adds an incoming webhook in the organization's settings. Voxium posts new proposals, new violations that reach
-          the default branch, and each exception or override that runs out within 7 days, once, in the morning (UTC). The webhook is kept encrypted.
+          <strong>Slack, Microsoft Teams and Discord:</strong> on the Team plan, an Owner adds an incoming webhook in the organization's settings. Voxium posts new proposals, new violations that reach
+          the default branch, and each exception or override that runs out within 7 days, once, in the morning (UTC). The webhook is kept encrypted. Your own systems can listen too: see{" "}
+          <a href="/docs/webhooks-api">Webhooks and the API</a>.
         </li>
         <li>
           <strong>Email:</strong> anyone can ask for a weekly digest in their account settings: for each repository they can open, its new violations
           and debt, the proposals waiting and what runs out soon. It needs the operator to set up Cloudflare Email Routing, which only sends to
           verified addresses.
+        </li>
+        <li>
+          <strong>Jira and Linear:</strong> on the Team plan, known issues and approved rule changes become tickets, resolved when the debt is paid. See{" "}
+          <a href="/docs/tickets">Jira and Linear tickets</a>.
         </li>
       </ul>
 
@@ -1236,10 +1253,13 @@ const gitlab: Guide = {
           fails the check, and says so.
         </li>
         <li>
-          After each push to the default branch, Voxium analyses it, and the project's page in Voxium shows its debt and new violations, with the
-          recent checks.
+          After each push to the default branch, Voxium analyses it. The project's page in Voxium shows its debt and new violations with the recent
+          checks, <strong>Trend</strong> how they change over time, and <strong>Map</strong> the diagram of its modules.
         </li>
         <li>The <a href="/docs/advisory-review">advisory review</a> can be turned on per project, as on GitHub.</li>
+        <li>
+          <strong>Coding agents</strong> is the <a href="/docs/coding-agents-report">Coding agents report</a> of the project's merge requests.
+        </li>
       </ul>
 
       <h2 id="approvals">Changes to the rules</h2>
@@ -1247,6 +1267,11 @@ const gitlab: Guide = {
         A merge request that changes the rules, the baseline or the Voxium block of the agent files fails until a <strong>Maintainer</strong> of the
         project who did not write it approves it in GitLab. Voxium counts an approval for the commit the merge request had at that moment, from the
         webhook, so a new push needs a new approval whatever the project's approval settings are. Revoking the approval stops it counting.
+      </p>
+      <p>
+        Into the default branch, the <a href="/docs/owners">owners of a module</a> can approve a change to their own part of the rules, named as GitLab
+        usernames or groups. They need at least the <strong>Developer</strong> role on the project. Approvals by the author, by access tokens and by
+        service accounts never count.
       </p>
 
       <h2 id="binding">Making the check binding</h2>
@@ -1261,7 +1286,7 @@ const gitlab: Guide = {
       <h2 id="data">What Voxium keeps</h2>
       <p>
         The project's path, the token (encrypted), a hash of the webhook's secret, and what each check found: rule ids, file paths and messages, never
-        code. Disconnecting deletes the webhook and all of it.
+        code, with the coding agent that opened the merge request and the sign that told it. Disconnecting deletes the webhook and all of it.
       </p>
 
       <h2 id="limits">Limits</h2>
@@ -1563,8 +1588,9 @@ let invoice = crate::billing::invoice::create();`}</Code>
 };
 
 export const GUIDES: Guide[] = [
-  gettingStarted, rules, rulesMap, advisory, aiHelp, contracts, pullRequests, owners, paydown, agents, vscodeGuide, organizations,
-  gitlab, frameworks, python, go, jvm, csharp, php, rust, cli, ci,
+  gettingStarted, rules, rulesMap, advisory, aiHelp, askArchitecture, contracts, pullRequests, owners, paydown, agents, healthScore, agentReport, vscodeGuide, jetbrainsGuide, organizations, singleSignOn,
+  gitlab, bitbucket, tickets, frameworks, python, go, jvm, csharp, php, rust, ruby, swift, dart, cli, ci,
+  webhooksApi,
 ];
 export const GUIDE_GROUPS: Guide["group"][] = ["Start", "Rules", "Working with Voxium", "Reference"];
 

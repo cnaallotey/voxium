@@ -21,7 +21,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
   const plan: PaidPlan = asked === "org" ? "org" : "team";
   const all = await planPrices(env);
   const prices = all?.[plan] ?? [];
-  const owned = (await listOrgsForUser(env.DB, user.id)).filter((o) => o.role === "owner");
+  const owned = (await listOrgsForUser(env.DB, user)).filter((o) => o.role === "owner");
   const plans = await Promise.all(owned.map(async (o) => (await getBilling(env.DB, o.id))?.plan ?? "free"));
 
   return (

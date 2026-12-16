@@ -4,10 +4,15 @@ import { currentUser } from "@/lib/auth";
 import { ADVISORY_MODEL } from "@/lib/advisory";
 import { FIXES_MODEL } from "@/lib/ai-fixes";
 import { listTokens } from "@/lib/api-tokens";
+import { getBadge } from "@/lib/health-badge";
+import { repoHealth } from "@/lib/health-store";
 import { openRepo } from "@/lib/open-repo";
 import { snapshotData } from "@/lib/snapshot-view";
 import { latestOrgRuleSet, newestSnapshots } from "@/lib/store";
+import { BadgeCard } from "@/components/health";
 import { ErrorNotice, Notice, PageHeader, RepoTabs, TableWrap } from "@/components/ui";
+import { RepoTicketsCard, trackerView, type TicketFlash } from "@/components/ticket-settings";
+import { getTarget, listLinks, listTrackers } from "@/lib/ticket-store";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +20,7 @@ const STATUS: Record<string, string> = { connected: "Not set up", setup_pr_open:
 
 interface Props {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string } & TicketFlash>;
 }
 
 /**
@@ -28,7 +33,7 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
   const open = await openRepo((await params).id);
   if (!open) notFound();
   const { env, repo, role, level } = open;
-  const { error } = await searchParams;
+  const { error, ...flash } = await searchParams;
   const manager = canManage(role) && level !== "read";
   const active = repo.status === "active";
   const tokens = manager ? await listTokens(env.DB, repo.id) : [];
@@ -38,6 +43,11 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
   const advisoryOn = repo.advisory_enabled === 1;
   const fixesOn = repo.ai_fixes_enabled === 1;
   const github = `https://github.com/${repo.full_name}`;
+  const trackers = (await listTrackers(env.DB, open.org.id)).map(trackerView);
+  const ticketTarget = await getTarget(env.DB, repo.id);
+  const ticketLinks = await listLinks(env.DB, repo.id);
+  const badge = await getBadge(env.DB, repo.id);
+  const health = (await repoHealth(env.DB, [repo.id])).get(repo.id);
 
   return (
     <>
@@ -171,6 +181,10 @@ export default async function RepoSettingsPage({ params, searchParams }: Props) 
           </p>
         </details>
       </section>
+
+      <RepoTicketsCard repoId={repo.id} orgId={open.org.id} trackers={trackers} target={ticketTarget} links={ticketLinks} manager={manager} flash={flash} />
+
+      {health && <BadgeCard repoId={repo.id} appUrl={env.APP_URL} badge={badge} health={health.health} manager={manager} />}
 
       {manager && (
         <section className="card settings-card" id="tokens">

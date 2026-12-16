@@ -65,7 +65,7 @@ Repository settings that this depends on: require the `voxium/rules` status **wi
 
 ## Running the CLI from npm
 
-The CLI is published on npm as `voxium`, with `@voxium/core` bundled into it; the current release is `voxium@0.4.0`, under a proprietary license (`packages/cli/npm/LICENSE`). To release a new version:
+The CLI is published on npm as `voxium`, with `@voxium/core` bundled into it; the current release is `voxium@0.5.0`, under a proprietary license (`packages/cli/npm/LICENSE`). To release a new version:
 
     npm run package:cli -- 0.3.1        # bundles it into packages/cli/.publish
     npm publish packages/cli/.publish   # from an npm account that owns "voxium"
@@ -419,6 +419,42 @@ Anything else that is done with `require`, `createRequire` or `node:module` so t
 * Setup infers modules from a workspace's `crates/` folders, or from the folders under `src/`. `check_import` takes paths (`crate::db::orders`, `super::x`) for Rust files.
 * Not seen: macros that build paths, `cfg` attributes (every file counts), build scripts' generated code, and the module a file has only through a `#[path]` from a file that was not read.
 
+## Ruby
+
+`.rb` and `.rake` files are checked by the same rules as the rest of the code, with or without Rails. Nothing is run.
+
+* They are read with a tokenizer that knows Ruby's `#` comments, `=begin` blocks and `__END__`, all its strings and `%` literals with the code in `#{…}`, heredocs, regular expressions (told from a division by what is before them) and symbols, so a string or a comment is never taken for an import. A file that cannot be read to its end, has an `end` too many or too few, nests more than 30 classes and modules, or has more than 5,000 requires or 10,000 different constants, is unparsed: an error, never a pass.
+* `require`, `require_relative`, `load` and `autoload` count with a path that is written out or built from `__dir__`, `__FILE__`, `Rails.root`, `File.join`, `File.expand_path`, `Pathname` and variables that hold such a path. `require` looks in `lib`, `spec` and `test` of the folders above the file, in what the code adds to `$LOAD_PATH`, and in the `require_paths` of each `*.gemspec` of the tree (`lib` unless it says otherwise).
+* A constant in the code (`Billing::Invoice`) counts as an import of the file it is in, looked up as Ruby does: in the modules and classes around the code from the inside out, then at the top. In a Rails application (a `config/application.rb` with a `Rails::Application`) that is first the file where autoloading (Zeitwerk) expects it, below each folder of `app/`, its `concerns` and what `autoload_paths`, `eager_load_paths`, `autoload_lib` and `push_dir` add, compared without case and `_`, so that acronyms need no inflections; then, and in code without Rails, the files that declare it. Engines, packs and gems of the tree are seen by every application; two applications do not see each other's names. `class_name: "X"`, `"X".constantize` and `const_get(:X)` count as the constant they write out. A constant of Ruby itself that the tree reopens (`class String`) is no import, nor is a name that more than 50 files declare, and what only tests declare counts only in tests.
+* A path or constant found nowhere in the tree is a gem when the `Gemfile` or gemspec above the file lists one of that name (`rails` brings its parts, such as `activerecord`), and a path otherwise a package by its own name. A `deny_external` rule that names a gem covers every path of it and every constant under its name, however either is written: `active_support`, `activesupport` and `ActiveSupport` are one. A path below a folder of the project, or a constant in a module of the tree, that nothing has is counted as unresolved.
+* A `require`, `load` or `autoload` of anything else, as in `Dir["…"].each { |f| require f }`, folders added to the load or autoload paths by code, and `constantize` or `const_get` of a name that is not written out, are opaque imports.
+* Setup infers modules from the folders under `app/`, from `packs/`, or from `lib/<gem>/`. `check_import` takes constants (`Billing::Invoice`), paths that `require` takes, and gems for Ruby files.
+* Not seen: names that Rails works out by convention (the class behind `has_many :orders`, the controller behind a route), code in strings (`eval`), constants that a class inherits, templates (`.erb`, `.haml`), and Ruby files with other endings (`Rakefile`, `config.ru`, scripts in `bin/`).
+
+## Swift
+
+`.swift` files are checked by the same rules as the rest of the code, through the targets of the tree's Swift packages. Nothing is run.
+
+* They are read with a tokenizer that knows Swift's nested comments, strings with their interpolation, raw and multi-line strings, regular expression literals and names in backticks, so a string or a comment is never taken for an import. A file that cannot be read to its end, or has more than 5,000 imports, is unparsed: an error, never a pass.
+* `import` counts in every form: with attributes (`@testable`, `@_exported`, `@preconcurrency`), access levels (`public import`), submodules, and of one thing (`import struct Data.Order`), which leads to the files that declare it.
+* Names resolve through the targets of each `Package.swift` (and `Package@swift-5.9.swift`) of the tree: their names, `path`, `sources` and `exclude`, or the folders the package manager gives them (`Sources/Data`, `Tests/DataTests`). An import of a target is judged once, by its folder, and the violation's id names that (`Sources/Data/Store.swift->Sources/UI/`), so a new file in the target is no new violation. Anything else is a package from outside by its module name (`UIKit`, `Alamofire`), and so is a target without Swift files.
+* The files of a target see each other without an import. A type that a file names and another file of its target declares outside any type counts as an import of that file, so modules made of folders inside one target can be checked. `private` and `fileprivate` types do not, nor do the file's own types, generic parameters and types nested in one that the file extends.
+* `NSClassFromString`, `objc_getClass` and the like with a name that is not written out are opaque imports, and so is an import of a target whose folder `Package.swift` works out in code. Where the name of a target is worked out in code, the folders of the package stand for its targets, which setup says in a note.
+* Setup infers modules from the targets or packages, or from the folders of the only target. `check_import` takes a module (`Data`) or one thing in it (`Data.Order`) for Swift files.
+* Not seen: anything in an Xcode project that is in no Swift package except the imports written out, since `.xcodeproj` files are not read (setup says so in a note); inside a target, a use of another file's functions, variables or extension members that names no type; `#if` (every branch counts); macros and build plugins.
+
+## Dart
+
+`.dart` files are checked by the same rules as the rest of the code, Flutter included. Nothing is run.
+
+* They are read with a tokenizer that knows Dart's nested comments, raw, multi-line and interpolated strings, so a string or a comment is never taken for an import. A file that cannot be read to its end, or has more than 5,000 directives, is unparsed: an error, never a pass.
+* `import`, `export`, `part` and `part of` count, with `deferred as`, `show` and `hide`, and with every address of a conditional import (`if (dart.library.io) 'io.dart'`). `part of shop.orders;` leads to the library of that name.
+* A relative address resolves from the file. `package:shop/…` resolves to the `lib/` folder of a package of the tree, by the `name` in its `pubspec.yaml`: the file's own, one it depends on by `path`, or any other, as in a pub workspace or with Melos. Anything else is a package from outside, by its name (`http` for `package:http/http.dart`) or as `dart:io`. A `pubspec.yaml` whose name cannot be read makes the files below it an error.
+* An address of the tree that leads to no file is counted as unresolved, except one of a file that a generator writes (`*.g.dart`, `*.freezed.dart`, `*.pb.dart` and the like), which many projects do not commit. Setup proposes to ignore such files when they are committed.
+* `Isolate.spawnUri` of anything but a `package:` address that is written out, and `dart:mirrors` loading a library, are opaque imports.
+* Setup infers modules from the folders under `lib/` (or `lib/src/`), or from the packages of a workspace. `check_import` takes `package:` addresses for Dart files.
+* Not seen: types that reach a file through another library without an import of their own, and routes or assets named by strings.
+
 ## How module names resolve
 
 Config files only ever add to what an import stands for, never take something away, so a change to them cannot hide an import. Names resolve with the config files of the change and with those of the commit it started from, together: on the platform, where the pull request branched off; for `check --rules-from <ref>`, where `HEAD` branched off from the ref (or the ref itself when git cannot tell, as in a shallow clone); for a plain `check`, `HEAD`; and for `check_change`, the files before the planned change. So editing, emptying or removing any `tsconfig.json`, `package.json` or workspace file, not only the root ones, cannot take away what a name stood for. A name that is not relative keeps its package edge, so `deny_external` rules and their violation ids stay, and gets an edge to each file of the repo it can stand for:
@@ -437,7 +473,7 @@ Earlier versions did not see all of these, so after an update a check can report
 
 ## Known limits
 
-* TypeScript, JavaScript (including React), Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust files (see their sections below). Syntax that only Babel plugins know is mostly not parsed, and Flow types only in files that say `@flow`.
+* TypeScript, JavaScript (including React), Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP, Rust, Ruby, Swift and Dart files (see their sections). Syntax that only Babel plugins know is mostly not parsed, and Flow types only in files that say `@flow`.
 * Module names do not resolve through `node_modules` (except that a committed one is opaque), Yarn Plug'n'Play, vite, webpack or babel config, or TypeScript project references other than tsconfig files in the folders above a file. A tsconfig `extends` must name a file called `tsconfig*.json` or `jsconfig*.json`, since only those are read, and a symlinked config file must point to a file named like a config file for the same reason (otherwise it is one that cannot be read). Packages are not resolved by `browser` fields or by the conditions a tool would pick: every condition counts. A committed `node_modules` folder, as GitHub Actions often have, makes every bare import that Node would find in it opaque, as a warning by default. Resolving has a limit per check (see How module names resolve): a repo with far more than 40,000 different alias targets, or 400,000 different paths to look up, is an error with "takes too many lookups" rather than a partial check. `pnpm-workspace.yaml` is read with a small YAML reader, not a full one: forms of YAML it does not read are an error, never no packages or no overrides.
 * Inference proposes modules from top level folders and orders layers by import direction. Modules with no imports between them are ordered arbitrarily, so review the layers: the review page marks such a layer as a guess. The layer order is edited by dragging, with arrow buttons from the keyboard, or by number; without scripts, by number only. Templates are offered by the CLI only; the review page starts from the inference.
 * A setup draft keeps the ignored unreadable files and the aliases of the commit it was inferred from. When the default branch gains code that cannot be read before the pull request is opened, opening it is refused until the architecture is inferred again.

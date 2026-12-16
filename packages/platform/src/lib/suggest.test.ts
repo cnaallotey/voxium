@@ -40,6 +40,20 @@ describe("a suggested fix", () => {
     expect(fix(`import "@/data/db";`, { aliases: { "@/*": ["src/*"] } })).toBeNull();
   });
 
+  it("leaves Ruby and Dart alone, where a quoted path may be loaded or be a part of the file", () => {
+    for (const [ext, line] of [["rb", "require_relative '../data/orders'"], ["dart", "part '../data/orders.dart';"]]) {
+      const files = { [`src/ui/page.${ext}`]: `${line}\n`, [`src/data/orders.${ext}`]: "", [`src/data/index.${ext}`]: "" };
+      const a: Architecture = {
+        version: 1, modules: { ui: { paths: ["src/ui/**"] }, data: { paths: ["src/data/**"] } }, layers: ["ui", "data"], exceptions: [],
+        rules: [{ id: "A1", type: "public_api", module: "data", entries: [`src/data/index.${ext}`], severity: "block", description: "d", rationale: "r" }],
+      } as never;
+      const graph = buildGraphFromFiles(files);
+      const v = checkArchitecture(a, graph).violations[0];
+      expect(v?.ruleId).toBe("A1");
+      expect(suggestFix(v, a, graph, files)).toBeNull();
+    }
+  });
+
   it("is a fenced block that the code on the line cannot end", () => {
     expect(suggestionBlock("const a = 1;")).toBe("```suggestion\nconst a = 1;\n```");
     expect(suggestionBlock("const s = `````x`````;")).toBe("``````suggestion\nconst s = `````x`````;\n``````");

@@ -14,7 +14,7 @@ import { getEnv } from "@/lib/env";
 import { pageMeta } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
-export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team, for up to 10 developers, adds private repositories without a limit, the advisory review, Slack and the hosted MCP server; Organization, for up to 25, adds organization rule sets and the system map. Enterprise is by contract.", path: "/pricing", image: "pricing" });
+export const metadata = pageMeta({ title: "Pricing", description: "Voxium is free on public repositories and one private one. Team, for up to 10 developers, adds private repositories without a limit, the advisory review, answers about your architecture, Slack, Teams and Discord, webhooks and an API, Jira and Linear tickets and the hosted MCP server; Organization, for up to 25, adds organization rule sets, the system map and single sign-on. Enterprise is by contract.", path: "/pricing", image: "pricing" });
 
 const TIERS: Array<{ name: string; price: string; unit?: string; for: string; featured?: boolean; items: string[]; contact?: boolean; plan?: PaidPlan }> = [
   {
@@ -23,13 +23,16 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     unit: " / month",
     for: "For solo developers, open source, and trying Voxium.",
     items: [
-      "The CLI and the MCP server, on any repository, offline",
-      "The platform on public repositories, and one private repository or GitLab project",
+      "The CLI, the MCP server and the VS Code and JetBrains plugins, on any repository, offline",
+      "The platform on public repositories, and one private repository, GitLab project or Bitbucket repository",
       "Setup from the browser, with a visual review of the draft",
       "Pull request checks, statuses and comments on the line",
       "Proposals approved in Voxium, drawn on the map or in a form, and a decision log",
       "Owners for each module, and Team Leaders by repository",
       "Drift history, the diagram and the audit log",
+      "The Coding agents report",
+      "The architecture health score, with a README badge if you turn it on",
+      "Whether one module may import another, answered by the check on the Ask page",
     ],
   },
   {
@@ -41,10 +44,13 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
     plan: "team",
     items: [
       "Everything in Free",
-      "Private repositories and GitLab projects without a limit",
+      "Private repositories, GitLab projects and Bitbucket repositories without a limit",
       "Advisory AI review of pull requests, if you turn it on: 300 a month",
       "Debt paid down with AI, in a pull request Voxium checks first",
-      "Slack notifications",
+      "Questions about your architecture answered in words, with links to their sources",
+      "Slack, Microsoft Teams and Discord notifications",
+      "Signed webhooks and a read-only API",
+      "Jira and Linear tickets for known issues and approved changes",
       "The hosted MCP server for cloud agents",
     ],
   },
@@ -61,27 +67,35 @@ const TIERS: Array<{ name: string; price: string; unit?: string; for: string; fe
       "The system map: API contracts across repositories",
       "Who owns each table, topic and bucket",
       "Calls between services kept to the map",
+      "Single sign-on with your own OpenID Connect provider",
     ],
   },
 ];
 
 type Has = boolean | string;
 const COMPARE: Array<[string, Has, Has, Has]> = [
-  ["The CLI and MCP server, offline", true, true, true],
+  ["The CLI, the MCP server and the VS Code and JetBrains plugins, offline", true, true, true],
   ["Public repositories", true, true, true],
-  ["Private repositories and GitLab projects", "1", "No limit", "No limit"],
+  ["Private repositories, GitLab projects and Bitbucket repositories", "1", "No limit", "No limit"],
   ["Developers included", "No limit", `${PLAN_LIMITS.team.developers}`, `${PLAN_LIMITS.org.developers}`],
   ["Setup, pull request checks and comments", true, true, true],
   ["Proposals, approvals and the decision log", true, true, true],
   ["Changing the rules on the map", true, true, true],
   ["Module owners and Team Leaders by repository", true, true, true],
   ["Drift history, the diagram, the overview and the audit log", true, true, true],
+  ["The Coding agents report", true, true, true],
+  ["The architecture health score and its README badge", true, true, true],
+  ["Ask whether one module may import another", true, true, true],
   ["The weekly email", true, true, true],
   ["Advisory AI reviews of pull requests, a month", false, PLAN_LIMITS.team.reviews.toLocaleString("en-US"), PLAN_LIMITS.org.reviews.toLocaleString("en-US")],
   ["Debt paid down with AI, counted as AI reviews", false, true, true],
-  ["Slack notifications", false, true, true],
+  ["Questions answered in words, counted as AI reviews", false, true, true],
+  ["Slack, Microsoft Teams and Discord notifications", false, true, true],
+  ["Signed webhooks and the read-only API", false, true, true],
+  ["Jira and Linear tickets, resolved when the debt is paid", false, true, true],
   ["The hosted MCP server for cloud agents", false, true, true],
   ["Organization rule sets", false, false, true],
+  ["Single sign-on (OpenID Connect)", false, false, true],
   ["The system map: contracts, data ownership and calls between services", false, false, true],
 ];
 
@@ -113,6 +127,7 @@ const FAQ: Array<[string, string]> = [
   ["What does the platform add?", "Setup from the browser, checks and comments on every pull request, approvals that agents cannot give, history, the diagram and rules for the whole organization."],
   ["Is my code stored on any plan?", "No. On every plan Voxium keeps analysis results only, never the contents of a file."],
   ["What does the advisory review send?", "Nothing unless you turn it on for a repository. Then each pull request's diff goes to Anthropic for the review. The findings go to the pull request, and Voxium keeps neither."],
+  ["Which single sign-on providers work?", "Any standard OpenID Connect provider, such as Okta, Microsoft Entra ID, Google Workspace or Auth0. SAML is not supported."],
 ];
 
 const FAQ_SOON: Array<[string, string]> = [["When will Team and Organization prices be announced?", "Plans and prices are not final yet. Write to us and we will tell you where things stand."]];
@@ -120,12 +135,12 @@ const FAQ_SOON: Array<[string, string]> = [["When will Team and Organization pri
 const FAQ_BILLING: Array<[string, string]> = [
   ["Who pays, and for what?", "An organization or workspace subscribes once, monthly or yearly. Team includes 10 developers and Organization 25; each developer beyond that is charged per developer. There is no charge per repository."],
   ["Who counts as a developer?", "Anyone who opened a pull request or merge request that Voxium checked for the organization in the last 30 days. Bots are not counted, and neither are people who only review or read. Voxium counts once a day, and a change in the count is charged from the next renewal, never for the past. When the count goes up, the organization's Owners get an email first."],
-  ["What happens when the AI reviews of a month are used up?", "Owners get an email at 80% and again when they are used up. The advisory review then pauses until the first of the next month, and says so on the pull request. Checks, statuses and everything else go on as before. Need more? Write to us."],
+  ["What happens when the AI reviews of a month are used up?", "Owners get an email at 80% and again when they are used up. The advisory review, debt paydown and answers in words on the Ask page then pause until the first of the next month, and say so. Checks, statuses and everything else go on as before. Need more? Write to us."],
   ["How do I pay?", "An Owner chooses a plan on the organization's settings page and pays by card in Chargebee's checkout. Voxium never sees the card. Invoices are in the billing portal."],
   ["Can I cancel?", "Yes, any time, in the billing portal. The plan stays until the end of the period you paid for, and is not renewed. The current period is not refunded, except where the law requires it."],
   ["Is there a free trial?", "The Free plan is the trial: set up a public repository and one private one, with checks, proposals and history, for as long as you like. No card needed."],
   ["Can I change plan, or pay yearly instead?", "Yes. An Owner chooses another plan or period on the organization's settings page, and Chargebee's checkout shows what you will pay before you confirm."],
-  ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, the system map, tokens and Slack stay. Only new private repositories, and turning on paid features, wait for a plan."],
+  ["What happens when an organization goes back to Free?", "Nothing set up stops working: repositories Voxium checks keep their checks, and rule sets, the system map, tokens, notifications, webhooks, Jira and Linear stay. Only new private repositories, and turning on paid features, wait for a plan."],
 ];
 
 export default async function Pricing() {

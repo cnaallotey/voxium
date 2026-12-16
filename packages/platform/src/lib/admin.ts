@@ -1,6 +1,7 @@
 import { currentUser } from "./auth";
 import type { D1Database } from "./d1";
 import { getEnv, type Env } from "./env";
+import { personal } from "./session-access";
 import type { UserRow } from "./store";
 
 /**
@@ -15,10 +16,10 @@ export function adminEmails(env: Pick<Env, "ADMIN_EMAILS">): Set<string> {
 export const isAdmin = (env: Pick<Env, "ADMIN_EMAILS">, user: Pick<UserRow, "email" | "email_verified"> | null): boolean =>
   !!user && user.email_verified === 1 && !!user.email && adminEmails(env).has(user.email.toLowerCase());
 
-/** The signed-in admin, or null. */
+/** The signed-in admin, or null: never for a session that only a company's provider vouched for. */
 export async function currentAdmin(): Promise<{ env: Env; admin: UserRow } | null> {
   const env = getEnv();
-  const user = await currentUser();
+  const user = personal(await currentUser());
   return user && isAdmin(env, user) ? { env, admin: user } : null;
 }
 
@@ -137,11 +138,13 @@ export async function platformStats(db: D1Database, now = new Date()): Promise<P
     gitlab: await one("SELECT COUNT(*) AS n FROM gitlab_projects"),
     checks7:
       (await one("SELECT COUNT(*) AS n FROM analyses WHERE kind = 'pr_check' AND created_at >= datetime('now', '-7 days')")) +
-      (await one("SELECT COUNT(*) AS n FROM gitlab_checks WHERE created_at >= datetime('now', '-7 days')")),
+      (await one("SELECT COUNT(*) AS n FROM gitlab_checks WHERE created_at >= datetime('now', '-7 days')")) +
+      (await one("SELECT COUNT(*) AS n FROM bitbucket_checks WHERE created_at >= datetime('now', '-7 days')")),
     aiDrafts7: await one("SELECT COUNT(*) AS n FROM rule_draft_runs WHERE created_at >= datetime('now', '-7 days')"),
     advisory7:
       (await one("SELECT COUNT(*) AS n FROM advisory_runs WHERE created_at >= datetime('now', '-7 days')")) +
-      (await one("SELECT COUNT(*) AS n FROM gitlab_advisory_runs WHERE created_at >= datetime('now', '-7 days')")),
+      (await one("SELECT COUNT(*) AS n FROM gitlab_advisory_runs WHERE created_at >= datetime('now', '-7 days')")) +
+      (await one("SELECT COUNT(*) AS n FROM bitbucket_advisory_runs WHERE created_at >= datetime('now', '-7 days')")),
     signupsByDay: days.map((d) => ({ day: d, n: byDay.get(d) ?? 0 })),
   };
 }

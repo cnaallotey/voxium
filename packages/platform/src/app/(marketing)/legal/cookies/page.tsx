@@ -19,6 +19,12 @@ const SECTIONS: Array<[string, string]> = [
 const COOKIES: Array<[string, string, string]> = [
   ["voxium_session", "Keeps you signed in. It holds a signed session, not your GitHub token.", "8 hours, or until you sign out"],
   ["voxium_oauth_state", "Protects the sign in with GitHub against forged requests.", "10 minutes, removed once you are signed in"],
+  ["voxium_oauth", "The same for signing in with GitLab or Google.", "10 minutes"],
+  ["voxium_sso", "The same for signing in through your company's own provider.", "10 minutes"],
+  ["voxium_sso_next", "Remembers which organization's sign-in you were connecting, while you first sign in your own way.", "1 hour"],
+  ["voxium_verify", "Ties the link that confirms your email address to the browser you signed up in.", "24 hours"],
+  ["voxium_invite", "Holds an invitation while you sign up or sign in to accept it.", "7 days"],
+  ["voxium_ask", "Holds the last answer you got on a repository's Ask page, encrypted, so that Voxium does not have to store it.", "10 minutes"],
   ["voxium_theme", "Remembers whether you chose the light or the dark theme. It holds only that choice, and is not set if you leave it to your device.", "1 year, or until you choose System"],
 ];
 
@@ -27,7 +33,7 @@ export default function Cookies() {
     <LegalPage title="Cookie Notice" sections={SECTIONS}>
       <h2 id="what">1. The cookies we set</h2>
       <p>
-        Voxium sets only the cookies below. They are sent only to Voxium and are marked secure on HTTPS. The two that keep you signed in are
+        Voxium sets only the cookies below. They are sent only to Voxium and are marked secure on HTTPS. All but the theme are
         HTTP-only, so scripts on a page cannot read them.
       </p>
       <TableWrap>
@@ -58,7 +64,7 @@ export default function Cookies() {
 
       <h2 id="control">4. Your choices</h2>
       <p>
-        The cookies that keep you signed in are strictly necessary, so the service does not ask for consent to them. You can delete any of these
+        Apart from the theme, which only remembers a choice you made, these cookies are strictly necessary, so the service does not ask for consent to them. You can delete any of these
         cookies, and what Ringline keeps, in your browser at any time; deleting the session cookie signs you out, and deleting Ringline's id makes
         your browser new to it. When Ringline offers you a call, you can decline it, and the offer has a link to stop offers like it.
       </p>

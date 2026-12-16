@@ -2,6 +2,7 @@ import { AuthCard } from "@/components/auth";
 import { peekToken } from "@/lib/accounts";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
+import { personal } from "@/lib/session-access";
 import { getOrg } from "@/lib/store";
 
 import { pageMeta } from "@/lib/seo";
@@ -32,7 +33,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<{
         <>
           {user.email !== t.email || user.email_verified !== 1 ? (
             <p className="mk-auth-foot">
-              You are signed in as {user.email ?? user.login}. To accept, sign out and sign in with {t.email}, or add that address in your{" "}
+              You are signed in as {(personal(user) && user.email) || user.login}. To accept, sign out and sign in with {t.email}, or add that address in your{" "}
               <a href="/settings#email">account settings</a> and confirm it.
             </p>
           ) : null}

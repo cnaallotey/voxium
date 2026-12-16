@@ -11,6 +11,7 @@ export interface WebhookPayload {
     merged?: boolean;
     html_url?: string;
     title?: string;
+    body?: string | null;
     merged_by?: { login: string } | null;
     closed_at?: string | null;
     user: { id: number; login?: string };
@@ -50,6 +51,7 @@ export function prEventFrom(event: string | null, body: WebhookPayload): PrEvent
     headSha: pr.head.sha,
     baseRef: pr.base.ref,
     ...(pr.head.ref ? { headRef: pr.head.ref } : {}),
+    ...(pr.body ? { body: pr.body } : {}),
     ...(event === "pull_request_review" ? { reviewerId: body.review!.user!.id, ...(body.review!.user!.login ? { reviewerLogin: body.review!.user!.login } : {}) } : {}),
   };
 }

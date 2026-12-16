@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return toPage(env, page);
   }
   if (action === "remove") {
-    if (!(await removeMember(env.DB, org.id, target))) return toPage(env, page, { error: "A workspace keeps at least one Owner." });
+    if (!(await removeMember(env.DB, org.id, target, target === user.id))) return toPage(env, page, { error: "A workspace keeps at least one Owner." });
     await audit(env.DB, org.id, user.id, "member_removed", `user ${target}`);
     return toPage(env, target === user.id ? "/dashboard" : page);
   }

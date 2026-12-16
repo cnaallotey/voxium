@@ -7,6 +7,8 @@ import { findRuleChanges, readRules, runPullRequestCheck } from "@/lib/repo-job"
 import { fromThisSite } from "@/lib/same-origin";
 import { cleanReason, MAX_REASON, selfApprovalProblem } from "@/lib/self-approval";
 import { audit, getProposalByPr, saveSelfApproval, withdrawSelfApproval } from "@/lib/store";
+import { emitEvent } from "@/lib/webhook-events";
+import { proposalData } from "@/lib/webhook-payloads";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +57,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (problem) return back(page, problem);
       await saveSelfApproval(env.DB, commit, user.id, reason, proposal ? "proposal" : "self");
       await audit(env.DB, org.id, user.id, proposal ? "proposal_approved" : "self_approved", `${pull.html_url} ${pull.head.sha}`);
+      if (proposal) {
+        const facts = { id: proposal.id, title: proposal.title, requested_by: proposal.requester_login, decided_by: user.login, pull_request: pull.number };
+        const data = proposalData({ host: "github", id: repo.id, name: repo.full_name }, facts, env.APP_URL);
+        waitUntil(emitEvent(env, org.id, "proposal.approved", `${proposal.id}:${pull.head.sha}`, data));
+      }
     } else {
       return back(page, "Unknown action.");
     }

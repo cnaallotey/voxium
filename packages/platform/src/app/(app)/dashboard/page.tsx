@@ -7,6 +7,8 @@ import { listMemberships, listOrgsForUser, listReposForUser, newestSnapshots } f
 import { snapshotData } from "@/lib/snapshot-view";
 import { Empty, ErrorNotice, MoreDetails, Notice, PageHeader, Stat, TableWrap } from "@/components/ui";
 import { Icon } from "@/components/marketing";
+import { SsoNotices } from "@/components/sso";
+import { personal } from "@/lib/session-access";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +32,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const q = typeof rawQ === "string" ? rawQ.trim().toLowerCase().slice(0, 100) : "";
   const statusFilter = typeof rawStatus === "string" && Object.hasOwn(STATUS, rawStatus) ? rawStatus : "";
   const matches = (r: { full_name: string; status: string }) => (!q || r.full_name.toLowerCase().includes(q)) && (!statusFilter || r.status === statusFilter);
-  const orgs = await listOrgsForUser(env.DB, user.id);
-  const withRepos = await Promise.all(orgs.map(async (o) => ({ org: o, repos: await listReposForUser(env.DB, user.id, o.id) })));
-  const unreadable = (await listMemberships(env.DB, user.id)).filter((m) => m.state === "error");
+  const orgs = await listOrgsForUser(env.DB, user);
+  const withRepos = await Promise.all(orgs.map(async (o) => ({ org: o, repos: await listReposForUser(env.DB, user, o.id) })));
+  const unreadable = personal(user) ? (await listMemberships(env.DB, user.id)).filter((m) => m.state === "error") : [];
+  const ssoNotices = await SsoNotices({ user });
   const installUrl = `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`;
   const all = withRepos.flatMap((w) => w.repos);
   const activeCount = all.filter((r) => r.status === "active").length;
@@ -84,6 +87,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       )}
 
+      {ssoNotices}
       {unreadable.map((m) => (
         <Notice tone="error" key={m.org_id}>
           Voxium could not read your access to {m.account_login}, so nothing from it is shown. The app may be suspended there, or an

@@ -35,7 +35,7 @@ const COMPARE: Array<{ row: string; linter: [Mark, string]; reviewer: [Mark, str
     row: "Languages",
     linter: ["part", "Usually one ecosystem"],
     reviewer: ["yes", "Many"],
-    voxium: "TypeScript, React, Vue, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust",
+    voxium: "TypeScript, React, Vue, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP, Rust, Ruby, Swift and Dart",
   },
   {
     row: "Keeps working without the service",
@@ -207,8 +207,8 @@ export function Trust({ n }: { n: string }) {
 
 const STEPS: Array<{ title: string; text: string; panel: string; status: string; tone: string }> = [
   {
-    title: "Connect GitHub or GitLab",
-    text: "Sign up with an email address, GitHub, GitLab or Google, then install the Voxium GitHub App on the repositories you choose.",
+    title: "Connect GitHub, GitLab or Bitbucket",
+    text: "Sign up with an email address, GitHub, GitLab or Google, then install the Voxium GitHub App on the repositories you choose, or connect a GitLab project or Bitbucket repository.",
     panel: "Voxium GitHub App",
     status: "3 repositories",
     tone: "accent",

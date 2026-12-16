@@ -26,7 +26,7 @@ export async function sendMail(env: Env, mail: Mail): Promise<boolean> {
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({ from: `Voxium <${env.EMAIL_FROM}>`, to: [mail.to], subject: mail.subject, text: mail.text }),
       signal: AbortSignal.timeout(10_000),
-      redirect: "error",
+      redirect: "manual",
     });
     if (!res.ok) console.error("voxium email not sent", res.status);
     return res.ok;

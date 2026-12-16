@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { parseArch } from "@/lib/analysis";
 import { getEnv, waitUntil } from "@/lib/env";
 import { notifyOrg, slackLink, slackText } from "@/lib/notify";
+import { emitEvent } from "@/lib/webhook-events";
+import { proposalData } from "@/lib/webhook-payloads";
 import { getBranchSha, getFileAtRef, listTree } from "@/lib/github";
 import { openRepo } from "@/lib/open-repo";
 import { rulesHash } from "@/lib/proposals";
@@ -127,6 +129,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
     await audit(env.DB, org.id, user.id, "proposal_created", `${repo.full_name} #${id}`);
     waitUntil(notifyOrg(env, org.id, "proposal", `New proposal in ${slackText(repo.full_name)}: ${slackLink(`${env.APP_URL}/repos/${repo.id}/proposals/${id}`, `#${id} ${p.title}`)}, asked for by ${slackText(publicName(user))}. It waits for an Owner or Team Leader.`));
+    if (id !== null) {
+      const data = proposalData({ host: "github", id: repo.id, name: repo.full_name }, { id, title: p.title, requested_by: user.login }, env.APP_URL);
+      waitUntil(emitEvent(env, org.id, "proposal.opened", String(id), data));
+    }
     return back(`/repos/${repo.id}/proposals/${id}`);
   } catch (err) {
     console.error("proposal failed", repo.full_name, err);

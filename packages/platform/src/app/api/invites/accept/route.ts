@@ -4,6 +4,7 @@ import { toPage } from "@/lib/auth-routes";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
 import { fromThisSite } from "@/lib/same-origin";
+import { hasProof, ONLY_SSO, personal } from "@/lib/session-access";
 import { readForm } from "@/lib/setup";
 import { audit, type Role } from "@/lib/store";
 import { joinWorkspace } from "@/lib/workspaces";
@@ -21,6 +22,8 @@ export async function POST(req: NextRequest) {
   if (!user) return toPage(env, "/signin", { next: `/invite?token=${token}` });
   const peek = await peekToken(env.DB, token, "invite");
   if (!peek?.org_id || !peek.role) return toPage(env, "/dashboard", { error: "That invitation has run out, was taken back or was used already." });
+  // A company's provider may say who someone is to that company, never join them to another.
+  if (!personal(user) && !hasProof(user, peek.org_id)) return toPage(env, `/invite`, { token, error: ONLY_SSO });
   if (user.email_verified !== 1 || normalEmail(user.email ?? "") !== peek.email) {
     return toPage(env, `/invite`, { token, error: `This invitation is for ${peek.email}. Sign in with that address, verified, to accept it.` });
   }

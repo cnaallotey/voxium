@@ -28,6 +28,12 @@ export interface Snapshot {
    * in none) and the service they reach, with how many are known issues. Missing in older snapshots.
    */
   serviceCalls?: ServiceCall[];
+  /**
+   * Known issues (violations in the baseline, not under an exception) by rule and by the module of the file they are in
+   * (null for a file in no module), for tickets in Jira or Linear. Missing in older snapshots, and left out when the
+   * snapshot had to be cut to fit: then nothing can be said of which debt was paid.
+   */
+  debt?: DebtGroup[];
   /** Some edges or exceptions were left out to stay within MAX_SNAPSHOT_BYTES. */
   truncated: boolean;
 }
@@ -40,7 +46,15 @@ export interface ServiceCall {
   known: number;
 }
 
+export interface DebtGroup {
+  rule: string;
+  module: string | null;
+  count: number;
+}
+
 const MAX_SERVICE_CALLS = 200;
+/** The most debt groups a snapshot lists. More, and the list is left out rather than cut, so none passes for paid. */
+export const MAX_DEBT_GROUPS = 1000;
 
 /** The calls between services the system map's rules found, from the violations of SYS-CALLS, SYS-SERVICES and SYS-URLS. */
 function serviceCallsOf(arch: Architecture, result: CheckResult): ServiceCall[] {
@@ -141,6 +155,7 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
 
   const rules = new Map(arch.rules.map((r) => [r.id, { id: r.id, type: r.type, severity: r.severity, new: 0, baseline: 0, excepted: 0, warn: 0 }]));
   const debt = new Map<string, number>();
+  const groups = new Map<string, DebtGroup>();
   const totals = { files: graph.files.length, modules: names.length, new: 0, baseline: 0, excepted: 0, warn: 0, edges: 0 };
   for (const v of result.violations) {
     const row = rules.get(v.ruleId);
@@ -150,6 +165,10 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
     if (kind === "baseline") {
       const m = modOf.get(v.file);
       if (m) debt.set(m, (debt.get(m) ?? 0) + 1);
+      const k = JSON.stringify([v.ruleId, m ?? null]);
+      const g = groups.get(k) ?? { rule: v.ruleId, module: m ?? null, count: 0 };
+      g.count++;
+      groups.set(k, g);
     }
   }
 
@@ -170,6 +189,9 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
     orgVersion: arch.meta?.orgRules?.version ?? null,
     systemVersion: arch.meta?.system?.version ?? null,
     serviceCalls: serviceCallsOf(arch, result),
+    ...(groups.size <= MAX_DEBT_GROUPS
+      ? { debt: [...groups.values()].sort((a, b) => (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : (a.module ?? "") < (b.module ?? "") ? -1 : (a.module ?? "") > (b.module ?? "") ? 1 : 0)) }
+      : {}),
     overrides: (arch.overrides ?? []).map((o) => ({ rule: o.rule, action: o.action, owner: o.owner, expires: o.expires, expired: o.expires < day })),
     truncated: exceptions.length > MAX_EXCEPTIONS,
   };
@@ -186,9 +208,11 @@ export function buildSnapshot(arch: Architecture, graph: ProjectGraph, result: C
   let keep = bare.length;
   while (keep > 0 && bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.edges = bare.slice(0, (keep = Math.floor(keep / 2)));
   while (snapshot.exceptions.length && bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.exceptions = snapshot.exceptions.slice(0, Math.floor(snapshot.exceptions.length / 2));
+  // Debt is left out whole, never cut, so that no group passes for paid.
+  if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) delete snapshot.debt;
   if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.rules = snapshot.rules.slice(0, 100);
   if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) snapshot.modules = snapshot.modules.slice(0, 100);
   // Names have no length limit of their own, so what is left can still be too large: then only the totals stay.
-  if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) return { ...snapshot, modules: [], edges: [], rules: [], exceptions: [], overrides: [] };
+  if (bytes(snapshot) > MAX_SNAPSHOT_BYTES) return { ...snapshot, modules: [], edges: [], rules: [], exceptions: [], overrides: [], debt: undefined };
   return snapshot;
 }

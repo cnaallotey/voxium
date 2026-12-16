@@ -29,8 +29,17 @@ const STORED: Array<[string, string]> = [
   ["Advisory review, if you turn it on", "Off by default, per repository. A pull request's diff goes to Anthropic for the review, and the findings go to the pull request. Voxium keeps neither, only which commit was reviewed."],
   ["Your password, if you set one", "Only a hash: PBKDF2-SHA256 with 100,000 rounds and a salt of its own. That is the most our host, Cloudflare Workers, allows, and fewer than the 600,000 OWASP advises, so use a long password that you use nowhere else. Reset links work once, within an hour, and sign you out everywhere else."],
   ["GitLab projects, if you connect one", "The project's path, its access token, encrypted, and a hash of its webhook's secret. Code is read in memory for each check and never kept."],
-  ["Notifications, if you set them up", "An organization's Slack webhook, encrypted, and the address of each person who asked for the weekly email. Slack receives repository, rule and file names, never code."],
+  ["Bitbucket repositories, if you connect one", "The repository's name, its access token and its webhook's secret, both encrypted: Bitbucket signs each delivery with the secret, so Voxium needs it to verify one. Code is read in memory for each check and never kept."],
+  ["Notifications, if you set them up", "An organization's Slack, Microsoft Teams and Discord webhooks, encrypted, and the address of each person who asked for the weekly email. The channels receive repository, rule and file names, never code."],
+  ["Webhooks, if you add one", "The endpoint's address and its signing secret, both encrypted, and what each event says until it is delivered or given up. The log of deliveries is kept for 14 days. Events name repositories, rules, modules, files, lines, proposals and the logins of people, never code."],
+  ["API tokens, if you make one", "Only a hash and the first characters, the repositories it may read, when it was last used and when it expires. A token reads results; it changes nothing and returns no code."],
+  ["Single sign-on, if you set it up", "Your provider's address, the client id, the client secret, encrypted, and your domains. For each person, their id at the provider, email address and last sign in. Voxium keeps no token from your provider."],
+  ["The health score", "The score, the numbers behind it and, if you turn on the README badge, its address and who turned it on. The address is random and can be revoked; anyone who has it sees the score and nothing else."],
+  ["Questions about the architecture, when you ask", "The question and the rules, modules, exceptions, decisions and change requests that go with it go to Anthropic, never code or the repository's name. Voxium stores neither the question nor the answer, only who asked, in which organization and when, for the limits: your browser keeps the answer, sealed, for 10 minutes."],
+  ["Jira and Linear, if you connect them", "The site, the name of the account and its API token or key, encrypted, and for each ticket Voxium made its id, key and address. Tickets name repositories, rules and modules, with counts and a proposal's words, never code."],
   ["Repository tokens, if you make one", "Only a SHA-256 hash and the first characters, to tell tokens apart; the token itself is shown once. Each expires within a year and does one job: report agent sessions and, if you allow it, use the hosted MCP server."],
+  ["Which coding agent opened a pull request", "Told from the author, the commit messages, the branch name and the description when the pull request is checked. Voxium keeps only the agent's name and which of those told it, never the messages or the description."],
+  ["Nothing from your editor", "The VS Code extension and the JetBrains plugin read the rules and your files on your machine and check them there. They send nothing to Voxium or anyone else."],
   ["Agent sessions, if you report them", "Which Voxium tools an agent called, and when. Never what it was asked or answered, and never code."],
   ["Your system map, if you draw one", "Your services, the repositories they live in, the API contracts between them and who owns each table, topic and bucket. A repository's name is shown only to people who can open it."],
   ["Billing, on a paid plan", "The organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices stay with Chargebee, our billing provider."],
@@ -47,8 +56,9 @@ const INTEGRITY: Array<[IconName, string, string, boolean?]> = [
   ["bot", "Agents cannot approve", "Approving takes a signed in browser session, so a GitHub token, such as an agent's, can propose but never approve."],
   ["shield", "Access checked at the moment", "Opening a repository, approving or changing rules asks GitHub again right then. If GitHub cannot answer, access is refused."],
   ["package", "Nothing unpinned runs", "Generated files run the voxium CLI from npm only at an exact version, never latest, so a new release reaches a repository only through a pull request."],
-  ["lock", "Secrets are sealed", "Slack webhooks and GitLab tokens are encrypted with AES-GCM. Repository tokens and webhook secrets are kept only as hashes, so a copy of the database holds none of them."],
+  ["lock", "Secrets are sealed", "Channel and webhook addresses, signing secrets, GitLab and Bitbucket tokens, Jira and Linear keys and single sign-on secrets are encrypted with AES-GCM, each kind with its own key. Repository and API tokens are kept only as hashes. A copy of the database alone opens none of them."],
   ["spark", "Tokens do one job", "A repository token can report agent sessions or use the hosted MCP server, and expires within a year. It can never approve, read code or change the rules."],
+  ["package", "Webhooks are signed", "Each delivery carries an HMAC-SHA256 signature and a time, so your system can tell that it came from Voxium and is not an old one sent again. Redirects are never followed."],
   ["chart", "Plans come from Chargebee", "A billing webhook only names a subscription. Voxium reads it back from Chargebee with its own key, so a forged or replayed event cannot give a plan."],
 ];
 
@@ -57,14 +67,19 @@ const PROCESSORS: Array<[string, string, string]> = [
   ["Cloudflare", "Always", "Hosts the service and its database. Its request logs, with IP addresses, are deleted after a short period, currently 7 days."],
   ["Resend", "Emails", "Sends sign up and password emails, invitations, and the weekly email to those who ask for it."],
   ["Chargebee", "Paid plans", "Runs subscriptions. It receives the organization's name, the Owner's email and the payment details entered in its own checkout."],
-  ["Anthropic", "If turned on", "Reviews pull request diffs for the advisory review, suggests fixes, pays down debt, checks setup drafts and rule changes, and drafts a rule from your words. It does not train on them and deletes them within 30 days."],
-  ["Slack", "If connected", "Receives notifications that name repositories, rules and files, never code."],
+  ["Anthropic", "If used", "Reviews pull request diffs for the advisory review, suggests fixes, pays down debt, checks setup drafts and rule changes, drafts a rule from your words, and answers questions about your architecture. It does not train on them and deletes them within 30 days."],
+  ["Slack, Microsoft Teams and Discord", "If connected", "Receive notifications that name repositories, rules and files, never code."],
+  ["Your own webhook endpoints", "If added", "Receive the events you choose, which name repositories, rules, modules, files and people's logins, never code."],
+  ["Your identity provider", "If connected", "Confirms who someone is when they sign in through it. It receives the address they typed."],
+  ["Bitbucket", "If connected", "Serves the repositories you connect; Voxium writes build statuses and comments to them."],
+  ["Atlassian (Jira) and Linear", "If connected", "Receive the tickets Voxium makes, comments and status changes, which name repositories, rules and modules, never code."],
   ["GitLab and Google", "If used", "Tell Voxium who you are when you sign in with them; GitLab also serves the projects you connect."],
 ];
 
 const SESSIONS: Array<[string, string]> = [
   ["Ways to sign in", "An email address and a password, or GitHub, GitLab or Google. Those three use OAuth with PKCE and a one-time state, and an address the provider has not verified is not taken."],
   ["Sessions", "Last 8 hours, in a cookie that is HTTP-only, Secure and SameSite=Lax. Signing out, changing your password or resetting it ends every other session."],
+  ["Single sign-on", "On the Organization plan, over OpenID Connect with PKCE, for addresses in domains you proved by DNS. Such a session opens your organization and nothing else. An Owner can require it; someone removed at the provider can stay signed in for up to 8 hours unless you also remove them in Voxium."],
   ["Accounts never merge by email", "Signing in with a provider whose address matches an account is refused; the owner signs in and links it in their settings."],
   ["Limits on guessing", "Sign in attempts are limited per address and per IP, and a missing account takes as long to refuse as a wrong password."],
   ["Roles come from GitHub", "Owners are the organization's admins on GitHub, read again at each sign in and asked again before anything that matters. Nobody becomes an Owner by signing in first."],
@@ -157,7 +172,8 @@ export default async function Security() {
           </div>
           <p className="mk-note left">
             GitLab instead takes a project access token with the Maintainer role and the api scope, which creating the project&apos;s webhook needs. It is kept
-            encrypted, and removed with the project.
+            encrypted, and removed with the project. Jira takes an API token of an Atlassian account and Linear a personal API key, used only for
+            Voxium&apos;s own tickets, and only on atlassian.net and api.linear.app.
           </p>
         </div>
       </section>

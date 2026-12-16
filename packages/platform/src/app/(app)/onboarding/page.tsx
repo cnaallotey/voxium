@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/env";
 import { listOrgsForUser } from "@/lib/store";
 import { ErrorNotice, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/marketing";
+import { SsoNotices } from "@/components/sso";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,11 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   if (!user) redirect("/signin");
   const env = getEnv();
   const { error } = await searchParams;
-  const orgs = await listOrgsForUser(env.DB, user.id);
+  const orgs = await listOrgsForUser(env.DB, user);
   const github = orgs.filter((o) => o.account_type !== "Workspace");
   const workspaces = orgs.filter((o) => o.account_type === "Workspace" && (o.role === "owner" || o.role === "team_leader"));
   const linked = hasGithub(user);
+  const ssoNotices = await SsoNotices({ user });
   const installUrl = `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`;
 
   return (
@@ -31,6 +33,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
         lead="Connect GitHub or GitLab so Voxium can check your code against your architecture rules."
       />
       <ErrorNotice error={error} />
+      {ssoNotices}
       <div className="onboard">
         <section className="card onboard-card">
           <span className="onboard-ic" aria-hidden="true">
@@ -65,16 +68,18 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
           <span className="onboard-ic" aria-hidden="true">
             <Icon name="branch" size={22} />
           </span>
-          <h2>GitLab</h2>
+          <h2>GitLab and Bitbucket</h2>
           <p className="muted">
-            For GitLab.com or your own GitLab. Create a workspace for your team, then connect a project with an access token to check every merge
-            request.
+            For GitLab.com or your own GitLab, and for Bitbucket Cloud. Create a workspace for your team, then connect a project or repository with
+            an access token to check every merge request and pull request.
           </p>
           {workspaces.length > 0 && (
             <ul className="settings-links">
               {workspaces.map((w) => (
                 <li key={w.id}>
-                  <a href={`/orgs/${w.id}/settings#gitlab`}>Connect a project to {w.account_login}</a>
+                  <a href={`/orgs/${w.id}/settings#gitlab`}>Connect a GitLab project to {w.account_login}</a>
+                  {" · "}
+                  <a href={`/orgs/${w.id}/settings#bitbucket`}>Connect a Bitbucket repository</a>
                 </li>
               ))}
             </ul>

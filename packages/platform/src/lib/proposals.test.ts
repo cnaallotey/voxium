@@ -60,6 +60,8 @@ const { default: SystemPage } = await import("../app/(app)/orgs/[id]/system/page
 const { default: OrgRulesPage } = await import("../app/(app)/orgs/[id]/rules/page");
 const { runSnapshot } = await import("./snapshot-job");
 const { default: DriftPage } = await import("../app/(app)/repos/[id]/drift/page");
+const { default: RepoAgentsPage } = await import("../app/(app)/repos/[id]/agents/page");
+const { default: OrgAgentsPage } = await import("../app/(app)/orgs/[id]/agents/page");
 const { default: DashboardPage } = await import("../app/(app)/dashboard/page");
 const { POST: tokensPost } = await import("../app/api/repos/[id]/tokens/route");
 const { default: RepoPage } = await import("../app/(app)/repos/[id]/page");
@@ -1158,6 +1160,26 @@ describe("drift history", () => {
     expect((drift.match(/<polyline points="([^"]*)"/) ?? [])[1].split(" ")).toHaveLength(2);
   });
 
+  it("keeps the health score of each snapshot with its formula, and remembers a run that ended in an error", async () => {
+    raw.prepare("UPDATE repos SET status = 'active'").run();
+    merge({ "src/data/up.ts": `import "../ui/Page";` });
+    await snap();
+    expect(snapshots()[0]).toMatchObject({ score: 80, score_version: 1, unchecked_count: 0, rise_count: null });
+    const unfinished = () => (raw.prepare("SELECT unfinished_since AS u FROM snapshot_runs").all() as any[])[0].u;
+    expect(unfinished()).toBeNull();
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await snap()).toBe("failed");
+    expect(unfinished()).not.toBeNull();
+    vi.stubGlobal("fetch", fake);
+    const { repoHealth } = await import("./health-store");
+    const health = async () => (await repoHealth(db, [repoId], new Date(clock.getTime() + 600_000))).get(repoId)!.health;
+    expect(await health()).toEqual({ ok: false, why: "failed" });
+    expect(await snap()).toBe("saved");
+    expect(await health()).toMatchObject({ ok: true, score: 80 });
+  });
+
   it("is only for a repo Voxium knows under that installation, and its default branch", async () => {
     expect(await runSnapshot({ ...target, installationId: 999 }, undefined, later)).toBe("unknown_repo");
     expect(await runSnapshot({ ...target, defaultBranch: "release" }, undefined, later)).toBe("unknown_repo");
@@ -2084,8 +2106,8 @@ describe("the docs", () => {
     const index = renderToStaticMarkup(DocsPage());
     for (const g of GUIDES) expect(index).toContain(`href="/docs/${g.slug}"`);
     expect(new Set(GUIDES.map((g) => g.slug)).size).toBe(GUIDES.length);
-    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, and the VS Code extension each have a guide.
-    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
+    // The map editor, owners, debt paydown, Svelte, Astro and Nuxt, the VS Code extension and the coding agents report each have a guide.
+    for (const slug of ["rules-map", "owners", "debt-paydown", "svelte-astro-nuxt", "vscode", "coding-agents-report", "health-score"]) expect(GUIDES.map((g) => g.slug)).toContain(slug);
     for (const g of GUIDES) {
       const page = await html(GuidePage({ params: Promise.resolve({ slug: g.slug }) }));
       expect(page).toContain(g.title);
@@ -2469,6 +2491,53 @@ describe("notifications", () => {
   });
 });
 
+describe("events for an organization's own programs", () => {
+  it("are raised by checks, proposals from asked for to merged or turned down, rule changes and new violations, once each", async () => {
+    const orgId = (await store.getOrgByInstallation(db, 3))!.id;
+    const all = ["check.finished", "violations.new", "proposal.opened", "proposal.approved", "proposal.rejected", "rules.changed"];
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(orgId, JSON.stringify(all));
+    const sent = () => (raw.prepare("SELECT body FROM webhook_deliveries ORDER BY id").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    const of = (type: string) => sent().filter((e) => e.type === type).map((e) => e.data);
+
+    const pull = await openedByBoss();
+    const [{ id }] = proposals();
+    expect(of("proposal.opened")).toMatchObject([{ repository: { id: `gh_${repoId}`, name: "o/r" }, proposal: { id, requested_by: "dev" } }]);
+    await check(pull);
+    expect(of("check.finished").at(-1)).toMatchObject({ check: { pull_request: pull.number, commit: pull.head.sha } });
+    as("lead");
+    expect((await approve(pull)).searchParams.get("error")).toBeNull();
+    expect(of("proposal.approved")).toMatchObject([{ proposal: { id, decided_by: "lead", pull_request: pull.number } }]);
+    await closed(pull, true);
+    await closed(pull, true);
+    expect(of("rules.changed")).toHaveLength(1);
+    expect(of("rules.changed")[0]).toMatchObject({ repository: { name: "o/r" } });
+    expect(of("proposal.rejected")).toEqual([]);
+
+    // Turned down in Voxium, and turned down by closing the pull request.
+    as("dev");
+    await propose({ kind: "exception", rule: "L1", file: "src/data/two.ts", expires: "2099-01-01" });
+    as("boss");
+    expect((await decide(proposals().at(-1).id, { action: "reject", reason: "Not this one, sorry" })).searchParams.get("error")).toBeNull();
+    expect(of("proposal.rejected")).toMatchObject([{ proposal: { id: proposals().at(-1).id, decided_by: "boss" } }]);
+
+    w.commits.m1 = { ...main, "src/data/up.ts": `import "../ui/Page";` };
+    w.branches.main = "m1";
+    await runSnapshot({ installationId: 3, repoId: 77, fullName: "o/r", defaultBranch: "main" });
+    expect(of("violations.new")).toHaveLength(1);
+    expect(JSON.stringify(sent())).not.toContain("../ui/Page");
+  });
+
+  it("say a proposal was turned down when its pull request is closed without merging", async () => {
+    const orgId = (await store.getOrgByInstallation(db, 3))!.id;
+    const pull = await openedByBoss();
+    raw.prepare("INSERT INTO webhook_endpoints (org_id, name, url_enc, url_host, url_hint, secret_enc, events) VALUES (?, 'w', 'x', 'h', 'h', 'x', ?)").run(orgId, '["proposal.rejected"]');
+    await closed(pull, false);
+    await closed(pull, false);
+    const sent = (raw.prepare("SELECT body FROM webhook_deliveries").all() as Array<{ body: string }>).map((d) => JSON.parse(d.body));
+    expect(sent).toMatchObject([{ type: "proposal.rejected", data: { proposal: { id: proposals()[0].id, pull_request: pull.number } } }]);
+  });
+});
+
 describe("the hosted MCP server", () => {
   async function token(mcp: boolean): Promise<string> {
     as("lead");
@@ -2576,5 +2645,45 @@ describe("smaller things", () => {
     w.branches["main;$(curl evil)"] = w.branches.main;
     pull.base.ref = "main;$(curl evil)";
     expect(await page()).not.toContain("Run this check on your machine");
+  });
+});
+
+describe("coding agents report", () => {
+  it("stores the agent each checked pull request was opened by, and reports them by repository and organization", async () => {
+    const orgId = (raw.prepare("SELECT id FROM orgs WHERE installation_id = 3").all() as any[])[0].id as number;
+    as("dev");
+    const empty = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(empty).toContain("No checked pull requests");
+
+    // An agent's branch that breaks a rule, and a person's that does not.
+    const byAgent = openPull(5, "dev", { "src/data/up.ts": `import "../ui/Page";` }, "claude/move-data");
+    await check(byAgent);
+    expect(last(byAgent.head.sha)?.state).toBe("failure");
+    const byPerson = openPull(6, "dev", { "src/ui/more.ts": `export {};` });
+    await check(byPerson);
+    const rows = raw.prepare("SELECT pr_number, agent, agent_signal FROM analyses WHERE kind = 'pr_check' ORDER BY pr_number").all();
+    expect(rows).toEqual([{ pr_number: 5, agent: "claude", agent_signal: "branch" }, { pr_number: 6, agent: "human", agent_signal: "none" }]);
+
+    const repoPage = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({}) }));
+    expect(repoPage).toContain("Claude Code opened 1 checked pull request: too few to say yet.");
+    expect(repoPage).toContain("100% of 1 pull request broke a rule in the last 4 weeks");
+    expect(repoPage).toContain("Human / unknown");
+    expect(repoPage).toContain("<code>L1</code>");
+    const picked = await html(RepoAgentsPage({ params: Promise.resolve({ id: String(repoId) }), searchParams: Promise.resolve({ agent: "claude" }) }));
+    expect(picked).toContain("Claude Code, each week");
+
+    // Across the organization, only from repositories the person can open: dev cannot open o/other.
+    const otherId = (await store.getRepoByGithubId(db, 78))!.id;
+    raw.prepare("UPDATE repos SET status = 'active' WHERE id = ?").run(otherId);
+    await store.saveAnalysis(db, { repo_id: otherId, kind: "pr_check", commit_sha: "x", pr_number: 9, new_violations: 1, summary: { state: "failure", newViolations: [] }, agent: { agent: "devin", signal: "author" } });
+    raw.prepare("INSERT OR REPLACE INTO repo_access (user_id, repo_id, level) VALUES (?, ?, 'write')").run(users.dev.id, repoId);
+    const orgPage = await html(OrgAgentsPage({ params: Promise.resolve({ id: String(orgId) }), searchParams: Promise.resolve({}) }));
+    expect(orgPage).toContain("across the 1 repository you can open");
+    expect(orgPage).toContain("1 of 2");
+    expect(orgPage).not.toContain("Devin");
+
+    // Someone without a role in the organization sees nothing of it.
+    as("eve");
+    await expect(OrgAgentsPage({ params: Promise.resolve({ id: String(orgId) }), searchParams: Promise.resolve({}) })).rejects.toThrow("NOT_FOUND");
   });
 });

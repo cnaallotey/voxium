@@ -23,7 +23,7 @@ const LOOP: Array<[IconName, string, string]> = [
 ];
 
 const SETUP: Array<[string, string]> = [
-  ["Connect GitHub or GitLab", "Sign up with an email address, GitHub, GitLab or Google. Install the Voxium GitHub App on the repositories you choose, or connect a GitLab project with an access token."],
+  ["Connect GitHub, GitLab or Bitbucket", "Sign up with an email address, GitHub, GitLab or Google. Install the Voxium GitHub App on the repositories you choose, or connect a GitLab project or a Bitbucket repository with an access token."],
   ["Review the draft", "Voxium infers the architecture from the default branch and shows each module's files, how cleanly each layer points down, and each rule's violations today."],
   ["Open the setup pull request", "It adds voxium/architecture.json, the baseline, the agent rules and a suggested CODEOWNERS naming your Team Leaders. Nothing is written before you open it."],
   ["Merge, and require the check", "Require voxium/rules, with the Voxium app as its source, in branch protection. From then on every pull request is judged."],
@@ -33,7 +33,7 @@ const PR_FLOW: Array<[string, string]> = [
   ["Judged by the branch it merges into", "Voxium reads the pull request's code in memory and checks it against the rules on its base branch, so a pull request cannot pass by loosening its own rules."],
   ["New violations fail, old ones are debt", "Anything new fails the voxium/rules status. Violations recorded in the baseline count as debt, not failures, so an existing codebase starts green."],
   ["A reason on the line that broke it", "Each violation becomes a comment on its line, with the rationale your team wrote for the rule and how to fix it."],
-  ["Rule changes wait for a person", "A change to the architecture, the baseline, the Voxium workflow, the rules block in CLAUDE.md or an API contract fails until an Owner or Team Leader approves that exact commit in Voxium. A change to one module's own rules can be approved by that module's owners."],
+  ["Rule changes wait for a person", "A change to the architecture, the baseline, the Voxium workflow, the rules block in CLAUDE.md or an API contract fails until an Owner or Team Leader approves that exact commit in Voxium. On GitHub and GitLab, a change to one module's own rules can be approved by that module's owners."],
   ["Advice, if you want it", "With the advisory review on, Claude reads the diff against the rules you wrote in plain words and comments. It never blocks a merge."],
 ];
 
@@ -76,13 +76,22 @@ const MORE: Array<[IconName, string, string]> = [
   ["lock", "Exceptions", "Scoped to a rule and some files, with an owner, a reason and an expiry date. An expired exception fails the check."],
   ["layers", "Organization rules", "One rule set for every repository, taken through an approved pull request, with per-repository overrides that expire."],
   ["eye", "Advisory rules", "Rules in plain words, such as \"services never log personal data\". If you turn it on, Claude reviews each pull request against them and comments. Advice only: it never blocks."],
-  ["branch", "GitLab merge requests", "Connect a project on GitLab.com or your own GitLab with an access token. Each merge request gets the voxium/rules status and a note."],
+  ["branch", "GitLab merge requests", "Connect a project on GitLab.com or your own GitLab with an access token. Each merge request gets the voxium/rules status and a note, and the trend, the map and the Coding agents report work as they do on GitHub."],
+  ["branch", "Bitbucket pull requests", "Connect a repository on Bitbucket Cloud with an access token. Each pull request gets the voxium/rules build status and a comment, and every push to the main branch updates the trend, the map and the Coding agents report."],
   ["chart", "Change the rules on the map", "Drag modules between layers, forbid or allow the imports drawn between them, rename or split a module. It goes out as a proposal, never straight to your branch."],
-  ["shield", "Owners for each module", "Name the people or GitHub teams who own a module. Their review approves a change to that module's own rules, read from the base branch so nobody can make themselves an owner."],
+  ["shield", "Owners for each module", "Name the people, GitHub teams or GitLab groups who own a module. Their review approves a change to that module's own rules, read from the base branch so nobody can make themselves an owner."],
   ["lock", "Team Leaders by repository", "Limit a Team Leader to the repositories they lead. Everywhere else they are a Member, for approving and every other action."],
   ["spark", "Pay down debt with AI", "Pick rules with known issues. Claude proposes fixes, Voxium keeps only those that break nothing by its own rules, and opens one pull request for a person to merge."],
-  ["terminal", "Twelve languages", "TypeScript, JavaScript and React, Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
-  ["bot", "Slack and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
+  ["terminal", "Fifteen languages", "TypeScript, JavaScript and React, Vue (with Nuxt's auto imports), Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP, Rust, Ruby (with Rails autoloading), Swift packages and Dart, each read with its own parser or tokenizer and resolved as its compiler would, by the same rules."],
+  ["bot", "Which agent broke what", "Pull requests by Claude Code, Copilot, Cursor, Devin, Codex and others, how often each breaks a rule, which rules, and whether it is getting better, for a repository or the whole organization."],
+  ["eye", "Violations in VS Code", "The extension marks a violation as you type, with the rule, its reason and a fix, and warns about an import before you add it. It runs on your machine and sends nothing."],
+  ["eye", "Violations in JetBrains IDEs", "The plugin marks a violation as you type in IntelliJ IDEA, WebStorm, PyCharm and the other JetBrains IDEs from 2024.3 on, with a list of every violation in the project. It needs Node.js and sends nothing."],
+  ["file", "Tickets in Jira and Linear", "Known issues and approved rule changes become tickets in the project or team each repository chooses, without duplicates, and are resolved when the debt is paid."],
+  ["bot", "Slack, Teams, Discord and a weekly email", "New proposals, violations that reach the default branch and exceptions about to run out, in your channel. A weekly digest for whoever wants one."],
+  ["package", "Webhooks and an API", "Signed webhooks tell your own systems about finished checks, new violations and rule changes, and are tried again when they fail. A read-only API returns checks, scores and rules with a token you limit to some repositories."],
+  ["chart", "A health score", "One number from 0 to 100 for each GitHub repository and the organization, with what moves it and how it changed over four weeks. A README badge shows it if you turn one on."],
+  ["spark", "Ask the architecture", "Ask where code belongs, what may import what or why a rule changed. Whether an import is allowed comes from the check itself, and every sentence Claude writes links to the rule, module or decision it rests on."],
+  ["lock", "Single sign-on", "People sign in through your own provider, such as Okta, Microsoft Entra ID or Google Workspace, over OpenID Connect. An Owner can require it for the whole organization."],
   ["cycle", "Fix and preview in bulk", "See what a proposed rule would fail before it is proposed, and point every import that skips a module's entry at it in one pull request."],
 ];
 
@@ -163,7 +172,7 @@ export default async function HowItWorks() {
             n="03"
             label="On every pull request"
             title="What a pull request goes through."
-            sub="The same check runs on GitHub and GitLab, and the CLI runs it in CI or before a commit, from the rules in your repository."
+            sub="The same check runs on GitHub, GitLab and Bitbucket, and the CLI runs it in CI or before a commit, from the rules in your repository."
           />
           <div className="mk-pr-flow">
             <Timeline steps={PR_FLOW} />

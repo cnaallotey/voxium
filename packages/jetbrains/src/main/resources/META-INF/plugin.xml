@@ -1,0 +1,45 @@
+<idea-plugin>
+  <id>tech.clientra.voxium</id>
+  <name>Voxium</name>
+  <vendor url="https://voxium.clientra.tech">clientraTech</vendor>
+  <description><![CDATA[
+    <p>Shows where code breaks the architecture rules of your project's <code>voxium/architecture.json</code> as you
+    type, with the same engine as <code>voxium check</code> and the Voxium check on pull requests.</p>
+    <ul>
+      <li>Every violation at its import, with the rule, the reason for it and how to fix it.</li>
+      <li>Quick fixes that import a module's entry file instead, explain the layer order and open the rule.</li>
+      <li>A tool window with every violation of the project.</li>
+    </ul>
+    <p>Needs Node.js 20 or newer. Runs on your machine, makes no network requests and collects nothing.</p>
+  ]]></description>
+
+  <!-- Only the platform, so that the plugin works in every IDE built on it. -->
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="tech.clientra.voxium.VoxiumStartup"/>
+    <!-- No language means all of them. -->
+    <externalAnnotator language="" implementationClass="tech.clientra.voxium.VoxiumAnnotator"/>
+    <applicationConfigurable parentId="tools" id="tech.clientra.voxium.settings" displayName="Voxium"
+                             instance="tech.clientra.voxium.VoxiumConfigurable"/>
+    <notificationGroup id="Voxium" displayType="BALLOON"/>
+    <statusBarWidgetFactory id="tech.clientra.voxium.status" implementation="tech.clientra.voxium.VoxiumWidgetFactory"/>
+    <toolWindow id="Voxium" anchor="bottom" secondary="true" icon="/icons/voxium.svg"
+                factoryClass="tech.clientra.voxium.VoxiumToolWindow"/>
+  </extensions>
+
+  <applicationListeners>
+    <listener topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"
+              class="tech.clientra.voxium.VoxiumTrustListener"/>
+  </applicationListeners>
+
+  <actions>
+    <group id="Voxium.Menu" text="Voxium" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="Voxium.CheckProject" class="tech.clientra.voxium.CheckProjectAction" text="Check Project"
+              description="Read every file and the rules again, and check them" icon="AllIcons.Actions.Refresh"/>
+      <action id="Voxium.ShowLayerOrder" class="tech.clientra.voxium.ShowLayerOrderAction" text="Show the Layer Order"
+              description="Show the layers of the architecture and what the current file may import"/>
+    </group>
+  </actions>
+</idea-plugin>

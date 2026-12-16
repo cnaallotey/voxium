@@ -10,16 +10,17 @@ import {
   findContractChanges,
   findProtectedChanges,
   isConfigPath,
+  ownedChange,
   PROTECTED_FILES,
   type FileMap,
   type ProtectedContents,
 } from "@voxium/core";
-import { advisoryRules, ADVISORY_CONTEXT, anthropicModel, MAX_REVIEWS_PER_DAY, renderAdvisory, review, type CallModel, type Review } from "./advisory";
+import { ADVISORY_CONTEXT, MAX_REVIEWS_PER_DAY, type CallModel } from "./advisory";
 import { checkPullRequest, parseArch, settleWarnings, snapshotOf, wantFor, type PrCheckOutcome, type StoredOutcome } from "./analysis";
+import { detectAgent } from "./coding-agents";
 import { renderSummary } from "./comments";
 import type { Env } from "./env";
 import {
-  accessLevel,
   createNote,
   fetchArchive,
   getBranchSha,
@@ -27,7 +28,8 @@ import {
   getMergeBase,
   getMergeRequest,
   getProject,
-  isHumanUser,
+  isTokenUser,
+  listMrCommits,
   listMrDiffs,
   listTree,
   setStatus,
@@ -44,15 +46,17 @@ import {
   setGitlabDefaultBranch,
   setGitlabNote,
   setGitlabToken,
+  latestGitlabSnapshot,
   type GitlabProjectRow,
 } from "./gitlab-store";
+import { gitlabRulesApproval } from "./gitlab-owners";
+import { runHostAdvisory } from "./host-advisory";
 import { openSealed, sealText } from "./notify";
 import { beginCheck, isLatestCheck } from "./store";
 import { readTarGz } from "./tar";
-import { noteContributor, reviewAllowance, reviewsHeadsUp } from "./billing";
-
-/** GitLab's Maintainer access level: who may approve a change to the rules, as an Owner or Team Leader does on GitHub. */
-export const MAINTAINER = 40;
+import { noteContributor } from "./billing";
+import { emitEvent } from "./webhook-events";
+import { checkData, newViolationsData } from "./webhook-payloads";
 
 export async function gitlabClient(env: Env, project: GitlabProjectRow): Promise<GlClient> {
   const opened = await openSealed(env.SESSION_SECRET, project.token_enc, "gitlab");
@@ -164,7 +168,7 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
   const mr = await getMergeRequest(c, pid, ev.iid);
   if (mr.state !== "opened") return null;
   // The author counts as one of the organization's developers. GitLab's project and group access tokens are bot users.
-  const bot = /^(project|group)_\d+_bot|\[bot\]$/i.test(mr.author.username);
+  const bot = isTokenUser(mr.author.username) || /\[bot\]$/i.test(mr.author.username);
   await noteContributor(env.DB, connected.org_id, `gitlab:${connected.host}:${mr.author.id}`, bot).catch(() => {});
   const headSha = mr.sha;
   const name = statusName(mr.target_branch, project.default_branch);
@@ -230,20 +234,16 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
       for (const p of compare) earlier[p] = baseTree && !baseTree.has(p) ? null : await getFile(c, pid, p, mergeBaseSha);
       changes = [...changes, ...changedBlocks(compare, earlier, headAgents, block)];
     }
-    ruleChanges = describeRuleChanges({ ...contracts.mergeBase, ...base }, { ...contracts.head, ...head }, changes);
+    const before = { ...contracts.mergeBase, ...base };
+    const after = { ...contracts.head, ...head };
+    ruleChanges = describeRuleChanges(before, after, changes);
 
-    // Approved by a Maintainer who is not the author, for this very commit, and a person: an access token is a bot user
-    // that can hold the Maintainer role, and an agent never approves a change to the rules.
+    // Approved for this very commit by a Maintainer, or into the default branch by the owners of the parts it touches, as
+    // the rules there name them. Never by the author or an access token.
     let approvedBy: string | null = null;
     if (changes.length) {
-      for (const a of await gitlabApprovals(env.DB, project.id, mr.iid, headSha)) {
-        if (a.user_id === mr.author.id) continue;
-        if (!(await isHumanUser(c, a.user_id))) continue;
-        if ((await accessLevel(c, pid, a.user_id)) >= MAINTAINER) {
-          approvedBy = a.username;
-          break;
-        }
-      }
+      const owned = mr.target_branch === project.default_branch ? ownedChange(before, after, changes) : null;
+      approvedBy = (await gitlabRulesApproval(c, pid, mr.author.id, await gitlabApprovals(env.DB, project.id, mr.iid, headSha), owned))?.login ?? null;
     }
     const mergeBaseConfig =
       baseTree
@@ -272,69 +272,40 @@ export async function runGitlabMrCheck(env: Env, connected: GitlabProjectRow, ev
   if (!(await publish(outcome.state === "success" ? "success" : "failed", outcome.description))) return null;
 
   const { cycles: _c, needsBase: _n, pendingWarnings: _p, suggestions: _s, ...stored } = outcome;
+  const note = async (kind: "summary" | "advisory", body: string) => {
+    const row = await getGitlabNote(env.DB, project.id, mr.iid, kind);
+    if (!row || !(await updateNote(c, pid, mr.iid, row.note_id, body))) await setGitlabNote(env.DB, project.id, mr.iid, kind, await createNote(c, pid, mr.iid, body));
+  };
   try {
-    await saveGitlabCheck(env.DB, { gl_project_id: project.id, mr_iid: mr.iid, head_sha: headSha, target_branch: mr.target_branch, state: outcome.state, description: outcome.description, summary_json: JSON.stringify(stored) });
+    // For the Coding agents report. When the commits cannot be read, the agent is told without them.
+    const agent = detectAgent({ bot, headRef: mr.source_branch, body: mr.description, commits: await listMrCommits(c, pid, mr.iid).catch(() => null) });
+    await saveGitlabCheck(env.DB, { gl_project_id: project.id, mr_iid: mr.iid, head_sha: headSha, target_branch: mr.target_branch, state: outcome.state, description: outcome.description, summary_json: JSON.stringify(stored), agent });
   } catch (err) {
     console.error("voxium could not store the gitlab check", project.path, (err as Error).message);
   }
   // One summary note, written once a check does not pass and kept up to date after that.
   try {
-    const note = await getGitlabNote(env.DB, project.id, mr.iid, "summary");
-    if (note || outcome.state !== "success") {
-      const body = renderSummary({ fullName: project.path, headSha, outcome, ruleChanges, pageUrl, gitlab: { web: `${project.host}/${project.path}` } });
-      if (!note || !(await updateNote(c, pid, mr.iid, note.note_id, body))) await setGitlabNote(env.DB, project.id, mr.iid, "summary", await createNote(c, pid, mr.iid, body));
+    if (outcome.state !== "success" || (await getGitlabNote(env.DB, project.id, mr.iid, "summary"))) {
+      await note("summary", renderSummary({ fullName: project.path, headSha, outcome, ruleChanges, pageUrl, gitlab: { web: `${project.host}/${project.path}` } }));
     }
   } catch (err) {
     console.error("voxium could not comment on the merge request", project.path, ev.iid, (err as Error).message);
   }
+  const inEvent = { host: "gitlab" as const, id: project.id, name: project.path };
+  await emitEvent(env, project.org_id, "check.finished", `gl:${project.id}:${mr.iid}:${headSha}:${name}:${run}`, checkData(inEvent, { number: mr.iid, commit: headSha, outcome }, mr.target_branch, pageUrl));
   // The advisory review, after the verdict, never changing it.
-  if (mr.target_branch === project.default_branch) {
-    await runGitlabAdvisory(env, c, project, mr.iid, headSha, baseArch, call).catch((err) => console.error("voxium gitlab advisory failed", project.path, (err as Error).message));
+  if (project.advisory_enabled === 1 && mr.target_branch === project.default_branch) {
+    const host = {
+      orgId: project.org_id,
+      name: project.path,
+      claim: () => claimGitlabReview(env.DB, project.id, headSha, MAX_REVIEWS_PER_DAY),
+      diff: () => listMrDiffs(c, pid, mr.iid),
+      comment: (body: string) => note("advisory", body),
+      status: (state: "running" | "success", text: string) => setStatus(c, pid, headSha, ADVISORY_CONTEXT, state, text),
+    };
+    await runHostAdvisory(env, host, headSha, baseArch, call).catch((err) => console.error("voxium gitlab advisory failed", project.path, (err as Error).message));
   }
   return stored;
-}
-
-async function runGitlabAdvisory(env: Env, c: GlClient, project: GitlabProjectRow, iid: number, sha: string, base: ReturnType<typeof parseArch>, given?: CallModel | null): Promise<Review | null> {
-  const call = given !== undefined ? given : env.ANTHROPIC_API_KEY ? anthropicModel(env.ANTHROPIC_API_KEY) : null;
-  if (!call || project.advisory_enabled !== 1 || !base) return null;
-  const rules = advisoryRules(base);
-  if (!rules.length) return null;
-  const pid = project.project_id;
-  // Past the organization's AI reviews for the month: the note says so, and no review runs.
-  const allowance = await reviewAllowance(env, project.org_id);
-  if (!allowance.ok) {
-    const paused: Review = { ok: false, reason: allowance.reason! };
-    const body = renderAdvisory(paused, sha, rules);
-    const note = await getGitlabNote(env.DB, project.id, iid, "advisory");
-    if (!note || !(await updateNote(c, pid, iid, note.note_id, body))) await setGitlabNote(env.DB, project.id, iid, "advisory", await createNote(c, pid, iid, body));
-    await setStatus(c, pid, sha, ADVISORY_CONTEXT, "success", `Not reviewed: the AI reviews of ${new Date().toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })} are used up.`).catch(() => {});
-    await reviewsHeadsUp(env, project.org_id, allowance.plan, allowance.used, allowance.limit).catch(() => false);
-    return paused;
-  }
-  if (!(await claimGitlabReview(env.DB, project.id, sha, MAX_REVIEWS_PER_DAY))) return null;
-  // Owners hear at 80% of the month's reviews and when they are used up, counting this one.
-  await reviewsHeadsUp(env, project.org_id, allowance.plan, allowance.used + 1, allowance.limit).catch(() => false);
-  await setStatus(c, pid, sha, ADVISORY_CONTEXT, "running", "Voxium is reviewing the diff against the advisory rules.").catch(() => {});
-  let result: Review;
-  try {
-    result = await review(rules, await listMrDiffs(c, pid, iid), call);
-  } catch (err) {
-    console.error("voxium gitlab advisory review failed", project.path, (err as Error).message);
-    result = { ok: false, reason: "The review could not be completed. It runs again on the next push." };
-  }
-  const body = renderAdvisory(result, sha, rules);
-  const note = await getGitlabNote(env.DB, project.id, iid, "advisory");
-  if (!note || !(await updateNote(c, pid, iid, note.note_id, body))) await setGitlabNote(env.DB, project.id, iid, "advisory", await createNote(c, pid, iid, body));
-  // GitLab has no "error" either; an advisory status is never a failure, so a review that could not run says so in its text.
-  await setStatus(
-    c,
-    pid,
-    sha,
-    ADVISORY_CONTEXT,
-    "success",
-    !result.ok ? `Not reviewed: ${result.reason}` : result.findings.length ? `${result.findings.length} advisory concern(s), not blocking. See the comment.` : "No advisory concerns.",
-  ).catch(() => {});
-  return result;
 }
 
 /** Analyse the tip of the default branch after a push to it, at most once a minute. Keeps counts and names, never code. */
@@ -354,6 +325,7 @@ export async function runGitlabSnapshot(env: Env, connected: GitlabProjectRow, o
   const files = await readCommit(c, pid, sha, tree, wantFor(protectedFiles[ARCH_FILE_PATH]));
   const taken = snapshotOf(files, [...tree.keys()], protectedFiles);
   if (!taken) return "not_set_up";
+  const previous = (await latestGitlabSnapshot(env.DB, project.id, true))?.new_count ?? 0;
   await saveGitlabSnapshot(env.DB, project.id, {
     commit_sha: sha,
     complete: taken.complete ? 1 : 0,
@@ -363,6 +335,11 @@ export async function runGitlabSnapshot(env: Env, connected: GitlabProjectRow, o
     warn_count: taken.counts.warn,
     snapshot_json: JSON.stringify(taken.snapshot),
   });
+  // As on GitHub: said when there are more than the last time all the code was read.
+  if (taken.complete && taken.counts.new > previous) {
+    const violations = { branch: project.default_branch, commit: sha, count: taken.counts.new, before: previous, rules: taken.snapshot?.rules ?? [] };
+    await emitEvent(env, project.org_id, "violations.new", `gl:${project.id}:${sha}`, newViolationsData({ host: "gitlab", id: project.id, name: project.path }, violations, `${env.APP_URL}/gitlab/${project.id}`));
+  }
   return "saved";
 }
 

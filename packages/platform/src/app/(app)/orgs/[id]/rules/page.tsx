@@ -42,7 +42,7 @@ export default async function OrgRulesPage({ params, searchParams }: Props) {
   const preview = draft && parsedDraft?.ok ? describeNewVersion(setRules(current), current?.version ?? 0, parsedDraft.rules) : null;
   // Only the repositories this person can open, so the page says nothing about others.
   const repos = await Promise.all(
-    (await listReposForUser(env.DB, user.id, org.id)).map(async (repo) => {
+    (await listReposForUser(env.DB, user, org.id)).map(async (repo) => {
       const newest = await newestSnapshots(env.DB, repo.id);
       const data = snapshotData(newest.any);
       return { repo, version: data ? data.orgVersion : undefined, overrides: data?.overrides ?? [] };

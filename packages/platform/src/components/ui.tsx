@@ -43,9 +43,9 @@ export function Tabs({ label, items }: { label: string; items: Array<{ label: st
   );
 }
 
-export type RepoTab = "overview" | "proposals" | "drift" | "diagram" | "setup" | "settings";
+export type RepoTab = "overview" | "proposals" | "drift" | "agents" | "diagram" | "ask" | "setup" | "settings";
 
-/** The sections of a repository. Trend and Map need rules on the main branch; Setup is for managers before them. */
+/** The sections of a repository. Trend, Map and Ask need rules on the main branch; Setup is for managers before them. */
 export function RepoTabs({ id, current, active, manager }: { id: number; current: RepoTab; active: boolean; manager: boolean }) {
   return (
     <Tabs
@@ -54,7 +54,9 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
         { label: "Overview", href: `/repos/${id}`, current: current === "overview" },
         { label: "Change requests", href: `/repos/${id}/proposals`, current: current === "proposals" },
         { label: "Trend", href: `/repos/${id}/drift`, current: current === "drift", show: active || current === "drift" },
+        { label: "Coding agents", href: `/repos/${id}/agents`, current: current === "agents", show: active || current === "agents" },
         { label: "Map", href: `/repos/${id}/diagram`, current: current === "diagram", show: active || current === "diagram" },
+        { label: "Ask", href: `/repos/${id}/ask`, current: current === "ask", show: active || current === "ask" },
         { label: "Setup", href: `/repos/${id}/setup`, current: current === "setup", show: (!active && manager) || current === "setup" },
         { label: "Settings", href: `/repos/${id}/settings`, current: current === "settings" },
       ]}
@@ -62,7 +64,7 @@ export function RepoTabs({ id, current, active, manager }: { id: number; current
   );
 }
 
-export type OrgTab = "overview" | "analytics" | "rules" | "system" | "people" | "audit" | "settings";
+export type OrgTab = "overview" | "analytics" | "agents" | "rules" | "system" | "people" | "audit" | "settings";
 
 /** The sections of an organization, as far as the person's role on record shows them. Each page checks with GitHub again. */
 export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; role: string | null }) {
@@ -76,6 +78,7 @@ export function OrgTabs({ id, current, role }: { id: number; current: OrgTab; ro
         { label: "System", href: `/orgs/${id}/system`, current: current === "system", show: manager || current === "system" },
         { label: "People", href: `/orgs/${id}`, current: current === "people", show: role === "owner" || current === "people" },
         { label: "Insights", href: `/orgs/${id}/analytics`, current: current === "analytics" },
+        { label: "Coding agents", href: `/orgs/${id}/agents`, current: current === "agents" },
         { label: "Activity log", href: `/orgs/${id}/audit`, current: current === "audit", show: role === "owner" || current === "audit" },
         { label: "Settings", href: `/orgs/${id}/settings`, current: current === "settings" },
       ]}

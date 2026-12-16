@@ -1,8 +1,9 @@
 /**
  * Owners of modules. A module in voxium/architecture.json may name its owners, GitHub logins or teams of the
- * organization (`"owners": ["alice", "@acme/payments"]`). They may approve a change to the rules that only touches their
- * own part: the rules about their module alone, its description, and breaking changes to the contracts it owns. Anything
- * else, and any change to who owns what, still needs an Owner or Team Leader.
+ * organization, or GitLab usernames or groups (`"owners": ["alice", "@acme/payments"]`). They may approve a change to
+ * the rules that only touches their own part: the rules about their module alone, its description, and breaking changes
+ * to the contracts it owns. Anything else, and any change to who owns what, still needs an Owner or Team Leader, or a
+ * Maintainer on GitLab.
  *
  * Owners are read from the rules of the base branch, so a pull request cannot make its author an owner and then approve.
  */

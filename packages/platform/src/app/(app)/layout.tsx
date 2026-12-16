@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { SignOutButton } from "@/components/sign-out";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
+import { personal, type Who } from "@/lib/session-access";
 import { listOrgsForUser, listReposForUser } from "@/lib/store";
 import { isAdmin } from "@/lib/admin";
 import { AppContent } from "@/components/app-content";
@@ -19,17 +20,17 @@ const STATUS_WORDS: Record<string, string> = { active: "Protected", setup_pr_ope
 const ROLE: Record<string, string> = { owner: "Owner", team_leader: "Team Leader", member: "Member" };
 
 /** Organizations and repositories for the sidebar: what the dashboard lists, from the access on record. */
-async function sidebarData(userId: number) {
+async function sidebarData(who: Who) {
   const env = getEnv();
-  const orgs = await listOrgsForUser(env.DB, userId);
-  return Promise.all(orgs.map(async (o) => ({ org: o, repos: await listReposForUser(env.DB, userId, o.id) })));
+  const orgs = await listOrgsForUser(env.DB, who);
+  return Promise.all(orgs.map(async (o) => ({ org: o, repos: await listReposForUser(env.DB, who, o.id) })));
 }
 
 /** The signed-in app: a sidebar with every organization and repository, and the page beside it. Light or dark, as chosen. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   // A page must not fail because the shell could not tell who is signed in or list the repositories.
   const user = await currentUser().catch(() => null);
-  const orgs = user ? await sidebarData(user.id).catch(() => []) : [];
+  const orgs = user ? await sidebarData(user).catch(() => []) : [];
   const theme = await requestTheme();
 
   const nav = (
@@ -40,7 +41,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <Icon name="layers" size={17} /> Dashboard
           </a>
         )}
-        {user && isAdmin(getEnv(), user) && (
+        {personal(user) && isAdmin(getEnv(), user) && (
           <a href="/admin" className="side-link">
             <Icon name="lock" size={17} /> Admin
           </a>

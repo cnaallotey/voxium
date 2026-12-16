@@ -2,7 +2,10 @@ import { githubRepoLevel } from "./access";
 import type { D1Database, D1PreparedStatement } from "./d1";
 import type { Env } from "./env";
 import { getInstallationToken } from "./github";
+import { changeText, NO_SCORE_TEXT, orgScore } from "./health";
+import { orgPart, repoHealth, type RepoHealth } from "./health-store";
 import { notifyOrg, slackLink, slackText } from "./notify";
+import { mailAccess } from "./session-access";
 import { listOrgsForUser, listReposForUser, type AccessLevel, type OrgRow, type RepoRow } from "./store";
 
 /** Reminders go out this many days before an exception or override runs out. */
@@ -94,7 +97,7 @@ export async function pruneNotices(db: D1Database): Promise<void> {
   await db.prepare(`DELETE FROM notify_sent WHERE created_at < datetime('now', '-${NOTICE_DAYS} days')`).run();
 }
 
-interface Facts {
+export interface Facts {
   /** The newest complete snapshot's counts, or null when there is none. */
   counts: { fresh: number; debt: number } | null;
   exceptions: Array<{ rule: string; file?: string; expires: string }>;
@@ -115,7 +118,7 @@ const list = <T,>(text: string | null): T[] => {
  * newest complete one or, without one, the newest at all. One query for any number of repositories, with the ids bound
  * as one JSON array, as D1 takes at most 100 bound parameters.
  */
-async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<number, Facts>> {
+export async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<number, Facts>> {
   const out = new Map<number, Facts>();
   if (!repoIds.length) return out;
   const rows = (
@@ -143,7 +146,7 @@ async function newestFacts(db: D1Database, repoIds: number[]): Promise<Map<numbe
   return out;
 }
 
-interface Expiring {
+export interface Expiring {
   repo: Pick<RepoRow, "id" | "full_name">;
   kind: "exception" | "override";
   rule: string;
@@ -151,7 +154,7 @@ interface Expiring {
   expires: string;
 }
 
-function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | undefined, today: string, until: string): Expiring[] {
+export function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | undefined, today: string, until: string): Expiring[] {
   if (!facts) return [];
   return [
     ...facts.exceptions.filter((e) => typeof e.expires === "string" && e.expires >= today && e.expires <= until).map((e) => ({ repo, kind: "exception" as const, rule: String(e.rule), file: e.file, expires: e.expires })),
@@ -159,12 +162,12 @@ function expiringIn(repo: Pick<RepoRow, "id" | "full_name">, facts: Facts | unde
   ];
 }
 
-const reminderKey = (e: Expiring) => `expiring:${e.repo.id}:${e.kind}:${e.rule}:${e.file ?? ""}:${e.expires}`;
+export const reminderKey = (e: Expiring) => `expiring:${e.repo.id}:${e.kind}:${e.rule}:${e.file ?? ""}:${e.expires}`;
 
 /**
- * The Slack reminders: each exception or override that runs out within a week, told once to the organization whose
- * repository has it, as one message an organization. A reminder counts as told only once Slack took the message; one
- * Slack refused is tried again on the next run. An organization is looked at once a day. Returns how many messages
+ * The reminders in Slack, Teams and Discord: each exception or override that runs out within a week, told once to the organization whose
+ * repository has it, as one message an organization. A reminder counts as told only once a channel took the message; one
+ * none took is tried again on the next run. An organization is looked at once a day. Returns how many messages
  * were sent.
  */
 export async function sendReminders(env: Env, now = new Date(), meter: Meter = metered(env.DB)): Promise<number> {
@@ -173,7 +176,7 @@ export async function sendReminders(env: Env, now = new Date(), meter: Meter = m
   const done = (orgId: number) => `reminded:${orgId}:${today}`;
   const orgs = await db
     .prepare(
-      `SELECT n.org_id FROM org_notifications n WHERE n.slack_url_enc IS NOT NULL AND n.on_expiring = 1
+      `SELECT n.org_id FROM org_notifications n WHERE (n.slack_url_enc IS NOT NULL OR n.teams_url_enc IS NOT NULL OR n.discord_url_enc IS NOT NULL) AND n.on_expiring = 1
        AND NOT EXISTS (SELECT 1 FROM notify_sent s WHERE s.key = 'reminded:' || n.org_id || ':' || ?) ORDER BY n.org_id LIMIT ?`,
     )
     .bind(today, REMIND_BATCH)
@@ -267,12 +270,21 @@ interface Person {
   github_id: number;
 }
 
+/** A repository's health score and its change, or why there is none. Nothing for one that says "not analysed yet" anyway. */
+function scoreWords(h: RepoHealth | undefined): string[] {
+  if (!h) return [];
+  if (h.health.ok) return [`health score ${h.health.score}${h.change === null ? "" : ` (${changeText(h.change)})`}`];
+  return h.health.why === "no_check" ? [] : [`no health score: ${NO_SCORE_TEXT[h.health.why].replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}`];
+}
+
 async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person, now: Date): Promise<string[]> {
   const sections: string[] = [];
-  for (const org of await listOrgsForUser(db, p.user_id)) {
+  // Nobody's session asks for this email: an organization that requires its own sign-on is left out, unless it goes to its domain.
+  const who = { id: p.user_id, access: await mailAccess(db, p.email) };
+  for (const org of await listOrgsForUser(db, who)) {
     // A workspace has no GitHub installation to confirm access with, and no repositories of its own.
     if (org.account_type === "Workspace") continue;
-    const recorded = (await listReposForUser(db, p.user_id, org.id)).filter((r) => r.status === "active");
+    const recorded = (await listReposForUser(db, who, org.id)).filter((r) => r.status === "active");
     if (!recorded.length) continue;
     const token = await gh.token(org);
     if (!token) continue;
@@ -281,6 +293,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
     if (!repos.length) continue;
     const ids = repos.map((r) => r.id);
     const facts = await newestFacts(db, ids);
+    const health = await repoHealth(db, ids, now);
     const waiting = new Map(
       (
         await db
@@ -297,6 +310,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
       const expiring = expiringIn(repo, f, day(now), day(addDays(now, DIGEST_DAYS)));
       const items = [
         c ? `${c.fresh} new violation${c.fresh === 1 ? "" : "s"}, ${c.debt} accepted as debt` : "not analysed yet",
+        ...scoreWords(health.get(repo.id)),
         ...(n ? [`${n} proposal${n === 1 ? "" : "s"} waiting`] : []),
         ...(expiring.length ? [`${expiring.length} exception${expiring.length === 1 ? "" : "s"} or override${expiring.length === 1 ? "" : "s"} running out by ${expiring.map((e) => e.expires).sort()[0]}`] : []),
       ];
@@ -304,7 +318,10 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
       lines.push(`    ${env.APP_URL}/repos/${repo.id}`);
     }
     if (recorded.length > DIGEST_REPOS) lines.push(`  More of your repositories are on Voxium: ${env.APP_URL}/orgs/${org.id}/overview`);
-    sections.push(`${org.account_login}\n${lines.join("\n")}`);
+    // Made of the repositories above alone, so it says nothing of one this person cannot open.
+    const overall = orgScore(repos.map((r) => orgPart(health.get(r.id))));
+    const score = overall ? `, health score ${overall.score} out of 100${overall.change === null ? "" : ` (${changeText(overall.change)})`}` : "";
+    sections.push(`${org.account_login}${score}\n${lines.join("\n")}`);
   }
   return sections;
 }
@@ -312,7 +329,7 @@ async function sectionsFor(env: Env, db: D1Database, gh: GithubAccess, p: Person
 /**
  * The weekly digests still due this week, a batch at a time: one a person who asked for it, to the account's own
  * verified address, never to a suspended account. For each repository they can still open, as GitHub confirms at that
- * moment, its new violations and debt on the default branch, the proposals that wait, and what runs out within two
+ * moment, its health score, new violations and debt on the default branch, the proposals that wait, and what runs out within two
  * weeks. A digest is due from Monday (UTC) until it was sent: each comes back with a key that the caller claims with
  * claimNotices once the email was sent. Someone tried within the last 50 minutes, whose send may still be confirmed, is
  * not taken again yet, and those tried longest ago come last, so one address that always fails cannot hold up the rest.
@@ -336,7 +353,7 @@ export async function buildDigests(env: Env, now = new Date(), meter: Meter = me
   ).results;
   const out: DigestEmail[] = [];
   for (const p of people) {
-    // About six queries and a GitHub request a repository: start no one the run cannot finish.
+    // About seven queries and a GitHub request a repository: start no one the run cannot finish.
     if (meter.left() < 40 || gh.left() < DIGEST_REPOS + 5) break;
     let sections: string[];
     try {

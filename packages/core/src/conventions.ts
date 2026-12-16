@@ -6,7 +6,7 @@ import type { Dependency } from "./check.js";
 /** A Go package folder as violation ids and messages name it, ending in "/" so that it is never taken for a file. */
 export const goFolder = (dir: string) => (dir ? `${dir}/` : "./");
 
-/** What a direct import is of, in a violation id: the file, or the folder of a Go package. */
+/** What a direct import is of, in a violation id: the file, or the folder of a Go package or a Swift target. */
 export const importTarget = (d: Pick<Dependency, "to" | "goPackage">) => (d.goPackage !== undefined ? goFolder(d.goPackage) : d.to!);
 /** What an indirect dependency goes through, in a violation id: the file outside every module, or the folder of a Go package. */
 export const throughTarget = (d: Pick<Dependency, "via" | "goPackage">) => (d.goPackage !== undefined ? goFolder(d.goPackage) : d.via!);

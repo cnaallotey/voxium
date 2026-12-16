@@ -192,7 +192,7 @@ export function PrimaryCta({ signedIn, label = "Get started free" }: { signedIn?
 export function CtaBand({
   eyebrow = "Less drift. More shipping.",
   title = "Your architecture. Already enforced.",
-  sub = "Create an account, connect GitHub or GitLab, and review what Voxium infers. Nothing is written until you open the setup pull request.",
+  sub = "Create an account, connect GitHub, GitLab or Bitbucket, and review what Voxium infers. Nothing is written until you open the setup pull request.",
   signedIn,
   jungle,
 }: {

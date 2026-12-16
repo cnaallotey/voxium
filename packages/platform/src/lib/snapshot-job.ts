@@ -2,9 +2,11 @@ import { snapshotOf } from "./analysis";
 import { readBranch } from "./change-pr";
 import { getEnv, type Env } from "./env";
 import { getBranchSha, getInstallationToken } from "./github";
+import { healthOf } from "./health";
+import { factsOf, riseBefore } from "./health-store";
 import { knownRepo } from "./repo-job";
-import { audit, claimSnapshotRun, newestSnapshots, pruneHistory, saveSnapshot, type OrgRow, type RepoRow } from "./store";
-import { notifyOrg, slackLink, slackText } from "./notify";
+import { audit, claimSnapshotRun, finishSnapshotRun, newestSnapshots, pruneHistory, saveSnapshot, type OrgRow, type RepoRow } from "./store";
+import { noticeNewViolations } from "./snapshot-notice";
 
 /** How long a repo waits between snapshot runs, however many merges or clicks there are. */
 export const SNAPSHOT_INTERVAL_MS = 60_000;
@@ -34,7 +36,10 @@ export async function runSnapshot(target: SnapshotTarget, by?: { userId: number 
     const started = now();
     if (!(await claimSnapshotRun(env.DB, known.repo.id, iso(started), iso(new Date(started.getTime() - SNAPSHOT_INTERVAL_MS))))) return "busy";
     if (by) await audit(env.DB, known.org.id, by.userId, "snapshot_run", target.fullName);
-    return await analyse(env, target, known.repo, known.org, started);
+    const outcome = await analyse(env, target, known.repo, known.org, started);
+    // Not reached when it throws or is cut off, which the health score then says.
+    await finishSnapshotRun(env.DB, known.repo.id);
+    return outcome;
   } catch (err) {
     console.error("voxium could not take a snapshot", target.fullName, err);
     return "failed";
@@ -55,8 +60,14 @@ async function analyse(env: Env, target: SnapshotTarget, repo: RepoRow, org: Org
   const taken = snapshotOf(branch.files, branch.treePaths, branch.protectedFiles, started);
   if (!taken) return "not_set_up";
   const before = (await newestSnapshots(env.DB, repo.id)).complete;
+  const rise = taken.complete ? await riseBefore(env.DB, repo.id, started, taken.counts.new + taken.counts.baseline) : null;
+  const health = taken.snapshot && healthOf(factsOf(taken.snapshot, { ...taken.counts, unread: taken.unchecked, rise }, iso(started).slice(0, 10)));
   await saveSnapshot(env.DB, {
     ...base,
+    score: health?.ok ? health.score : null,
+    score_version: health?.ok ? health.version : null,
+    unchecked_count: taken.unchecked,
+    rise_count: rise,
     commit_sha: branch.sha,
     complete: taken.complete ? 1 : 0,
     new_count: taken.counts.new,
@@ -66,14 +77,9 @@ async function analyse(env: Env, target: SnapshotTarget, repo: RepoRow, org: Org
     snapshot_json: JSON.stringify(taken.snapshot),
   });
   await pruneHistory(env.DB, repo.id);
-  // New violations got onto the default branch past a check: say so once, when there are more than the last time.
-  if (taken.complete && taken.counts.new > (before?.new_count ?? 0)) {
-    await notifyOrg(
-      env,
-      org.id,
-      "violation",
-      `${taken.counts.new} new violation${taken.counts.new === 1 ? "" : "s"} on ${slackText(`${target.fullName} ${repo.default_branch}`)} at ${branch.sha.slice(0, 7)}, which a check did not stop. ${slackLink(`${env.APP_URL}/repos/${repo.id}/drift`, "See the drift history")}`,
-    );
+  if (taken.complete) {
+    const at = { host: "github" as const, id: repo.id, name: target.fullName, branch: repo.default_branch, sha: branch.sha, page: `/repos/${repo.id}/drift` };
+    await noticeNewViolations(env, org.id, at, { count: taken.counts.new, before: before?.new_count ?? 0, rules: taken.snapshot?.rules ?? [] });
   }
   return "saved";
 }

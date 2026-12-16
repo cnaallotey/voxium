@@ -1,9 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
+import { changeText, orgScore } from "@/lib/health";
+import { orgPart, repoHealth } from "@/lib/health-store";
 import { snapshotData } from "@/lib/snapshot-view";
 import { getOrg, getRole, lastCheckAt, listReposForUser, newestSnapshots } from "@/lib/store";
 import { Empty, Notice, OrgTabs, PageHeader, TableWrap } from "@/components/ui";
+import { ScoreCell } from "@/components/health";
 import { HintStat } from "@/components/hint-stat";
 
 export const dynamic = "force-dynamic";
@@ -23,17 +26,18 @@ const STATUS: Record<string, { label: string; tone: string }> = {
 };
 
 /**
- * Debt, exceptions and the last check of each repo of an organization that the person can open. Only the repos they
- * have access to are read, and nothing is added up across repos, so a repo they cannot open leaves no trace here.
+ * The health score, debt, exceptions and the last check of each repo of an organization that the person can open. Only the repos they
+ * have access to are read. The organization's score is made of those alone and says so, so a repo they cannot open leaves
+ * no trace here.
  */
 export default async function OverviewPage({ params }: Props) {
   const user = await currentUser();
   if (!user) redirect("/signin");
   const env = getEnv();
   const org = await getOrg(env.DB, Number((await params).id));
-  const role = org && (await getRole(env.DB, user.id, org.id));
+  const role = org && (await getRole(env.DB, user, org.id));
   if (!org || !role) notFound();
-  const repos = await listReposForUser(env.DB, user.id, org.id);
+  const repos = await listReposForUser(env.DB, user, org.id);
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const soon = new Date(now.getTime() + EXPIRING_DAYS * 86_400_000).toISOString().slice(0, 10);
@@ -53,6 +57,15 @@ export default async function OverviewPage({ params }: Props) {
       };
     }),
   );
+
+  const healths = await repoHealth(env.DB, repos.map((r) => r.id), now);
+  const overall = orgScore(repos.map((r) => orgPart(healths.get(r.id))));
+  // Lowest score first, as that is where a fix counts most; those without one last, by name.
+  const rank = (id: number) => {
+    const h = healths.get(id)?.health;
+    return h?.ok ? h.score : 101;
+  };
+  rows.sort((a, b) => rank(a.repo.id) - rank(b.repo.id));
 
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const withNew = rows.filter((r) => r.row?.complete === 1 && r.row.new_count > 0).length;
@@ -84,6 +97,16 @@ export default async function OverviewPage({ params }: Props) {
         <>
           <Notice tone={attention.length ? "warn" : "ok"}>{summary}</Notice>
           <div className="stats">
+            <HintStat
+              label="Health score"
+              value={overall ? overall.score : "No score yet"}
+              tone={overall ? (overall.score >= 80 ? "ok" : overall.score < 50 ? "bad" : undefined) : undefined}
+              hint={
+                overall
+                  ? `Out of 100, from ${overall.scored} of the ${plural(rows.length, "repository", "repositories")} you can open.${overall.change === null ? "" : ` ${changeText(overall.change).replace(/^./, (c) => c.toUpperCase())}.`}`
+                  : "It needs an analysed main branch in one of these repositories."
+              }
+            />
             <HintStat label="Repositories" value={rows.length} hint="The ones you can open." />
             <HintStat label="Protected" value={rows.length - notSetUp} hint="Set up, so every pull request is checked." />
             <HintStat label="With new rule breaks" value={withNew} tone={withNew ? "bad" : "ok"} hint="On the main branch. Someone should fix these." />
@@ -92,7 +115,7 @@ export default async function OverviewPage({ params }: Props) {
           <TableWrap>
             <table>
               <thead>
-                <tr><th>Repository</th><th>Status</th><th>Needs attention</th><th>Known issues</th><th>Last pull request check</th></tr>
+                <tr><th>Repository</th><th>Health score</th><th>Status</th><th>Needs attention</th><th>Known issues</th><th>Last pull request check</th></tr>
               </thead>
               <tbody>
                 {rows.map(({ repo, row, expired, expiring, checked }) => {
@@ -105,6 +128,7 @@ export default async function OverviewPage({ params }: Props) {
                   return (
                     <tr key={repo.id}>
                       <td><a href={`/repos/${repo.id}/drift`}>{repo.full_name}</a></td>
+                      <td><ScoreCell of={healths.get(repo.id)} /></td>
                       <td><span className={`badge ${STATUS[repo.status]?.tone ?? ""}`}>{STATUS[repo.status]?.label ?? "Not set up"}</span></td>
                       <td>{notes.length ? notes : row ? <span className="muted">Nothing</span> : <span className="muted">Not checked yet</span>}</td>
                       <td>{row?.complete === 1 ? row.baseline_count : <span className="muted">-</span>}</td>
@@ -115,7 +139,8 @@ export default async function OverviewPage({ params }: Props) {
               </tbody>
             </table>
           </TableWrap>
-          <p className="muted small">Known issues are problems that were there before Voxium. They don't block anyone.</p>
+          <p className="muted small">Known issues are problems that were there before Voxium. They don't block anyone. The lowest health score comes first, and each repository counts towards
+            the organization's score by its size. <a href="/docs/health-score">How the score is worked out</a></p>
         </>
       )}
     </>

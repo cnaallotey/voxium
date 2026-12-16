@@ -6,6 +6,8 @@ import { listOrgsForUser } from "@/lib/store";
 import { getDigestEmail } from "@/lib/notify";
 import { hasGithub, listIdentities, passwordHash } from "@/lib/accounts";
 import { providerEnabled } from "@/lib/oauth";
+import { personal } from "@/lib/session-access";
+import { ssoOrgsOf } from "@/lib/sso-store";
 import { Empty, ErrorNotice, Notice, PageHeader, TableWrap } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,10 @@ export default async function AccountSettingsPage({ searchParams }: { searchPara
   const user = await currentUser();
   if (!user) redirect("/signin");
   const env = getEnv();
-  const orgs = await listOrgsForUser(env.DB, user.id);
+  // A company's provider vouched for this session: it shows nothing of the account that the company does not know.
+  if (!personal(user)) return <CompanySession name={user.name} login={user.login} error={(await searchParams).error} />;
+  const sso = (await ssoOrgsOf(env.DB, user.id)).filter((o) => o.email);
+  const orgs = await listOrgsForUser(env.DB, user);
   const digest = await getDigestEmail(env.DB, user.id);
   const identities = await listIdentities(env.DB, user.id);
   const hasPassword = !!(await passwordHash(env.DB, user.id));
@@ -169,6 +174,16 @@ export default async function AccountSettingsPage({ searchParams }: { searchPara
               </li>
             );
           })}
+          {sso.map((o) => (
+            <li key={`sso-${o.org_id}`}>
+              <strong>{o.account_login}</strong>: Connected ({o.email}), for this organization only{" "}
+              <form method="post" action="/api/settings/signin" className="inline-form">
+                <input type="hidden" name="action" value="unlink_sso" />
+                <input type="hidden" name="org" value={o.org_id} />
+                <button type="submit" className="secondary">Disconnect {o.account_login}</button>
+              </form>
+            </li>
+          ))}
         </ul>
         {(user.email_verified === 1 || hasPassword) && (
           <form method="post" action="/api/settings/signin" className="settings-password">
@@ -207,6 +222,31 @@ export default async function AccountSettingsPage({ searchParams }: { searchPara
         <a className="btn danger" href={authorization}>
           Revoke Voxium on GitHub
         </a>
+      </section>
+    </>
+  );
+}
+
+/** The settings of someone signed in with their company's account: who that is, and how to reach the rest. */
+function CompanySession({ name, login, error }: { name: string | null; login: string; error?: string }) {
+  return (
+    <>
+      <PageHeader crumbs={[["Dashboard", "/dashboard"], ["Settings"]]} title="Your settings" lead="You signed in with your company's account." />
+      <ErrorNotice error={error} />
+      <section className="card settings-card" id="profile">
+        <h3>Your account</h3>
+        <dl className="kv">
+          <dt>Signed in as</dt>
+          <dd>{login}</dd>
+          <dt>Name</dt>
+          <dd>{name ?? <span className="muted">Not set</span>}</dd>
+        </dl>
+        <p className="muted small">
+          Your company&apos;s sign-in opens your company&apos;s organization only, and cannot change how you sign in, your address or your other organizations.
+          To do that, sign out and sign in your own way. If you have none yet, <strong>Forgot your password</strong> on the sign-in page emails you a link
+          to choose a password.
+        </p>
+        <SignOutButton className="btn secondary" />
       </section>
     </>
   );

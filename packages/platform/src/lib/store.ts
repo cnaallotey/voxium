@@ -1,4 +1,5 @@
 import type { D1Database } from "./d1";
+import { OPEN_TO, openTo, type SessionAccess, type Who } from "./session-access";
 
 export type Role = "owner" | "team_leader" | "member";
 export type AccessLevel = "read" | "write" | "admin";
@@ -15,6 +16,8 @@ export interface UserRow {
   session_version?: number;
   /** When an admin suspended the account: it can then neither sign in nor use a session. */
   suspended_at?: string | null;
+  /** What this session may open. Set by currentUser, never stored. */
+  access?: SessionAccess;
 }
 export interface OrgRow {
   id: number;
@@ -47,6 +50,9 @@ export interface AnalysisRow {
   new_violations: number;
   baseline_violations: number;
   summary_json: string;
+  /** For a check of a pull request stored since migration 0026: the coding agent that opened it, and how that was told. */
+  agent?: string | null;
+  agent_signal?: string | null;
   created_at: string;
 }
 
@@ -188,18 +194,32 @@ export async function replaceRepoAccess(
   for (let i = 49; i < rows.length; i += 50) await db.batch(rows.slice(i, i + 50));
 }
 
-export async function getRole(db: D1Database, userId: number, orgId: number): Promise<Role | null> {
+/** Someone's role in an organization, when their session may open it: see session-access.ts. Null otherwise. */
+export async function getRole(db: D1Database, who: Who, orgId: number): Promise<Role | null> {
+  const r = await db
+    .prepare(`SELECT m.role FROM memberships m WHERE m.user_id = ? AND m.org_id = ? AND m.state = 'active' AND ${OPEN_TO}`)
+    .bind(who.id, orgId, ...openTo(who))
+    .first<{ role: Role }>();
+  return r?.role ?? null;
+}
+
+/**
+ * The role of an active membership, whatever the session may open. Only for setting up single sign-on itself, and for
+ * the Owner's way back when the provider fails: anything else asks getRole.
+ */
+export async function activeRole(db: D1Database, userId: number, orgId: number): Promise<Role | null> {
   const r = await db.prepare("SELECT role FROM memberships WHERE user_id = ? AND org_id = ? AND state = 'active'").bind(userId, orgId).first<{ role: Role }>();
   return r?.role ?? null;
 }
 
-export async function listOrgsForUser(db: D1Database, userId: number): Promise<Array<OrgRow & { role: Role }>> {
+/** The organizations someone's session may open. */
+export async function listOrgsForUser(db: D1Database, who: Who): Promise<Array<OrgRow & { role: Role }>> {
   const res = await db
     .prepare(
       `SELECT o.*, m.role FROM orgs o JOIN memberships m ON m.org_id = o.id
-       WHERE m.user_id = ? AND m.state = 'active' ORDER BY o.account_login`,
+       WHERE m.user_id = ? AND m.state = 'active' AND ${OPEN_TO} ORDER BY o.account_login`,
     )
-    .bind(userId)
+    .bind(who.id, ...openTo(who))
     .all<OrgRow & { role: Role }>();
   return res.results;
 }
@@ -231,16 +251,16 @@ export async function deleteOrgByInstallation(db: D1Database, installationId: nu
   await db.prepare("DELETE FROM orgs WHERE installation_id = ?").bind(installationId).run();
 }
 
-/** Repos in an org that the user can open on GitHub, as of their last sign in. */
-export async function listReposForUser(db: D1Database, userId: number, orgId: number): Promise<Array<RepoRow & { level: AccessLevel }>> {
+/** Repos in an org that the user can open on GitHub, as of their last sign in, when their session may open the org. */
+export async function listReposForUser(db: D1Database, who: Who, orgId: number): Promise<Array<RepoRow & { level: AccessLevel }>> {
   const res = await db
     .prepare(
       `SELECT r.*, a.level FROM repos r
        JOIN repo_access a ON a.repo_id = r.id AND a.user_id = ?
        JOIN memberships m ON m.org_id = r.org_id AND m.user_id = a.user_id AND m.state = 'active'
-       WHERE r.org_id = ? ORDER BY r.full_name`,
+       WHERE r.org_id = ? AND ${OPEN_TO} ORDER BY r.full_name`,
     )
-    .bind(userId, orgId)
+    .bind(who.id, orgId, ...openTo(who))
     .all<RepoRow & { level: AccessLevel }>();
   return res.results;
 }
@@ -310,14 +330,27 @@ export async function saveAnalysis(
     new_violations?: number;
     baseline_violations?: number;
     summary: unknown;
+    /** For a check of a pull request: the coding agent that opened it, and the signal that told it (coding-agents.ts). */
+    agent?: { agent: string; signal: string } | null;
   },
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO analyses (repo_id, kind, commit_sha, pr_number, confidence, new_violations, baseline_violations, summary_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO analyses (repo_id, kind, commit_sha, pr_number, confidence, new_violations, baseline_violations, summary_json, agent, agent_signal)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(a.repo_id, a.kind, a.commit_sha ?? null, a.pr_number ?? null, a.confidence ?? null, a.new_violations ?? 0, a.baseline_violations ?? 0, JSON.stringify(a.summary))
+    .bind(
+      a.repo_id,
+      a.kind,
+      a.commit_sha ?? null,
+      a.pr_number ?? null,
+      a.confidence ?? null,
+      a.new_violations ?? 0,
+      a.baseline_violations ?? 0,
+      JSON.stringify(a.summary),
+      a.agent?.agent ?? null,
+      a.agent?.signal ?? null,
+    )
     .run();
 }
 
@@ -620,6 +653,11 @@ export interface SnapshotRow {
   warn_count: number;
   snapshot_json: string;
   created_at: string;
+  /** The health score when it was taken and its formula (health.ts), and two facts for it. Missing or null before migration 0030. */
+  score?: number | null;
+  score_version?: number | null;
+  unchecked_count?: number | null;
+  rise_count?: number | null;
 }
 
 /** Snapshots a repo keeps. Older ones are pruned. */
@@ -634,23 +672,36 @@ export const MAX_PR_CHECKS = 500;
 export async function claimSnapshotRun(db: D1Database, repoId: number, startedAt: string, notBefore: string): Promise<boolean> {
   const row = await db
     .prepare(
-      `INSERT INTO snapshot_runs (repo_id, started_at) VALUES (?, ?)
-       ON CONFLICT (repo_id) DO UPDATE SET started_at = excluded.started_at WHERE snapshot_runs.started_at <= ?
+      `INSERT INTO snapshot_runs (repo_id, started_at, unfinished_since) VALUES (?, ?, ?)
+       ON CONFLICT (repo_id) DO UPDATE SET started_at = excluded.started_at,
+         unfinished_since = COALESCE(snapshot_runs.unfinished_since, excluded.unfinished_since) WHERE snapshot_runs.started_at <= ?
        RETURNING repo_id`,
     )
-    .bind(repoId, startedAt, notBefore)
+    .bind(repoId, startedAt, startedAt, notBefore)
     .first<{ repo_id: number }>();
   return row !== null;
 }
 
-/** Save a snapshot. The same commit twice is one snapshot: the first stays. */
+/** Record that a claimed snapshot run came to its end. One that never does ended in an error. */
+export async function finishSnapshotRun(db: D1Database, repoId: number): Promise<void> {
+  await db.prepare("UPDATE snapshot_runs SET unfinished_since = NULL WHERE repo_id = ?").bind(repoId).run();
+}
+
+/**
+ * Save a snapshot. The same commit twice is one snapshot: the first stays, unless it could not read all the code and
+ * this one could, or at least says how much it could not.
+ */
 export async function saveSnapshot(db: D1Database, s: Omit<SnapshotRow, "id">): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repo_id, commit_sha) DO NOTHING`,
+      `INSERT INTO snapshots (repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, snapshot_json, created_at, score, score_version, unchecked_count, rise_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (repo_id, commit_sha) DO UPDATE SET complete = excluded.complete, new_count = excluded.new_count, baseline_count = excluded.baseline_count,
+         excepted_count = excluded.excepted_count, warn_count = excluded.warn_count, snapshot_json = excluded.snapshot_json, created_at = excluded.created_at,
+         score = excluded.score, score_version = excluded.score_version, unchecked_count = excluded.unchecked_count, rise_count = excluded.rise_count
+       WHERE snapshots.complete = 0 AND (excluded.complete = 1 OR (snapshots.unchecked_count IS NULL AND excluded.unchecked_count IS NOT NULL))`,
     )
-    .bind(s.repo_id, s.commit_sha, s.complete, s.new_count, s.baseline_count, s.excepted_count, s.warn_count, s.snapshot_json, s.created_at)
+    .bind(s.repo_id, s.commit_sha, s.complete, s.new_count, s.baseline_count, s.excepted_count, s.warn_count, s.snapshot_json, s.created_at, s.score ?? null, s.score_version ?? null, s.unchecked_count ?? null, s.rise_count ?? null)
     .run();
 }
 
@@ -682,7 +733,7 @@ export async function listSnapshots(db: D1Database, repoId: number, limit = MAX_
   const rows = (
     await db
       .prepare(
-        `SELECT id, repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, created_at FROM snapshots
+        `SELECT id, repo_id, commit_sha, complete, new_count, baseline_count, excepted_count, warn_count, created_at, score, score_version FROM snapshots
          WHERE repo_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
       .bind(repoId, limit)

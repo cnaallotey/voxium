@@ -28,8 +28,11 @@ const DATA: Array<[string, string, string]> = [
   ["Analysis results", "Module names, globs, rule ids, counts, and violations with their file paths, lines and messages, and snapshots of a branch by module and rule", "Worked out by Voxium from your repositories"],
   ["What you write", "Proposals, the reasons for approvals and rejections, organization rule sets and their notes, setup drafts", "From you, in the service or in proposal files in your pull requests"],
   ["Decisions and the audit log", "Who changed, approved or merged what, and when", "Recorded as you use the service"],
-  ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack webhook address, encrypted", "From you, in your account settings and an organization's settings"],
-  ["Developers counted for billing", "The GitHub or GitLab id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
+  ["Notification settings", "Your email address, if you ask for the weekly email, and an organization's Slack, Microsoft Teams and Discord webhook addresses, encrypted", "From you, in your account settings and an organization's settings"],
+  ["Single sign-on", "If your organization uses it: your id at its identity provider, your email address there and when you last signed in through it", "From your organization's provider, when you sign in with it"],
+  ["Webhooks and API tokens", "The addresses an organization's Owners add and who added them, events waiting to be delivered, which can name the logins of people who proposed or approved a change, and a log of deliveries", "From an Owner, and recorded as events are sent"],
+  ["Questions about the architecture", "That you asked one, in which organization and when. Never the question or the answer", "Recorded when you ask, to keep to the limits"],
+  ["Developers counted for billing", "The GitHub, GitLab or Bitbucket id of each person who opened a pull request or merge request Voxium checked for an organization, and the last day they did, to count an organization's developers for its plan and its checkout", "From GitHub and GitLab, with each check"],
   ["Billing", "An organization's plan, the status of its subscription and when its period ends. Card details, billing addresses and invoices are kept by Chargebee, not by Voxium", "From Chargebee, when an Owner subscribes or the subscription changes"],
   ["Your visit, through Ringline", "The pages you open (never the query string), clicks repeated quickly on one element, the names of form fields that were rejected (never what you typed), requests that failed, and time on a page without input. If you are signed in, your account id and name. If you are offered a call: whether you accepted, and the call's time and length", "From your browser, while you use the site and the service"],
 ];
@@ -55,7 +58,7 @@ export default function Privacy() {
         </table>
       </TableWrap>
       <p>
-        We set two cookies that the service needs to work, and one that remembers your theme, described in the{" "}
+        We set only cookies that the service needs to work, and one that remembers your theme, described in the{" "}
         <a href="/legal/cookies">Cookie Notice</a>. Our hosting provider records
         technical request data, such as IP addresses, in its logs, and deletes them after a short period, currently 7 days.
       </p>
@@ -114,9 +117,18 @@ export default function Privacy() {
           GitLab, or the GitLab instance an organization names, when it connects a project: Voxium reads from it and writes commit statuses and
           comments to it.
         </li>
+        <li>Bitbucket, when an organization connects a repository: Voxium reads from it and writes build statuses and comments to it.</li>
         <li>
-          Slack, when an organization's Owner connects a channel: it receives notifications that name repositories, rules, files and the people who
+          Slack, Microsoft Teams or Discord, when an organization's Owner connects a channel: it receives notifications that name repositories, rules, files and the people who
           proposed changes, never code.
+        </li>
+        <li>
+          Systems an organization's Owner names: webhooks they add, and programs they give an API token. These receive the names of repositories, rules,
+          modules and files, and the logins of people who proposed or approved a change, never code.
+        </li>
+        <li>
+          Your organization's identity provider, when you sign in through it: it receives the email address you typed, and tells Voxium your id there,
+          name and email address. To prove a domain, Voxium asks Cloudflare's public DNS for its record.
         </li>
         <li>
           Anthropic, only for repositories where an Owner or Team Leader turned on the advisory review: it receives each pull request's diff, at most
@@ -137,6 +149,11 @@ export default function Privacy() {
           names, folders, rules, counts of files and imports, the names of outside packages, and for a risk review the title and reason given for the
           change, never code. Voxium keeps the setup suggestions with the draft, and a risk review for 30 days.
         </li>
+        <li>
+          Anthropic, when someone asks a question about a repository's architecture: it receives the question and the rules, modules, exceptions, decisions
+          and change requests that go with it, never code, the repository's name or who asked. A name someone wrote into a reason goes along with that
+          reason. Voxium keeps neither the question nor the answer.
+        </li>
       </ul>
       <p>
         The operators of this Voxium can see accounts (address, name, ways to sign in, organizations and roles) to run the service, for example to
@@ -151,6 +168,8 @@ export default function Privacy() {
         <li>Snapshots of a branch: the newest 400 for each repository.</li>
         <li>Checks of pull requests: the newest 500 for each repository.</li>
         <li>Developers counted for billing: 60 days after the last pull request or merge request each one opened.</li>
+        <li>The log of webhook deliveries: 14 days. What an event says: until it is delivered or given up.</li>
+        <li>That you asked a question about the architecture: 62 days, removed the next time someone in the organization asks one.</li>
         <li>What Ringline records of a visit: 90 days.</li>
         <li>Account, organization, decision and audit data: while your account or organization uses the service, and <Fill value={LEGAL.retention} /> after.</li>
       </ul>

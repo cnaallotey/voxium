@@ -117,25 +117,33 @@ const EXAMPLES = [
 const FAQS: Record<string, Array<[string, string]>> = {
   General: [
     ["What is Voxium?", "A platform where a team defines its architecture once, gives it to every developer and coding agent, checks every pull request against it, and changes it only through an approved proposal."],
-    ["Which languages?", "TypeScript, JavaScript, React, Vue single file components with Nuxt's auto imports, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP and Rust. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
+    ["Which languages?", "TypeScript, JavaScript, React, Vue single file components with Nuxt's auto imports, Svelte, Astro, Python, Go, Java, Kotlin, C#, PHP, Rust, Ruby, Swift and Dart. Imports are read with a real parser or tokenizer, so a comment or a string cannot hide one, and code that cannot be read fails the check instead of passing."],
     ["Do I have to write the rules?", "No. Voxium reads your import graph and proposes modules, a layer order and rules, each with how sure it is. You review the draft before anything is written."],
     ["Can it protect our APIs?", "Yes. List your OpenAPI, protobuf or JSON Schema files as contracts. A pull request that adds to one passes; one that removes an endpoint, renames a field or changes a type needs an Owner or Team Leader to approve that exact commit, and the approver sees what breaks and who uses it."],
     ["We have many repositories. Does that work?", "Yes. Describe your services once on the System page: which repository each lives in, the APIs it offers and who uses them. Each repository takes its part through a pull request, and a breaking change then names the services in other repositories it would break."],
     ["Can it stop services writing each other's tables?", "Yes. List your tables on the System page, each with the service that owns it. Voxium reads the SQL in your code and migrations and the calls of ORMs such as Prisma, Drizzle, SQLAlchemy and GORM, and a pull request that writes a table another service owns fails. Topics and buckets work the same way. Writes there today can be kept as known issues."],
-    ["Does it work with GitLab?", "Yes, for merge requests on GitLab.com or your own GitLab: create a workspace, connect a project with an access token, and each merge request gets the voxium/rules status and a note. Proposals and setup from the browser are for GitHub."],
-    ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. Then you connect GitHub or GitLab, and invite your team."],
+    ["Does it work with GitLab?", "Yes, for merge requests on GitLab.com or your own GitLab: create a workspace, connect a project with an access token, and each merge request gets the voxium/rules status and a note. The trend, the map and the Coding agents report work there too, and module owners approve changes to their own rules. Proposals and setup from the browser are for GitHub."],
+    ["And Bitbucket?", "Yes, for pull requests on Bitbucket Cloud: connect a repository with an access token, and each pull request gets the voxium/rules build status and one comment that is kept up to date. Every push to the main branch updates the trend, the map and the Coding agents report. Proposals and setup from the browser are for GitHub."],
+    ["Does it work with Jira or Linear?", "Yes, on the Team plan. Known issues, grouped by rule and module, and approved rule changes become tickets in the project or team each repository chooses, and a ticket is resolved when its debt is paid. Tickets name rules and modules, never code."],
+    ["What is the health score?", "One number from 0 to 100 for how well a GitHub repository keeps to its rules, on every plan. 80 and above is good, below 50 is poor. Voxium shows what moves it, scores the whole organization too, and gives you a README badge if you turn one on."],
+    ["Can I ask questions about our architecture?", "Yes. On a repository's Ask page, type a question such as \"May web import from data?\" Whether one module may import another is worked out by the check itself, on every plan. On the Team plan, Claude answers in words, and each statement links to the rule, module or decision it rests on. The check decides what may merge, not the answer."],
+    ["Can Voxium tell our other tools what happens?", "Yes, on the Team plan. Notifications go to Slack, Microsoft Teams and Discord, signed webhooks tell your own systems about checks, violations and rule changes, and a read-only API returns the results. None of them carry code."],
+    ["How do I sign in?", "With an email address and a password, or with GitHub, GitLab or Google. On the Organization plan, people can also sign in through your company's own provider. Then you connect GitHub, GitLab or Bitbucket, and invite your team."],
     ["What if Voxium is down?", "The rules live in voxium/architecture.json in your repository, so the CLI and CI keep enforcing them without the platform."],
   ],
   Agents: [
     ["Which agents does it work with?", "Claude Code, Cursor, Copilot, Codex and any agent that reads AGENTS.md or speaks MCP."],
     ["Can an agent loosen the rules to make its code pass?", "Not quietly. A pull request that changes the rules, the baseline, the check's workflow or the rules block in CLAUDE.md fails until an Owner or Team Leader approves that exact commit."],
+    ["Which agent breaks our rules most?", "The Coding agents report shows it, for a repository or the whole organization: pull requests by Claude Code, Copilot, Cursor, Devin, Codex and others, how often each breaks a rule, which rules, and the trend by week. Voxium tells the agent from the author, the commits, the branch name and the description, never from the code."],
+    ["Can developers see a violation before they push?", "Yes. The CLI checks staged files before a commit, and the VS Code extension and the JetBrains plugin mark a violation as you type, with the rule, its reason and a fix. Both read the rules and your files on your machine and send nothing. Neither is on a marketplace yet: build them from the Voxium repository."],
     ["Can an agent approve a change?", "No. Approving takes a signed in browser session in Voxium, so a GitHub token, such as an agent's, can propose but never approve."],
   ],
   "Privacy and control": [
     ["Does Voxium keep my source code?", "No. Each check reads the repository archive in memory and keeps only the result: module names, rule ids, counts and the violations it found."],
     ["Does it write to my default branch?", "No. Everything Voxium writes, from the setup to a regenerated CLAUDE.md, arrives as a pull request for you to review and merge."],
     ["Who can change the rules?", "Owners and Team Leaders, as GitHub reports them at the moment it matters, and a Team Leader can be limited to some repositories. A module can name its own owners, who approve changes to that module's rules. Anyone can propose a change, in a form or by moving modules on the map. Every merged change lands in a decision log."],
-    ["Is my code sent to an AI model?", "Only if you turn it on or ask for it. With the advisory review on for a repository, each pull request's diff goes to Anthropic, Claude reviews it against the rules you wrote in words, and the findings go to the pull request as a comment; it never blocks a merge. With fix suggestions on, the changed lines of files that break a rule go too. When you ask Voxium to pay down debt, the files with those known issues go to Anthropic, and the fixes that hold up come back as a pull request. Voxium keeps neither the code nor the answers."],
+    ["Does it support single sign-on?", "Yes, on the Organization plan, with OpenID Connect: Okta, Microsoft Entra ID, Google Workspace, Auth0 and other standard providers. You prove your domain with a DNS record, and can require the company sign-in for your organization. SAML is not supported."],
+    ["Is my code sent to an AI model?", "Only if you turn it on or ask for it. With the advisory review on for a repository, each pull request's diff goes to Anthropic, Claude reviews it against the rules you wrote in words, and the findings go to the pull request as a comment; it never blocks a merge. With fix suggestions on, the changed lines of files that break a rule go too. When you ask Voxium to pay down debt, the files with those known issues go to Anthropic, and the fixes that hold up come back as a pull request. Voxium keeps neither the code nor the answers. A question on the Ask page sends the question and the rules, modules and decisions that go with it, never code."],
   ],
 };
 
@@ -185,7 +193,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               for coding agents
             </p>
             <p className="live">
-              <i aria-hidden="true" /> Checking pull requests on GitHub and GitLab
+              <i aria-hidden="true" /> Checking pull requests on GitHub, GitLab and Bitbucket
             </p>
           </div>
           <div className="mk-hero-bottom">
@@ -436,6 +444,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 <li>CLI and MCP server, offline</li>
                 <li>Public repositories, and one private one</li>
                 <li>Checks, proposals, history and the audit log</li>
+                <li>The architecture health score and its badge</li>
               </ul>
               <a className="mk-btn mk-btn-dark" href="/signup">Start free</a>
             </article>
@@ -458,9 +467,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               <p className="for">For teams that ship with agents.</p>
               <ul>
                 <li>Everything in Free</li>
-                <li>Private repositories and GitLab projects without a limit</li>
+                <li>Private repositories on GitHub, GitLab and Bitbucket without a limit</li>
                 <li>Advisory AI review of pull requests, if you turn it on</li>
-                <li>Slack notifications</li>
+                <li>Answers to questions about your architecture</li>
+                <li>Slack, Teams and Discord, webhooks and an API</li>
                 <li>The hosted MCP server for cloud agents</li>
               </ul>
               {team ? (
@@ -491,6 +501,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                 <li>Organization rule sets with overrides that expire</li>
                 <li>The system map: API contracts across repositories</li>
                 <li>Who owns each table, topic and bucket</li>
+                <li>Single sign-on with your own provider</li>
               </ul>
               {org ? (
                 <a className="mk-btn mk-btn-dark" href={signedIn ? "/billing?plan=org" : "/signup"}>

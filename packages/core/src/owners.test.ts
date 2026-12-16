@@ -121,9 +121,10 @@ describe("owners in the rules", () => {
     return validateArchitecture(a);
   };
 
-  it("are GitHub logins or teams", () => {
+  it("are GitHub logins or teams, or GitLab usernames or groups", () => {
     expect(withOwners(["alice", "@alice", "a-b", "acme/web", "@acme/web.team_1"]).ok).toBe(true);
-    for (const bad of [["-alice"], ["a--b"], ["a b"], ["@acme/"], ["acme/web/x"], [""], [1], "alice", ["x".repeat(40)]]) expect(withOwners(bad).ok, JSON.stringify(bad)).toBe(false);
+    expect(withOwners(["jane.doe", "@john_doe", "_x", "@acme/web/payments"]).ok).toBe(true);
+    for (const bad of [["-alice"], ["a--b"], ["a b"], ["@acme/"], ["acme/../x"], ["acme//x"], ["../x"], ["a/b?c"], ["."], [""], [1], "alice", ["x".repeat(256)]]) expect(withOwners(bad).ok, JSON.stringify(bad)).toBe(false);
     expect(withOwners(Array.from({ length: 21 }, (_, i) => `u${i}`)).ok).toBe(false);
   });
 

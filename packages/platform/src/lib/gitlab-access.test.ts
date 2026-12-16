@@ -92,8 +92,8 @@ describe("a GitLab project", () => {
 
   it("counts in analytics and is listed in settings only for the organization's people", async () => {
     const dev = user("dev") as { id: number };
-    expect((await orgAnalytics(db, dev.id, 1)).sources).toBe(0);
-    expect((await orgAnalytics(db, dev.id, 1, new Date(), { gitlab: true })).now).toMatchObject({ debt: 40, fresh: 4 });
+    expect((await orgAnalytics(db, dev, 1)).sources).toBe(0);
+    expect((await orgAnalytics(db, dev, 1, new Date(), { hosts: true })).now).toMatchObject({ debt: 40, fresh: 4 });
     const pages = async () => ({
       analytics: await html(AnalyticsPage({ params: Promise.resolve({ id: "1" }) })),
       settings: await html(OrgSettingsPage({ params: Promise.resolve({ id: "1" }), searchParams: Promise.resolve({}) } as never)),
@@ -133,7 +133,7 @@ describe("analytics", () => {
       },
       batch: db.batch,
     };
-    const a = await orgAnalytics(strict, dev.id, 1);
+    const a = await orgAnalytics(strict, dev, 1);
     expect(a.sources).toBe(n);
     expect(a.now).toMatchObject({ debt: 2 * n, fresh: n });
     expect(a.checks30).toBe(n);

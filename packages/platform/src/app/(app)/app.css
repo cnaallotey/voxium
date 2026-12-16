@@ -462,3 +462,12 @@ details.dash-more[open] > summary::after { content: "Hide"; }
   .app .stat { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
   .app .stat .label { min-height: 0; }
 }
+
+/* The architecture health score. */
+.health-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 32px; align-items: start; }
+.app .health h2 { margin: 0; }
+.health h3 { margin: 14px 0 6px; font-size: 14px; }
+.health-score { margin: 8px 0 4px; }
+.health-score strong { font-size: 52px; line-height: 1; font-weight: 500; letter-spacing: -0.03em; }
+.health-actions { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+@media (max-width: 760px) { .health-grid { grid-template-columns: minmax(0, 1fr); } }

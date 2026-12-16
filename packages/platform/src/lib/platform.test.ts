@@ -436,6 +436,12 @@ describe("analysis", () => {
     expect(wantFile("node_modules/x/index.js")).toBe(false);
   });
 
+  it("wantFile keeps Ruby, Swift and Dart files, and the files that say how their names resolve", () => {
+    const wanted = ["app/models/order.rb", "lib/tasks/seed.rake", "Gemfile", "gems/tax/tax.gemspec", "Sources/Core/Order.swift", "Package.swift", "libs/kit/Package@swift-5.9.swift", "lib/main.dart", "packages/data/pubspec.yaml"];
+    expect(wanted.filter((p) => !wantFile(p))).toEqual([]);
+    expect(["Gemfile.lock", "Package.resolved", "pubspec.lock", "Podfile", "analysis_options.yaml", "app/views/orders/show.html.erb"].filter(wantFile)).toEqual([]);
+  });
+
   it("fails a PR with a new violation and uses the BASE rules, not the PR's edited rules", () => {
     const rules = rulesFor(goodFiles);
     const bad = { ...goodFiles, "src/data/d.ts": `import "../ui/Page";` };

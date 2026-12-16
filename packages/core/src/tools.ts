@@ -15,6 +15,8 @@ import { refNames, serviceKey } from "./calls.js";
 import type { Architecture, Exception, Rule, SystemData, Violation } from "./types.js";
 import { isJvmPath, jvmIndex, resolveJvmImport, scanJvm, type JvmIndex } from "./jvm.js";
 import { csIndex, isCsPath, resolveCsUsing, scanCs, type CsIndex } from "./csharp.js";
+import { isLangConfigPath, isLangPath, Languages, langTarget } from "./langs.js";
+import { scanFile } from "./imports.js";
 import { isPhpPath, phpIndex, resolvePhpName, scanPhp, type PhpIndex } from "./php.js";
 import { isCargoPath, isRustPath, resolveRustPath, rustIndex, scanRust, type RustIndex } from "./rust.js";
 
@@ -426,9 +428,25 @@ function rustTarget(ctx: ToolContext, fromPath: string, target: string): { files
   return { files: (r?.files ?? []).filter((f) => f !== fromPath), pkgs: r?.pkg ? [r.pkg] : [] };
 }
 
+const langIndexes = new WeakMap<FileMap, { key: string; langs: Languages }>();
+
+/** For a Ruby, Swift or Dart file, a constant, a module or an address as the check resolves it there. Null for a path of the tree. */
+function namedTarget(ctx: ToolContext, fromPath: string, target: string): { files: string[]; pkgs: string[]; dir?: string } | null {
+  if (!isLangPath(fromPath) || Object.hasOwn(ctx.files, target)) return null;
+  const key = filesKey(ctx.files, (p) => isLangPath(p) || isLangConfigPath(p));
+  let kept = langIndexes.get(ctx.files);
+  if (!kept || kept.key !== key) {
+    const files = Object.keys(ctx.files).filter(isSourcePath).sort();
+    const exists = (p: string) => Object.hasOwn(ctx.files, p);
+    kept = { key, langs: new Languages({ input: ctx.files, files, fileSet: new Set(files), scanOf: (f) => scanFile(f, ctx.files[f]), exists }) };
+    langIndexes.set(ctx.files, kept);
+  }
+  return langTarget(kept.langs, fromPath, target);
+}
+
 /** Is an import from one file to a repo path or a package allowed? */
 export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
-  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked) ?? csTarget(ctx, fromPath, asked) ?? phpTarget(ctx, fromPath, asked) ?? rustTarget(ctx, fromPath, asked);
+  const go = goTarget(ctx, fromPath, asked) ?? jvmTarget(ctx, fromPath, asked) ?? csTarget(ctx, fromPath, asked) ?? phpTarget(ctx, fromPath, asked) ?? rustTarget(ctx, fromPath, asked) ?? namedTarget(ctx, fromPath, asked);
   if (go && "problem" in go) {
     // As in the check: what the file imports is not known, so the answer is no, with the reason.
     return { allowed: false, fromModule: assignModules(ctx.arch, [fromPath]).get(fromPath) ?? null, toModule: null, problems: [], unparsed: [{ file: fromPath, reason: go.problem }] };
@@ -441,8 +459,8 @@ export function checkImport(ctx: ToolContext, fromPath: string, asked: string) {
   type Planned = { from: string; to?: string; pkg?: string; specifier: string; goPackage?: string };
   const planned: Planned[] = go
     ? [
-        // Only a Go import is judged once for its whole package folder; a Java or Kotlin one is an import of a file.
-        ...go.files.map((to) => ({ from: fromPath, to, specifier: asked, ...(fromPath.endsWith(".go") ? { goPackage: (go as { dir?: string }).dir ?? "" } : {}) })),
+        // Only an import of a Go package or a Swift target is judged once for its whole folder; a Java or Kotlin one is an import of a file.
+        ...go.files.map((to) => ({ from: fromPath, to, specifier: asked, ...(fromPath.endsWith(".go") || "dir" in go ? { goPackage: (go as { dir?: string }).dir ?? "" } : {}) })),
         ...go.pkgs.map((pkg) => ({ from: fromPath, pkg, specifier: asked })),
       ]
     : [isPackage ? { from: fromPath, pkg: target, specifier: target } : { from: fromPath, to: toPath, specifier: target }];
